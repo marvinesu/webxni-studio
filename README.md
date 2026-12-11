@@ -29,15 +29,22 @@ npm test
 npm run build
 ```
 
-## Cloudflare resources still required
+## Cloudflare deployment status
 
-Before the first preview deployment:
+The isolated foundation preview is available at:
 
-1. Create the D1 database `webxni-studio` and add its binding as `WEBXNI_DB`.
-2. Apply `migrations/0001_initial.sql`.
-3. Create an R2 bucket and bind it as `MEDIA`.
-4. Add preview and production secrets for authentication, encryption and the GitHub App.
-5. Configure `studio.webxni.com` only after preview validation.
+```text
+https://foundation-webxni-studio.emarketwizdigit.workers.dev
+```
+
+Cloudflare now has separate preview and production resources:
+
+- D1: `webxni-studio-preview` and `webxni-studio-production`.
+- R2: `webxni-studio-media-preview` and `webxni-studio-media-production`.
+- Migration `0001_initial.sql` is applied to both databases.
+- Preview mode binds only the preview resources; production mode binds only the production resources.
+
+Authentication, encryption and GitHub App secrets still need to be implemented and uploaded. Do not configure `studio.webxni.com` or publish the production Worker until access control is enforced.
 
 Do not add placeholder production IDs or secrets to `wrangler.jsonc`.
 

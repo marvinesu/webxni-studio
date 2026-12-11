@@ -3,6 +3,8 @@ import { blogDrafts, businesses, leads, websites } from './seed';
 export interface Env {
   ASSETS?: Fetcher;
   APP_ENV?: string;
+  WEBXNI_DB?: D1Database;
+  MEDIA?: R2Bucket;
 }
 
 const securityHeaders: Record<string, string> = {
@@ -37,7 +39,15 @@ export async function handleRequest(request: Request, env: Env = {}): Promise<Re
   }
 
   if (url.pathname === '/api/health') {
-    return json({ ok: true, service: 'webxni-studio', environment: env.APP_ENV ?? 'test' });
+    return json({
+      ok: true,
+      service: 'webxni-studio',
+      environment: env.APP_ENV ?? 'test',
+      dependencies: {
+        database: Boolean(env.WEBXNI_DB),
+        media: Boolean(env.MEDIA),
+      },
+    });
   }
 
   if (url.pathname === '/api/businesses') return json({ businesses });
