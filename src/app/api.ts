@@ -1,4 +1,4 @@
-import type { BlogDraft, BlogStage, Business, Lead, LeadAssignee, LeadNote, MediaAsset, SeoInsight, SeoKeyword, Website, WebsiteDraft } from '../shared/types';
+import type { BlogDraft, BlogStage, Business, Lead, LeadAssignee, LeadNote, MediaAsset, SeoInsight, SeoKeyword, SettingsData, SettingsMember, SettingsRole, Website, WebsiteDraft } from '../shared/types';
 
 export type Workspace = {
   business: Business;
@@ -11,6 +11,13 @@ export type Workspace = {
   permissions: { leadUpdate: boolean; leadExport: boolean };
 };
 
+export type SessionInfo = {
+  userId: string;
+  email: string;
+  displayName: string;
+  memberships: Array<{ role: SettingsRole; businessId: string | null }>;
+};
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(path, init);
   if (!response.ok) {
@@ -21,6 +28,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
+  session: () => request<{ session: SessionInfo }>('/api/session'),
   businesses: () => request<{ businesses: Business[] }>('/api/businesses'),
   workspace: (businessId: string) => request<Workspace>(`/api/businesses/${businessId}/workspace`),
   createBlogPost: (businessId: string, input: {
@@ -65,6 +73,29 @@ export const api = {
       body: JSON.stringify({ body }),
     }),
   leadExportUrl: (businessId: string) => `/api/businesses/${businessId}/leads/export.csv`,
+  settings: (businessId: string) => request<SettingsData>(`/api/businesses/${businessId}/settings`),
+  inviteMember: (businessId: string, input: { name: string; email: string; role: Exclude<SettingsRole, 'webxni_admin'> }) =>
+    request<{ member: SettingsMember }>(`/api/businesses/${businessId}/settings/members`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(input),
+    }),
+  updateMemberRole: (businessId: string, membershipId: string, role: Exclude<SettingsRole, 'webxni_admin'>) =>
+    request<{ member: SettingsMember }>(`/api/businesses/${businessId}/settings/members/${membershipId}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ role }),
+    }),
+  revokeMember: (businessId: string, membershipId: string) =>
+    request<{ revoked: boolean }>(`/api/businesses/${businessId}/settings/members/${membershipId}/revoke`, { method: 'POST' }),
+  connectMockOAuth: (businessId: string, accountLabel: string) =>
+    request<SettingsData>(`/api/businesses/${businessId}/settings/connections/mock_oauth/connect`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ accountLabel }),
+    }),
+  revokeConnection: (businessId: string) =>
+    request<SettingsData>(`/api/businesses/${businessId}/settings/connections/mock_oauth/revoke`, { method: 'POST' }),
   addSeoKeyword: (businessId: string, input: {
     websiteId: string;
     keyword: string;

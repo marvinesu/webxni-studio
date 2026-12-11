@@ -18,7 +18,7 @@ export default defineConfig((context) => ({
     },
     env: {
       ASSETS: bindings.assets(),
-      APP_ENV: bindings.text(context.mode === 'production' ? 'production' : 'development'),
+      APP_ENV: bindings.text(context.mode === 'production' ? 'production' : context.mode === 'settings-test' ? 'test' : 'development'),
       WEBXNI_DB: bindings.d1({
         id:
           context.mode === 'production'

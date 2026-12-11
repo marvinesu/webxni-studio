@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
-import { api, type Workspace } from './api';
+import { api, type SessionInfo, type Workspace } from './api';
 import {
   BlogIcon, CheckIcon, ChevronIcon, CloseIcon, ExternalIcon, GlobeIcon,
   ImageIcon, LeadsIcon, MenuIcon, SettingsIcon, SparkIcon,
 } from './icons';
-import type { BlogDraft, BlogStage, Business, Lead, LeadNote, MediaAsset, SeoInsight, SeoKeyword, Website, WebsiteDraft } from '../shared/types';
+import type { BlogDraft, BlogStage, Business, Lead, LeadNote, MediaAsset, SeoInsight, SeoKeyword, SettingsData, SettingsRole, Website, WebsiteDraft } from '../shared/types';
 
 type Section = 'website' | 'media' | 'blog' | 'leads' | 'settings';
 
@@ -25,26 +25,37 @@ function App() {
   const [error, setError] = useState('');
   const [agentOpen, setAgentOpen] = useState(false);
   const [mobileNav, setMobileNav] = useState(false);
+  const [session, setSession] = useState<SessionInfo | null>(null);
 
   useEffect(() => {
+    api.session().then(({ session: current }) => setSession(current)).catch(() => undefined);
     api.businesses()
-      .then(({ businesses: rows }) => setBusinesses(rows))
+      .then(({ businesses: rows }) => {
+        setBusinesses(rows);
+        setBusinessId((current) => rows.some((business) => business.id === current) ? current : (rows[0]?.id ?? current));
+      })
       .catch((cause: Error) => setError(cause.message));
   }, []);
 
   useEffect(() => {
+    let active = true;
     setLoading(true);
     setError('');
     api.workspace(businessId)
-      .then(setWorkspace)
-      .catch((cause: Error) => setError(cause.message))
-      .finally(() => setLoading(false));
+      .then((result) => { if (active) setWorkspace(result); })
+      .catch((cause: Error) => { if (active) setError(cause.message); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
   }, [businessId]);
 
   const currentBusiness = useMemo(
     () => businesses.find((business) => business.id === businessId) ?? workspace?.business,
     [businesses, businessId, workspace],
   );
+  const userInitials = session?.displayName.split(/\s+/).map((part) => part[0]).slice(0, 2).join('').toUpperCase() || 'WX';
+  const currentRole = session?.memberships.some((membership) => membership.role === 'webxni_admin')
+    ? 'WebXNI admin'
+    : session?.memberships.some((membership) => membership.role === 'business_owner') ? 'Business owner' : 'Editor';
 
   return (
     <div className="app-shell">
@@ -77,9 +88,9 @@ function App() {
         </nav>
 
         <div className="sidebar-footer">
-          <div className="user-avatar">MS</div>
-          <div><strong>Marvin Solis</strong><span>WebXNI admin</span></div>
-          <button className="more-button" aria-label="Account menu">•••</button>
+          <div className="user-avatar">{userInitials}</div>
+          <div><strong>{session?.displayName ?? 'WebXNI user'}</strong><span>{currentRole}</span></div>
+          <button className="more-button" aria-label="Account menu" disabled title="Account menu is not part of this milestone">•••</button>
         </div>
       </aside>
 
@@ -573,13 +584,92 @@ function LeadsSection({ workspace }: { workspace: Workspace }) {
 }
 
 function SettingsSection({ workspace }: { workspace: Workspace }) {
-  const integrations = [
-    ['GitHub', 'Connected', 'Publishing and revision history'], ['Cloudflare', 'Connected', 'Workers, previews and deployment health'], ['Google Analytics', 'Connect', 'Traffic and conversion reporting'], ['Google Ads', 'Connect', 'Campaign and conversion attribution'], ['Email notifications', 'Configure', 'Lead delivery and test messages'], ['AI provider', 'Not connected', 'Encrypted API key and monthly limit'],
-  ];
+  const [settings, setSettings] = useState<SettingsData | null>(null);
+  const [showInvite, setShowInvite] = useState(false);
+  const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
+  const [role, setRole] = useState<Exclude<SettingsRole, 'webxni_admin'>>('editor');
+  const [accountLabel, setAccountLabel] = useState('Fictitious OAuth Account');
+  const [submitting, setSubmitting] = useState(false);
+  const [message, setMessage] = useState('');
+  const [error, setError] = useState('');
+
+  async function loadSettings() {
+    const result = await api.settings(workspace.business.id);
+    setSettings(result);
+  }
+
+  useEffect(() => {
+    setSettings(null);
+    setShowInvite(false);
+    setMessage('');
+    setError('');
+    loadSettings().catch((cause: Error) => setError(cause.message));
+  }, [workspace.business.id]);
+
+  async function invite(event: React.FormEvent) {
+    event.preventDefault();
+    setSubmitting(true); setError(''); setMessage('');
+    try {
+      await api.inviteMember(workspace.business.id, { name, email, role });
+      await loadSettings();
+      setName(''); setEmail(''); setRole('editor'); setShowInvite(false);
+      setMessage('Team access created for this business.');
+    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Unable to add team member'); }
+    finally { setSubmitting(false); }
+  }
+
+  async function changeRole(membershipId: string, nextRole: Exclude<SettingsRole, 'webxni_admin'>) {
+    setSubmitting(true); setError(''); setMessage('');
+    try {
+      await api.updateMemberRole(workspace.business.id, membershipId, nextRole);
+      await loadSettings();
+      setMessage('Role updated and retained in the audit trail.');
+    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Unable to change role'); }
+    finally { setSubmitting(false); }
+  }
+
+  async function revokeMember(membershipId: string, memberName: string) {
+    if (!window.confirm(`Revoke ${memberName}'s access to ${workspace.business.name}?`)) return;
+    setSubmitting(true); setError(''); setMessage('');
+    try {
+      await api.revokeMember(workspace.business.id, membershipId);
+      await loadSettings();
+      setMessage('Business access revoked immediately.');
+    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Unable to revoke access'); }
+    finally { setSubmitting(false); }
+  }
+
+  async function connectMock(event: React.FormEvent) {
+    event.preventDefault();
+    setSubmitting(true); setError(''); setMessage('');
+    try {
+      setSettings(await api.connectMockOAuth(workspace.business.id, accountLabel));
+      setMessage('Fictitious OAuth connection established. No external account or token was used.');
+    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Unable to connect test provider'); }
+    finally { setSubmitting(false); }
+  }
+
+  async function revokeConnection() {
+    if (!window.confirm('Revoke this fictitious OAuth connection?')) return;
+    setSubmitting(true); setError(''); setMessage('');
+    try {
+      setSettings(await api.revokeConnection(workspace.business.id));
+      setMessage('OAuth connection revoked and its secret reference cleared.');
+    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Unable to revoke connection'); }
+    finally { setSubmitting(false); }
+  }
+
+  const connection = settings?.connections[0];
   return <><PageHeader eyebrow="Business-level configuration" title="Settings" description={`Connections and permissions for ${workspace.business.name}. Advanced platform controls stay hidden.`} />
-    <div className="settings-layout"><section className="panel"><div className="panel-heading"><div><h2>Connections</h2><p>Each account owns its own configuration.</p></div></div><div className="integration-list">{integrations.map(([name, state, detail], index) => <div className="integration-row" key={name}><div className={`integration-icon integration-icon--${index}`}>{name.slice(0, 2)}</div><div><strong>{name}</strong><span>{detail}</span></div><button className={state === 'Connected' ? 'connected-button' : 'secondary-button'}>{state === 'Connected' && <CheckIcon/>}{state}</button></div>)}</div></section>
-      <aside className="panel access-card"><div className="panel-heading"><div><h2>Account access</h2><p>Simple roles for the first release.</p></div></div>{[['Marvin Solis','WebXNI admin','MS'],['Business owner','Owner','BO'],['Content editor','Editor','CE']].map(([name, role, initials], index)=><div className="member-row" key={name}><span>{initials}</span><div><strong>{name}</strong><small>{role}</small></div><i className={index === 0 ? 'active' : ''}/></div>)}<button className="secondary-button full-button">＋ Invite user</button></aside>
+    {error && <div className="editor-error settings-feedback" role="alert">{error}</div>}{message && <div className="editor-success settings-feedback" role="status"><CheckIcon/><div><strong>Settings updated</strong><span>{message}</span></div></div>}
+    {!settings ? <LoadingState /> : <><div className="settings-layout"><section className="panel"><div className="panel-heading"><div><h2>Connections</h2><p>No credentials or tokens are returned to the browser.</p></div></div><div className="integration-list">{connection && <div className="integration-row"><div className="integration-icon">MO</div><div><strong>{connection.label}</strong><span>{connection.description}</span>{connection.accountLabel && <small>{connection.accountLabel} · {connection.updatedAt}</small>}</div>{connection.status === 'connected' ? <button className="connected-button" onClick={revokeConnection} disabled={submitting || !settings.permissions.manageConnections}><CheckIcon/>Revoke</button> : <span className="status status--setup"><i/>Disconnected</span>}</div>}</div>
+        {connection?.status !== 'connected' && <form className="settings-connect-form" onSubmit={connectMock}><label><span>Fictitious account label</span><input aria-label="Fictitious account label" value={accountLabel} onChange={(event) => setAccountLabel(event.target.value)} minLength={3} maxLength={80} disabled={!connection?.available || !settings.permissions.manageConnections}/></label><button className="primary-button" disabled={submitting || !connection?.available || !settings.permissions.manageConnections}>{connection?.available ? 'Connect mock OAuth' : 'Available only in isolated test preview'}</button></form>}</section>
+      <aside className="panel access-card"><div className="panel-heading"><div><h2>Account access</h2><p>Roles apply only to {workspace.business.name}.</p></div></div>{settings.members.map((member) => <div className="member-row settings-member" key={member.membershipId}><span>{member.name.split(/\s+/).map((part) => part[0]).slice(0, 2).join('').toUpperCase()}</span><div><strong>{member.name}</strong><small>{member.email || 'WebXNI managed account'} · {member.scope}</small></div>{member.scope === 'global' ? <b>WebXNI admin</b> : settings.permissions.manageOwners ? <select aria-label={`Role for ${member.name}`} value={member.role} onChange={(event) => changeRole(member.membershipId, event.target.value as Exclude<SettingsRole, 'webxni_admin'>)} disabled={submitting}><option value="business_owner">Owner</option><option value="editor">Editor</option></select> : <b>{member.role === 'business_owner' ? 'Owner' : 'Editor'}</b>}{member.scope === 'business' && settings.permissions.manageTeam && (member.role === 'editor' || settings.permissions.manageOwners) ? <button aria-label={`Revoke ${member.name}`} onClick={() => revokeMember(member.membershipId, member.name)} disabled={submitting}>Revoke</button> : <i className="active"/>}</div>)}
+        {settings.permissions.manageTeam ? <button className="secondary-button full-button" onClick={() => setShowInvite((open) => !open)}>＋ {showInvite ? 'Close invite' : 'Add team member'}</button> : <button className="secondary-button full-button" disabled title="Owner or WebXNI administrator access required">Team management unavailable</button>}</aside>
     </div>
+    {showInvite && <form className="panel settings-invite-form" onSubmit={invite}><div><h2>Add team member</h2><p>Access is scoped only to {workspace.business.name}.</p></div><label><span>Name</span><input aria-label="Member name" value={name} onChange={(event) => setName(event.target.value)} minLength={2} maxLength={100} required/></label><label><span>Email</span><input aria-label="Member email" type="email" value={email} onChange={(event) => setEmail(event.target.value)} maxLength={254} required/></label><label><span>Role</span><select aria-label="Member role" value={role} onChange={(event) => setRole(event.target.value as typeof role)}><option value="editor">Editor</option>{settings.permissions.manageOwners && <option value="business_owner">Owner</option>}</select></label><button className="primary-button" disabled={submitting}>{submitting ? 'Saving…' : 'Create access'}</button></form>}
+    <section className="panel settings-audit"><div className="panel-heading"><div><h2>Recent settings activity</h2><p>Sensitive changes are retained without credential values.</p></div></div>{settings.audit.length === 0 ? <div className="lead-empty">No settings changes recorded for this business.</div> : settings.audit.map((event) => <div className="audit-row" key={event.id}><strong>{event.action.replace('settings.', '').replaceAll('.', ' ')}</strong><span>{event.actorName}</span><small>{event.createdAt}</small></div>)}</section></>}
   </>;
 }
 

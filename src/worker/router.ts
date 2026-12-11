@@ -1,4 +1,4 @@
-import { blogDrafts, businesses, leads, websites } from './seed';
+import { blogDrafts, businesses, leads, settingsTestBusinesses, settingsTestWebsites, websites } from './seed';
 import { getSeoInsights, runSeoAudits } from './seo-auditor';
 
 export interface Env {
@@ -228,6 +228,9 @@ const json = (body: unknown, status = 200) =>
 const byBusiness = <T extends { businessId: string }>(rows: T[], businessId: string) =>
   rows.filter((row) => row.businessId === businessId);
 
+const businessCatalog = (env: Env) => env.APP_ENV === 'test' ? [...businesses, ...settingsTestBusinesses] : businesses;
+const websiteCatalog = (env: Env) => env.APP_ENV === 'test' ? [...websites, ...settingsTestWebsites] : websites;
+
 const developmentSession: Session = {
   userId: 'user-webxni-admin',
   email: 'local@webxni.test',
@@ -236,6 +239,23 @@ const developmentSession: Session = {
 };
 
 async function authenticate(request: Request, env: Env): Promise<Session | Response> {
+  const testUserId = request.headers.get('x-webxni-test-user-id');
+  if (env.APP_ENV === 'test') {
+    if (!env.WEBXNI_DB) return json({ error: 'Authentication storage unavailable' }, 503);
+    const result = await env.WEBXNI_DB.prepare(
+      `SELECT u.id AS user_id, u.email, u.display_name, m.role, m.business_id
+       FROM users u JOIN memberships m ON m.user_id = u.id
+       WHERE u.id = ? AND u.status = 'active'`,
+    ).bind(testUserId ?? 'user-webxni-admin').all<MembershipRow>();
+    if (!result.results.length) return json({ error: 'Account access is not assigned' }, 403);
+    const [first] = result.results;
+    return {
+      userId: first.user_id,
+      email: first.email,
+      displayName: first.display_name,
+      memberships: result.results.map((row) => ({ role: row.role, businessId: row.business_id })),
+    };
+  }
   if (env.APP_ENV !== 'production') return developmentSession;
 
   const email = request.headers.get('cf-access-authenticated-user-email')?.trim().toLowerCase();
@@ -345,6 +365,76 @@ async function getLeadAssignees(env: Env, businessId: string) {
   return result.results;
 }
 
+interface SettingsMemberRow {
+  membership_id: string;
+  user_id: string;
+  display_name: string;
+  email: string;
+  role: MembershipRow['role'];
+  business_id: string | null;
+  created_at: string;
+}
+
+const settingsPermissions = (session: Session, businessId: string) => ({
+  manageTeam: hasBusinessRole(session, businessId, ['webxni_admin', 'business_owner']),
+  manageOwners: hasBusinessRole(session, businessId, ['webxni_admin']),
+  manageConnections: hasBusinessRole(session, businessId, ['webxni_admin', 'business_owner']),
+});
+
+async function getSettingsData(env: Env, businessId: string, session: Session) {
+  if (!env.WEBXNI_DB) return {
+    members: [], connections: [], audit: [], permissions: settingsPermissions(session, businessId),
+  };
+  const [memberResult, connection, auditResult] = await Promise.all([
+    env.WEBXNI_DB.prepare(
+      `SELECT m.id AS membership_id, u.id AS user_id, u.display_name, u.email, m.role, m.business_id, m.created_at
+       FROM memberships m JOIN users u ON u.id = m.user_id
+       WHERE u.status = 'active' AND (m.business_id = ? OR m.role = 'webxni_admin')
+       ORDER BY CASE m.role WHEN 'webxni_admin' THEN 0 WHEN 'business_owner' THEN 1 ELSE 2 END, u.display_name`,
+    ).bind(businessId).all<SettingsMemberRow>(),
+    env.WEBXNI_DB.prepare(
+      `SELECT status, public_config_json, updated_at FROM integrations
+       WHERE business_id = ? AND website_id IS NULL AND provider = 'mock_oauth'
+       ORDER BY updated_at DESC LIMIT 1`,
+    ).bind(businessId).first<{ status: 'connected' | 'disconnected' | 'error'; public_config_json: string; updated_at: string }>(),
+    env.WEBXNI_DB.prepare(
+      `SELECT a.id, a.action, a.target_id, a.created_at, COALESCE(u.display_name, a.actor_id) AS actor_name
+       FROM audit_events a LEFT JOIN users u ON u.id = a.actor_id
+       WHERE a.business_id = ? AND a.action LIKE 'settings.%'
+       ORDER BY a.created_at DESC LIMIT 12`,
+    ).bind(businessId).all<{ id: string; action: string; target_id: string | null; created_at: string; actor_name: string }>(),
+  ]);
+  const publicConfig = connection ? parseJsonObject(connection.public_config_json) : {};
+  return {
+    members: memberResult.results.map((member) => ({
+      membershipId: member.membership_id,
+      userId: member.user_id,
+      name: member.display_name,
+      email: member.business_id === null && !hasGlobalAccess(session) ? '' : member.email,
+      role: member.role,
+      scope: member.business_id === null ? 'global' : 'business',
+      createdAt: member.created_at,
+    })),
+    connections: [{
+      provider: 'mock_oauth' as const,
+      label: 'Preview OAuth simulator',
+      description: 'Test-only connection. It never contacts an external provider or stores a real token.',
+      status: connection?.status ?? 'disconnected',
+      accountLabel: typeof publicConfig.accountLabel === 'string' ? publicConfig.accountLabel : null,
+      available: env.APP_ENV === 'test',
+      updatedAt: connection?.updated_at ?? null,
+    }],
+    audit: auditResult.results.map((event) => ({
+      id: event.id,
+      action: event.action,
+      actorName: event.actor_name,
+      targetId: event.target_id,
+      createdAt: event.created_at,
+    })),
+    permissions: settingsPermissions(session, businessId),
+  };
+}
+
 const csvCell = (value: string | null) => {
   let safe = value ?? '';
   if (/^[=+\-@]/.test(safe)) safe = `'${safe}`;
@@ -364,13 +454,18 @@ export async function handleRequest(request: Request, env: Env = {}): Promise<Re
   const leadNotePath = url.pathname.match(/^\/api\/businesses\/([a-z0-9-]+)\/leads\/([a-z0-9-]+)\/notes$/);
   const leadItemPath = url.pathname.match(/^\/api\/businesses\/([a-z0-9-]+)\/leads\/([a-z0-9-]+)$/);
   const leadExportPath = url.pathname.match(/^\/api\/businesses\/([a-z0-9-]+)\/leads\/export\.csv$/);
+  const settingsPath = url.pathname.match(/^\/api\/businesses\/([a-z0-9-]+)\/settings$/);
+  const settingsMemberCollectionPath = url.pathname.match(/^\/api\/businesses\/([a-z0-9-]+)\/settings\/members$/);
+  const settingsMemberPath = url.pathname.match(/^\/api\/businesses\/([a-z0-9-]+)\/settings\/members\/([a-z0-9-]+)$/);
+  const settingsMemberRevokePath = url.pathname.match(/^\/api\/businesses\/([a-z0-9-]+)\/settings\/members\/([a-z0-9-]+)\/revoke$/);
+  const settingsConnectionPath = url.pathname.match(/^\/api\/businesses\/([a-z0-9-]+)\/settings\/connections\/(mock_oauth)\/(connect|revoke)$/);
 
   if (!url.pathname.startsWith('/api/')) {
     if (!env.ASSETS) return new Response('WebXNI Studio', { headers: { 'content-type': 'text/plain' } });
     return env.ASSETS.fetch(request);
   }
 
-  const isAllowedPost = request.method === 'POST' && (url.pathname === '/api/agent/plan' || seoKeywordPath || seoAuditPath || revisionPath || mediaCollectionPath || mediaArchivePath || blogCollectionPath || blogItemPath || leadItemPath || leadNotePath);
+  const isAllowedPost = request.method === 'POST' && (url.pathname === '/api/agent/plan' || seoKeywordPath || seoAuditPath || revisionPath || mediaCollectionPath || mediaArchivePath || blogCollectionPath || blogItemPath || leadItemPath || leadNotePath || settingsMemberCollectionPath || settingsMemberPath || settingsMemberRevokePath || settingsConnectionPath);
   if (request.method !== 'GET' && !isAllowedPost) {
     return json({ error: 'Method not allowed' }, 405);
   }
@@ -393,16 +488,17 @@ export async function handleRequest(request: Request, env: Env = {}): Promise<Re
   if (url.pathname === '/api/session') return json({ session });
 
   if (url.pathname === '/api/businesses') {
+    const catalog = businessCatalog(env);
     const allowedBusinesses = hasGlobalAccess(session)
-      ? businesses
-      : businesses.filter((business) => canAccessBusiness(session, business.id));
+      ? catalog
+      : catalog.filter((business) => canAccessBusiness(session, business.id));
     return json({ businesses: allowedBusinesses });
   }
 
   if (seoKeywordPath) {
     const businessId = seoKeywordPath[1];
     if (!canAccessBusiness(session, businessId)) return json({ error: 'Business access denied' }, 403);
-    if (!businesses.some((business) => business.id === businessId)) return json({ error: 'Business not found' }, 404);
+    if (!businessCatalog(env).some((business) => business.id === businessId)) return json({ error: 'Business not found' }, 404);
 
     if (request.method === 'GET') return json({ keywords: await getSeoKeywords(env, businessId) });
     if (!env.WEBXNI_DB) return json({ error: 'SEO storage unavailable' }, 503);
@@ -477,7 +573,7 @@ export async function handleRequest(request: Request, env: Env = {}): Promise<Re
     const businessId = seoAuditPath[1];
     if (request.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
     if (!canAccessBusiness(session, businessId)) return json({ error: 'Business access denied' }, 403);
-    if (!businesses.some((business) => business.id === businessId)) return json({ error: 'Business not found' }, 404);
+    if (!businessCatalog(env).some((business) => business.id === businessId)) return json({ error: 'Business not found' }, 404);
     if (!env.WEBXNI_DB) return json({ error: 'SEO storage unavailable' }, 503);
     const run = await runSeoAudits(env, { businessId, runType: 'manual' });
     const insights = await getSeoInsights(env, businessId);
@@ -705,7 +801,7 @@ export async function handleRequest(request: Request, env: Env = {}): Promise<Re
     const businessId = (blogCollectionPath ?? blogItemPath)![1];
     const postId = blogItemPath?.[2];
     if (!canAccessBusiness(session, businessId)) return json({ error: 'Business access denied' }, 403);
-    if (!businesses.some((business) => business.id === businessId)) return json({ error: 'Business not found' }, 404);
+    if (!businessCatalog(env).some((business) => business.id === businessId)) return json({ error: 'Business not found' }, 404);
     if (!env.WEBXNI_DB) return json({ error: 'Blog storage unavailable' }, 503);
 
     if (request.method === 'GET') {
@@ -788,7 +884,7 @@ export async function handleRequest(request: Request, env: Env = {}): Promise<Re
     const businessId = matchPath![1];
     const leadId = leadItemPath?.[2] ?? leadNotePath?.[2];
     if (!canAccessBusiness(session, businessId)) return json({ error: 'Business access denied' }, 403);
-    if (!businesses.some((business) => business.id === businessId)) return json({ error: 'Business not found' }, 404);
+    if (!businessCatalog(env).some((business) => business.id === businessId)) return json({ error: 'Business not found' }, 404);
     if (!env.WEBXNI_DB) return json({ error: 'Lead storage unavailable' }, 503);
 
     if (leadExportPath) {
@@ -884,14 +980,169 @@ export async function handleRequest(request: Request, env: Env = {}): Promise<Re
     return json({ lead: mapLead({ ...row, status: body.status as LeadRow['status'], assigned_to: body.assignedTo, assigned_name: assignedName, updated_at: new Date().toISOString() }) });
   }
 
+  if (settingsPath || settingsMemberCollectionPath || settingsMemberPath || settingsMemberRevokePath || settingsConnectionPath) {
+    const route = settingsPath ?? settingsMemberCollectionPath ?? settingsMemberPath ?? settingsMemberRevokePath ?? settingsConnectionPath;
+    const businessId = route![1];
+    if (!canAccessBusiness(session, businessId)) return json({ error: 'Business access denied' }, 403);
+    if (!businessCatalog(env).some((business) => business.id === businessId)) return json({ error: 'Business not found' }, 404);
+    if (!env.WEBXNI_DB) return json({ error: 'Settings storage unavailable' }, 503);
+    const permissions = settingsPermissions(session, businessId);
+
+    if (settingsPath) return json(await getSettingsData(env, businessId, session));
+
+    if (settingsMemberCollectionPath) {
+      if (!permissions.manageTeam) return json({ error: 'Team management access denied' }, 403);
+      const body = (await request.json().catch(() => null)) as { name?: string; email?: string; role?: string } | null;
+      const name = body?.name?.trim();
+      const email = body?.email?.trim().toLowerCase();
+      const role = body?.role;
+      if (!name || name.length < 2 || name.length > 100) return json({ error: 'Name must be between 2 and 100 characters' }, 400);
+      if (!email || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return json({ error: 'Enter a valid email address' }, 400);
+      if (role !== 'business_owner' && role !== 'editor') return json({ error: 'Choose owner or editor' }, 400);
+      if (role === 'business_owner' && !permissions.manageOwners) return json({ error: 'Only a WebXNI administrator can assign owners' }, 403);
+
+      const existingUser = await env.WEBXNI_DB.prepare(
+        `SELECT u.id, u.display_name,
+          EXISTS(SELECT 1 FROM memberships m WHERE m.user_id = u.id AND m.role = 'webxni_admin') AS is_global_admin
+         FROM users u WHERE lower(u.email) = ?`,
+      ).bind(email).first<{ id: string; display_name: string; is_global_admin: number }>();
+      if (existingUser?.is_global_admin) return json({ error: 'This account is managed globally by WebXNI' }, 409);
+      const userId = existingUser?.id ?? crypto.randomUUID();
+      const existingMembership = await env.WEBXNI_DB.prepare(
+        'SELECT id FROM memberships WHERE user_id = ? AND business_id = ?',
+      ).bind(userId, businessId).first<{ id: string }>();
+      if (existingMembership) return json({ error: 'This user already has access to the business' }, 409);
+
+      const membershipId = crypto.randomUUID();
+      const statements: D1PreparedStatement[] = [];
+      if (!existingUser) {
+        statements.push(env.WEBXNI_DB.prepare(
+          "INSERT INTO users (id, email, display_name, status) VALUES (?, ?, ?, 'active')",
+        ).bind(userId, email, name));
+      }
+      statements.push(
+        env.WEBXNI_DB.prepare(
+          `INSERT INTO memberships (id, user_id, business_id, organization_id, role)
+           VALUES (?, ?, ?, 'webxni', ?)`,
+        ).bind(membershipId, userId, businessId, role),
+        env.WEBXNI_DB.prepare(
+          `INSERT INTO audit_events
+           (id, organization_id, business_id, actor_id, actor_type, action, target_type, target_id, details_json)
+           VALUES (?, 'webxni', ?, ?, 'user', 'settings.member.invite', 'membership', ?, ?)`,
+        ).bind(crypto.randomUUID(), businessId, session.userId, membershipId, JSON.stringify({ role })),
+      );
+      await env.WEBXNI_DB.batch(statements);
+      return json({ member: {
+        membershipId, userId, name: existingUser?.display_name ?? name, email, role,
+        scope: 'business', createdAt: new Date().toISOString(),
+      } }, 201);
+    }
+
+    if (settingsMemberPath || settingsMemberRevokePath) {
+      if (!permissions.manageTeam) return json({ error: 'Team management access denied' }, 403);
+      const membershipId = (settingsMemberPath ?? settingsMemberRevokePath)![2];
+      const target = await env.WEBXNI_DB.prepare(
+        `SELECT m.id AS membership_id, m.user_id, m.role, m.created_at, u.display_name, u.email
+         FROM memberships m JOIN users u ON u.id = m.user_id
+         WHERE m.id = ? AND m.business_id = ?`,
+      ).bind(membershipId, businessId).first<{
+        membership_id: string; user_id: string; role: MembershipRow['role']; created_at: string;
+        display_name: string; email: string;
+      }>();
+      if (!target) return json({ error: 'Business membership not found' }, 404);
+      if (target.user_id === session.userId) return json({ error: 'You cannot change or revoke your own active membership' }, 400);
+
+      if (settingsMemberRevokePath) {
+        if (target.role !== 'editor' && !permissions.manageOwners) {
+          return json({ error: 'Only a WebXNI administrator can revoke an owner' }, 403);
+        }
+        await env.WEBXNI_DB.batch([
+          env.WEBXNI_DB.prepare('DELETE FROM memberships WHERE id = ?').bind(membershipId),
+          env.WEBXNI_DB.prepare(
+            `INSERT INTO audit_events
+             (id, organization_id, business_id, actor_id, actor_type, action, target_type, target_id, details_json)
+             VALUES (?, 'webxni', ?, ?, 'user', 'settings.member.revoke', 'membership', ?, ?)`,
+          ).bind(crypto.randomUUID(), businessId, session.userId, membershipId, JSON.stringify({ previousRole: target.role })),
+        ]);
+        return json({ revoked: true });
+      }
+
+      if (!permissions.manageOwners) return json({ error: 'Only a WebXNI administrator can change roles' }, 403);
+      const body = (await request.json().catch(() => null)) as { role?: string } | null;
+      if (body?.role !== 'business_owner' && body?.role !== 'editor') return json({ error: 'Choose owner or editor' }, 400);
+      await env.WEBXNI_DB.batch([
+        env.WEBXNI_DB.prepare('UPDATE memberships SET role = ? WHERE id = ?').bind(body.role, membershipId),
+        env.WEBXNI_DB.prepare(
+          `INSERT INTO audit_events
+           (id, organization_id, business_id, actor_id, actor_type, action, target_type, target_id, details_json)
+           VALUES (?, 'webxni', ?, ?, 'user', 'settings.member.role.update', 'membership', ?, ?)`,
+        ).bind(crypto.randomUUID(), businessId, session.userId, membershipId, JSON.stringify({ previousRole: target.role, role: body.role })),
+      ]);
+      return json({ member: {
+        membershipId, userId: target.user_id, name: target.display_name, email: target.email,
+        role: body.role, scope: 'business', createdAt: target.created_at,
+      } });
+    }
+
+    if (settingsConnectionPath) {
+      if (!permissions.manageConnections) return json({ error: 'Connection management access denied' }, 403);
+      const action = settingsConnectionPath[3];
+      const existing = await env.WEBXNI_DB.prepare(
+        `SELECT id FROM integrations WHERE business_id = ? AND website_id IS NULL AND provider = 'mock_oauth'
+         ORDER BY updated_at DESC LIMIT 1`,
+      ).bind(businessId).first<{ id: string }>();
+      if (action === 'connect') {
+        if (env.APP_ENV !== 'test') return json({ error: 'The OAuth simulator is available only in an isolated test preview' }, 403);
+        const body = (await request.json().catch(() => null)) as { accountLabel?: string } | null;
+        const accountLabel = body?.accountLabel?.trim();
+        if (!accountLabel || accountLabel.length < 3 || accountLabel.length > 80) {
+          return json({ error: 'Test account label must be between 3 and 80 characters' }, 400);
+        }
+        const integrationId = existing?.id ?? crypto.randomUUID();
+        const connectionStatement = existing
+          ? env.WEBXNI_DB.prepare(
+            `UPDATE integrations SET status = 'connected', public_config_json = ?, secret_reference = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
+          ).bind(JSON.stringify({ accountLabel }), `mock-vault/${crypto.randomUUID()}`, integrationId)
+          : env.WEBXNI_DB.prepare(
+            `INSERT INTO integrations
+             (id, business_id, website_id, provider, status, public_config_json, secret_reference)
+             VALUES (?, ?, NULL, 'mock_oauth', 'connected', ?, ?)`,
+          ).bind(integrationId, businessId, JSON.stringify({ accountLabel }), `mock-vault/${crypto.randomUUID()}`);
+        await env.WEBXNI_DB.batch([
+          connectionStatement,
+          env.WEBXNI_DB.prepare(
+            `INSERT INTO audit_events
+             (id, organization_id, business_id, actor_id, actor_type, action, target_type, target_id)
+             VALUES (?, 'webxni', ?, ?, 'user', 'settings.connection.connect', 'integration', ?)`,
+          ).bind(crypto.randomUUID(), businessId, session.userId, integrationId),
+        ]);
+      } else {
+        if (existing) {
+          await env.WEBXNI_DB.batch([
+            env.WEBXNI_DB.prepare(
+              `UPDATE integrations SET status = 'disconnected', public_config_json = '{}', secret_reference = NULL,
+               updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
+            ).bind(existing.id),
+            env.WEBXNI_DB.prepare(
+              `INSERT INTO audit_events
+               (id, organization_id, business_id, actor_id, actor_type, action, target_type, target_id)
+               VALUES (?, 'webxni', ?, ?, 'user', 'settings.connection.revoke', 'integration', ?)`,
+            ).bind(crypto.randomUUID(), businessId, session.userId, existing.id),
+          ]);
+        }
+      }
+      return json(await getSettingsData(env, businessId, session));
+    }
+  }
+
   const match = url.pathname.match(/^\/api\/businesses\/([a-z0-9-]+)\/(workspace|websites|leads|blog)$/);
   if (match) {
     const [, businessId, resource] = match;
     if (!canAccessBusiness(session, businessId)) return json({ error: 'Business access denied' }, 403);
-    const business = businesses.find((item) => item.id === businessId);
+    const business = businessCatalog(env).find((item) => item.id === businessId);
     if (!business) return json({ error: 'Business not found' }, 404);
 
-    const scopedWebsites = byBusiness(websites, businessId);
+    const scopedWebsites = byBusiness(websiteCatalog(env), businessId);
     const scopedLeads = await getLeads(env, businessId);
     const scopedBlog = await getBlogPosts(env, businessId);
 
@@ -915,7 +1166,7 @@ export async function handleRequest(request: Request, env: Env = {}): Promise<Re
 
   if (url.pathname === '/api/agent/plan') {
     const body = (await request.json().catch(() => null)) as { businessId?: string; prompt?: string } | null;
-    if (!body?.businessId || !businesses.some((business) => business.id === body.businessId)) {
+    if (!body?.businessId || !businessCatalog(env).some((business) => business.id === body.businessId)) {
       return json({ error: 'Select a valid business' }, 400);
     }
     if (!canAccessBusiness(session, body.businessId)) return json({ error: 'Business access denied' }, 403);

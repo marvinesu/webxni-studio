@@ -14,6 +14,16 @@ export const websites: Website[] = [
   { id: 'gabis-main', businessId: 'gabis', name: 'Gabis Locksmith Services', domain: 'gabislocksmithservices.com', repository: 'marvinesu/gabis-locksmith-services', adapter: 'static-html', deployment: 'attention' },
 ];
 
+export const settingsTestBusinesses: Business[] = [
+  { id: 'demo-alpha', name: 'Fictitious Alpha Services', industry: 'Test Services', siteCount: 1, status: 'active', accent: '#0d9488' },
+  { id: 'demo-beta', name: 'Fictitious Beta Works', industry: 'Test Services', siteCount: 1, status: 'active', accent: '#7c3aed' },
+];
+
+export const settingsTestWebsites: Website[] = [
+  { id: 'demo-alpha-main', businessId: 'demo-alpha', name: 'Fictitious Alpha Site', domain: 'alpha.example.test', repository: 'example/fictitious-alpha', adapter: 'astro-structured', deployment: 'setup' },
+  { id: 'demo-beta-main', businessId: 'demo-beta', name: 'Fictitious Beta Site', domain: 'beta.example.test', repository: 'example/fictitious-beta', adapter: 'astro-structured', deployment: 'setup' },
+];
+
 export const leads: Lead[] = [
   { id: 'lead-101', businessId: 'daniels', websiteId: 'daniels-main', websiteName: "Daniel's Lock & Key", name: 'Jordan M.', phone: null, email: null, source: 'Contact form', service: 'Car lockout', message: null, status: 'new', assignedTo: null, assignedName: null, noteCount: 0, createdAt: '18 min ago', updatedAt: '18 min ago' },
   { id: 'lead-102', businessId: 'daniels', websiteId: 'daniels-main', websiteName: "Daniel's Lock & Key", name: 'Alex R.', phone: null, email: null, source: 'Call click', service: 'Residential rekey', message: null, status: 'contacted', assignedTo: null, assignedName: null, noteCount: 0, createdAt: '2 hr ago', updatedAt: '2 hr ago' },

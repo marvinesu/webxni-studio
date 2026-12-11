@@ -160,4 +160,33 @@ describe('WebXNI Studio API', () => {
     expect(response.status).toBe(503);
     await expect(response.json()).resolves.toMatchObject({ error: 'Lead storage unavailable' });
   });
+
+  it('fails closed for Settings without persistent storage', async () => {
+    const read = await handleRequest(new Request(
+      'https://studio.webxni.com/api/businesses/daniels/settings',
+    ));
+    expect(read.status).toBe(503);
+    await expect(read.json()).resolves.toMatchObject({ error: 'Settings storage unavailable' });
+
+    const connect = await handleRequest(new Request(
+      'https://studio.webxni.com/api/businesses/daniels/settings/connections/mock_oauth/connect',
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ accountLabel: 'Fictitious account' }),
+      },
+    ));
+    expect(connect.status).toBe(503);
+  });
+
+  it('requires test authentication storage before impersonating a scoped user', async () => {
+    const response = await handleRequest(
+      new Request('https://studio.webxni.com/api/businesses', {
+        headers: { 'x-webxni-test-user-id': 'fictitious-user' },
+      }),
+      { APP_ENV: 'test' },
+    );
+    expect(response.status).toBe(503);
+    await expect(response.json()).resolves.toMatchObject({ error: 'Authentication storage unavailable' });
+  });
 });

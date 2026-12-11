@@ -46,6 +46,47 @@ export type LeadNote = {
 
 export type LeadAssignee = { id: string; name: string; role: string };
 
+export type SettingsRole = 'webxni_admin' | 'business_owner' | 'editor';
+
+export type SettingsMember = {
+  membershipId: string;
+  userId: string;
+  name: string;
+  email: string;
+  role: SettingsRole;
+  scope: 'global' | 'business';
+  createdAt: string;
+};
+
+export type SettingsConnection = {
+  provider: 'mock_oauth';
+  label: string;
+  description: string;
+  status: 'connected' | 'disconnected' | 'error';
+  accountLabel: string | null;
+  available: boolean;
+  updatedAt: string | null;
+};
+
+export type SettingsAuditEvent = {
+  id: string;
+  action: string;
+  actorName: string;
+  targetId: string | null;
+  createdAt: string;
+};
+
+export type SettingsData = {
+  members: SettingsMember[];
+  connections: SettingsConnection[];
+  audit: SettingsAuditEvent[];
+  permissions: {
+    manageTeam: boolean;
+    manageOwners: boolean;
+    manageConnections: boolean;
+  };
+};
+
 export type BlogStage = 'idea' | 'research' | 'draft' | 'review';
 
 export type BlogDraft = {

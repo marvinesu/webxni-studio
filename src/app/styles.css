@@ -240,6 +240,11 @@ td:first-child span { color: #98a2a7; font-size: 8px; }
 .member-row strong { font-size: 10px; }.member-row small { color: #909da3; font-size: 8px; }
 .member-row i { width: 7px; height: 7px; border-radius: 50%; background: #b7c0c4; }.member-row i.active { background: #2db483; }
 .full-button { width: calc(100% - 40px); margin: 18px 20px 20px; }
+.settings-feedback { margin-bottom: 16px; }.integration-row small { color: #6d848b; font-size: 8px; }.connected-button:disabled { cursor: not-allowed; opacity: .5; }
+.settings-connect-form { display: grid; grid-template-columns: 1fr auto; align-items: end; gap: 10px; margin: 0 22px 20px; padding-top: 16px; border-top: 1px solid #edf0f1; }.settings-connect-form label, .settings-invite-form label { display: grid; gap: 6px; }.settings-connect-form label > span, .settings-invite-form label > span { color: #7e8e95; font-size: 8px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }.settings-connect-form input, .settings-invite-form input, .settings-invite-form select { width: 100%; min-width: 0; padding: 9px 10px; color: #3d525b; border: 1px solid #d9e2e5; border-radius: 7px; background: white; font-size: 10px; }.settings-connect-form button:disabled { cursor: not-allowed; opacity: .55; }
+.settings-member { grid-template-columns: 34px minmax(0, 1fr) auto auto; }.settings-member b { color: #587079; font-size: 8px; text-transform: capitalize; }.settings-member select { max-width: 92px; padding: 6px 7px; color: #3d525b; border: 1px solid #d9e2e5; border-radius: 6px; background: white; font-size: 8px; }.settings-member > button { padding: 5px 7px; color: #8b4b43; border: 0; border-radius: 5px; background: #fff0ed; font-size: 8px; font-weight: 700; }.settings-member > button:disabled, .settings-member select:disabled { cursor: not-allowed; opacity: .5; }
+.settings-invite-form { display: grid; grid-template-columns: 1.2fr 1fr 1.4fr .7fr auto; align-items: end; gap: 12px; margin-top: 20px; padding: 18px 22px; }.settings-invite-form > div { align-self: center; }.settings-invite-form h2 { margin: 0; color: #30464f; font: 700 13px 'Manrope'; }.settings-invite-form p { margin: 4px 0 0; color: #89969c; font-size: 8px; }.settings-invite-form button:disabled { cursor: not-allowed; opacity: .5; }
+.settings-audit { margin-top: 20px; }.audit-row { display: grid; grid-template-columns: minmax(180px, 1fr) minmax(140px, .7fr) auto; gap: 12px; margin: 0 22px; padding: 12px 0; border-top: 1px solid #edf0f1; }.audit-row strong { color: #3b5059; font-size: 9px; text-transform: capitalize; }.audit-row span, .audit-row small { color: #89969c; font-size: 8px; }
 
 .agent-scrim { position: fixed; inset: 0; z-index: 39; visibility: hidden; border: 0; opacity: 0; background: rgba(3, 13, 18, .35); transition: .25s; }
 .agent-scrim--open { visibility: visible; opacity: 1; }
@@ -315,6 +320,7 @@ td:first-child span { color: #98a2a7; font-size: 8px; }
   .search-box { min-width: 0; flex: 1; }.media-toolbar { flex-wrap: wrap; }
   .media-upload { grid-template-columns: 1fr; }.media-upload > div { justify-items: start; }.media-upload small { white-space: normal; }
   .lead-contact-grid { grid-template-columns: repeat(2, 1fr); }.lead-detail-grid { grid-template-columns: 1fr; }.lead-tools { align-items: stretch; flex-direction: column; }
+  .settings-invite-form { grid-template-columns: 1fr 1fr; }.settings-invite-form > div, .settings-invite-form > button { grid-column: 1 / -1; }
 }
 
 @media (max-width: 520px) {
@@ -335,6 +341,7 @@ td:first-child span { color: #98a2a7; font-size: 8px; }
   .seo-insights-heading { align-items: flex-start; flex-direction: column; }
   .insight-grid { grid-template-columns: 1fr; }
   .lead-contact-grid { grid-template-columns: 1fr; padding-left: 14px; padding-right: 14px; }.lead-detail-grid { padding-left: 14px; padding-right: 14px; }.lead-message, .lead-detail-feedback { margin-left: 14px; margin-right: 14px; }
+  .settings-connect-form, .settings-invite-form { grid-template-columns: 1fr; margin-left: 14px; margin-right: 14px; padding-left: 0; padding-right: 0; }.settings-invite-form > div, .settings-invite-form > button { grid-column: auto; }.settings-member { grid-template-columns: 34px minmax(0, 1fr) auto; }.settings-member > button { grid-column: 2 / -1; justify-self: end; }.audit-row { grid-template-columns: 1fr; gap: 4px; margin-left: 14px; margin-right: 14px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

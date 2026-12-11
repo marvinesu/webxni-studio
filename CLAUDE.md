@@ -102,6 +102,8 @@ Use a GitHub App, not personal access tokens. Preserve base SHA checks so concur
 - R2 media uploads with MIME/size validation, required image alt text, protected content delivery and recoverable archive.
 - Persistent per-business blog ideas, research, sources, SEO briefs and article drafts, with audited stage changes through review and no publication control.
 - Preview-only lead inbox supports detail, status, assignment, internal notes, owner/admin CSV export and audit events. Migration `0006` is not applied to production yet.
+- Local private Settings preview supports scoped team membership, administrator-only owner changes, owner/editor boundaries, immediate revocation, audit history and a mock OAuth lifecycle without real tokens.
+- `x-webxni-test-user-id`, fictitious businesses and the OAuth simulator must remain reachable only when `APP_ENV=test`; never enable them in preview or production modes.
 - Repeatable Chromium UI checks cover deployed Blog and Leads flows with fictitious data and business-isolation assertions.
 - Tests cover health, fail-closed production access, tenant isolation, unknown businesses, safe agent proposals, unavailable blog storage and unavailable lead storage.
 
@@ -114,6 +116,7 @@ Use a GitHub App, not personal access tokens. Preserve base SHA checks so concur
 5. Add page-level crawling, internal-link analysis and Core Web Vitals to the optimizer.
 6. Add image variants, duplicate detection and website usage references to the working R2 library.
 7. Connect durable public-site lead intake and notification delivery logs to the validated lead inbox.
+8. Promote Settings only after a separate review; real OAuth providers, Search Console and Analytics remain out of scope.
 
 ## Development and validation
 
