@@ -1,4 +1,4 @@
-import type { BlogDraft, Business, Lead, MediaAsset, SeoInsight, SeoKeyword, Website, WebsiteDraft } from '../shared/types';
+import type { BlogDraft, BlogStage, Business, Lead, MediaAsset, SeoInsight, SeoKeyword, Website, WebsiteDraft } from '../shared/types';
 
 export type Workspace = {
   business: Business;
@@ -21,6 +21,32 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 export const api = {
   businesses: () => request<{ businesses: Business[] }>('/api/businesses'),
   workspace: (businessId: string) => request<Workspace>(`/api/businesses/${businessId}/workspace`),
+  createBlogPost: (businessId: string, input: {
+    websiteId: string;
+    title: string;
+    slug: string;
+    stage: BlogStage;
+    brief: BlogDraft['brief'];
+    research: BlogDraft['research'];
+    content: BlogDraft['content'];
+  }) => request<{ post: BlogDraft }>(`/api/businesses/${businessId}/blog/posts`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(input),
+  }),
+  updateBlogPost: (businessId: string, postId: string, input: {
+    websiteId: string;
+    title: string;
+    slug: string;
+    stage: BlogStage;
+    brief: BlogDraft['brief'];
+    research: BlogDraft['research'];
+    content: BlogDraft['content'];
+  }) => request<{ post: BlogDraft }>(`/api/businesses/${businessId}/blog/posts/${postId}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(input),
+  }),
   addSeoKeyword: (businessId: string, input: {
     websiteId: string;
     keyword: string;

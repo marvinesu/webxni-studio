@@ -120,8 +120,8 @@ main { min-width: 0; }
 .editor-notice { display: flex; gap: 10px; margin: 18px 22px 0; padding: 12px 14px; color: #536b73; border: 1px solid #d8e5e3; border-radius: 8px; background: #f5faf9; font-size: 9px; line-height: 1.5; }.editor-notice strong { flex: 0 0 auto; color: #147c72; }
 .editor-form { display: grid; grid-template-columns: 1fr 2fr; gap: 14px; padding: 20px 22px 22px; }
 .editor-form label { position: relative; display: grid; align-content: start; gap: 6px; }.editor-form label > span { color: #77878f; font-size: 8px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
-.editor-form input, .editor-form textarea { width: 100%; padding: 10px 11px; color: #354b54; border: 1px solid #d9e1e4; border-radius: 8px; outline: 0; background: white; font-size: 10px; }.editor-form textarea { min-height: 82px; resize: vertical; line-height: 1.55; }
-.editor-form input:focus, .editor-form textarea:focus { border-color: #57afa5; box-shadow: 0 0 0 3px #e7f5f3; }.editor-form label small { position: absolute; right: 8px; bottom: 7px; color: #9da7ab; font-size: 7px; }
+.editor-form input, .editor-form textarea, .editor-form select { width: 100%; padding: 10px 11px; color: #354b54; border: 1px solid #d9e1e4; border-radius: 8px; outline: 0; background: white; font-size: 10px; }.editor-form textarea { min-height: 82px; resize: vertical; line-height: 1.55; }
+.editor-form input:focus, .editor-form textarea:focus, .editor-form select:focus { border-color: #57afa5; box-shadow: 0 0 0 3px #e7f5f3; }.editor-form label small { position: absolute; right: 8px; bottom: 7px; color: #9da7ab; font-size: 7px; }
 .editor-wide { grid-column: 1 / -1; }.editor-error { grid-column: 1 / -1; padding: 10px 12px; color: #8a342b; border: 1px solid #edc8c2; border-radius: 8px; background: #fff2f0; font-size: 9px; }
 .editor-success { grid-column: 1 / -1; display: flex; align-items: center; gap: 9px; padding: 11px 12px; color: #176d5b; border: 1px solid #cce7de; border-radius: 8px; background: #f0faf7; }.editor-success svg { width: 15px; }.editor-success > div { display: grid; gap: 2px; }.editor-success strong { font-size: 10px; }.editor-success span { font-size: 8px; }
 .editor-actions { grid-column: 1 / -1; display: flex; justify-content: flex-end; gap: 9px; padding-top: 3px; }.editor-actions button:disabled { cursor: not-allowed; opacity: .5; }
@@ -200,6 +200,7 @@ main { min-width: 0; }
 .draft-card footer button { display: flex; align-items: center; color: #5c7079; border: 0; background: none; font-size: 9px; font-weight: 700; }
 .draft-card footer svg { width: 10px; }
 .column-empty { display: grid; place-items: center; min-height: 120px; color: #9da8ac; border: 1px dashed #cfd7da; border-radius: 8px; font-size: 9px; }
+.blog-editor { margin-bottom: 20px; }.blog-form { grid-template-columns: 1fr 1fr; }.blog-form select { min-height: 37px; }.blog-form .blog-research { min-height: 140px; }.blog-form .blog-body { min-height: 260px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 
 .table-wrap { overflow-x: auto; padding: 0 22px 10px; }
 table { width: 100%; border-collapse: collapse; font-size: 10px; }

@@ -27,11 +27,31 @@ export type Lead = {
   createdAt: string;
 };
 
+export type BlogStage = 'idea' | 'research' | 'draft' | 'review';
+
 export type BlogDraft = {
   id: string;
   businessId: string;
+  websiteId: string;
+  websiteName: string;
   title: string;
-  stage: 'idea' | 'research' | 'draft' | 'review' | 'scheduled';
+  slug: string;
+  stage: BlogStage;
+  brief: {
+    audience: string;
+    intent: string;
+    primaryKeyword: string;
+    outline: string[];
+  };
+  research: {
+    notes: string;
+    sources: Array<{ url: string; title?: string }>;
+  };
+  content: {
+    body: string;
+    metaTitle: string;
+    metaDescription: string;
+  };
   updatedAt: string;
 };
 

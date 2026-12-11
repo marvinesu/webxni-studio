@@ -38,6 +38,137 @@ interface SeoKeywordRow {
   checked_at: string | null;
 }
 
+interface BlogPostRow {
+  id: string;
+  business_id: string;
+  website_id: string;
+  website_name: string;
+  title: string;
+  slug: string;
+  stage: 'idea' | 'research' | 'draft' | 'review';
+  brief_json: string;
+  research_json: string;
+  content_json: string;
+  updated_at: string;
+}
+
+const editableBlogStages = new Set(['idea', 'research', 'draft', 'review']);
+
+const parseJsonObject = (value: string) => {
+  try {
+    const parsed = JSON.parse(value) as unknown;
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {};
+  } catch {
+    return {};
+  }
+};
+
+const mapBlogPost = (row: BlogPostRow) => {
+  const brief = parseJsonObject(row.brief_json);
+  const research = parseJsonObject(row.research_json);
+  const content = parseJsonObject(row.content_json);
+  return {
+    id: row.id,
+    businessId: row.business_id,
+    websiteId: row.website_id,
+    websiteName: row.website_name,
+    title: row.title,
+    slug: row.slug,
+    stage: row.stage,
+    brief: {
+      audience: typeof brief.audience === 'string' ? brief.audience : '',
+      intent: typeof brief.intent === 'string' ? brief.intent : '',
+      primaryKeyword: typeof brief.primaryKeyword === 'string' ? brief.primaryKeyword : '',
+      outline: Array.isArray(brief.outline) ? brief.outline.filter((item): item is string => typeof item === 'string') : [],
+    },
+    research: {
+      notes: typeof research.notes === 'string' ? research.notes : '',
+      sources: Array.isArray(research.sources)
+        ? research.sources.filter((item): item is { url: string; title?: string } => Boolean(item && typeof item === 'object' && typeof (item as { url?: unknown }).url === 'string'))
+        : [],
+    },
+    content: {
+      body: typeof content.body === 'string' ? content.body : '',
+      metaTitle: typeof content.metaTitle === 'string' ? content.metaTitle : '',
+      metaDescription: typeof content.metaDescription === 'string' ? content.metaDescription : '',
+    },
+    updatedAt: row.updated_at,
+  };
+};
+
+async function getBlogPosts(env: Env, businessId: string) {
+  if (!env.WEBXNI_DB) return byBusiness(blogDrafts, businessId);
+  const result = await env.WEBXNI_DB.prepare(
+    `SELECT p.id, w.business_id, p.website_id, w.name AS website_name, p.title, p.slug,
+            p.stage, p.brief_json, p.research_json, p.content_json, p.updated_at
+     FROM blog_posts p
+     JOIN websites w ON w.id = p.website_id
+     WHERE w.business_id = ? AND p.stage IN ('idea', 'research', 'draft', 'review')
+     ORDER BY p.updated_at DESC`,
+  ).bind(businessId).all<BlogPostRow>();
+  return result.results.map(mapBlogPost);
+}
+
+type BlogPostInput = {
+  websiteId?: string;
+  title?: string;
+  slug?: string;
+  stage?: string;
+  brief?: { audience?: string; intent?: string; primaryKeyword?: string; outline?: unknown };
+  research?: { notes?: string; sources?: unknown };
+  content?: { body?: string; metaTitle?: string; metaDescription?: string };
+};
+
+function validateBlogPostInput(body: BlogPostInput | null) {
+  const websiteId = body?.websiteId?.trim();
+  const title = body?.title?.trim();
+  const slug = body?.slug?.trim().toLowerCase();
+  const stage = body?.stage?.trim();
+  if (!websiteId) return { error: 'Choose a website for this article' } as const;
+  if (!title || title.length < 3 || title.length > 160) return { error: 'Title must be between 3 and 160 characters' } as const;
+  if (!slug || slug.length > 160 || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)) return { error: 'Slug must use lowercase letters, numbers and single hyphens' } as const;
+  if (!stage || !editableBlogStages.has(stage)) return { error: 'Choose idea, research, draft or review as the stage' } as const;
+
+  const audience = body?.brief?.audience?.trim() ?? '';
+  const intent = body?.brief?.intent?.trim() ?? '';
+  const primaryKeyword = body?.brief?.primaryKeyword?.trim() ?? '';
+  const outline = Array.isArray(body?.brief?.outline)
+    ? body.brief.outline.filter((item): item is string => typeof item === 'string').map((item) => item.trim()).filter(Boolean)
+    : [];
+  const notes = body?.research?.notes?.trim() ?? '';
+  const rawSources = Array.isArray(body?.research?.sources) ? body.research.sources : [];
+  const sources: Array<{ url: string; title?: string }> = [];
+  for (const source of rawSources) {
+    if (!source || typeof source !== 'object' || typeof (source as { url?: unknown }).url !== 'string') {
+      return { error: 'Every research source must include a valid URL' } as const;
+    }
+    const url = (source as { url: string }).url.trim();
+    try {
+      const parsed = new URL(url);
+      if (!['http:', 'https:'].includes(parsed.protocol)) throw new Error('Unsupported protocol');
+    } catch {
+      return { error: `Invalid research source: ${url}` } as const;
+    }
+    sources.push({ url });
+  }
+  const articleBody = body?.content?.body?.trim() ?? '';
+  const metaTitle = body?.content?.metaTitle?.trim() ?? '';
+  const metaDescription = body?.content?.metaDescription?.trim() ?? '';
+  if (audience.length > 300 || intent.length > 300 || primaryKeyword.length > 120) return { error: 'The SEO brief contains a field that is too long' } as const;
+  if (outline.length > 30 || outline.some((item) => item.length > 240)) return { error: 'Outline supports up to 30 lines of 240 characters' } as const;
+  if (notes.length > 20000 || sources.length > 20 || articleBody.length > 100000) return { error: 'Research or article content exceeds the supported size' } as const;
+  if (metaTitle.length > 160 || metaDescription.length > 320) return { error: 'Meta title or description is too long' } as const;
+
+  return {
+    value: {
+      websiteId, title, slug, stage: stage as BlogPostRow['stage'],
+      brief: { audience, intent, primaryKeyword, outline },
+      research: { notes, sources },
+      content: { body: articleBody, metaTitle, metaDescription },
+    },
+  } as const;
+}
+
 const securityHeaders: Record<string, string> = {
   'cache-control': 'no-store',
   'content-security-policy': "default-src 'none'; frame-ancestors 'none'; base-uri 'none'",
@@ -150,13 +281,15 @@ export async function handleRequest(request: Request, env: Env = {}): Promise<Re
   const mediaCollectionPath = url.pathname.match(/^\/api\/businesses\/([a-z0-9-]+)\/media$/);
   const mediaContentPath = url.pathname.match(/^\/api\/businesses\/([a-z0-9-]+)\/media\/([a-f0-9-]+)\/content$/);
   const mediaArchivePath = url.pathname.match(/^\/api\/businesses\/([a-z0-9-]+)\/media\/([a-f0-9-]+)\/archive$/);
+  const blogCollectionPath = url.pathname.match(/^\/api\/businesses\/([a-z0-9-]+)\/blog\/posts$/);
+  const blogItemPath = url.pathname.match(/^\/api\/businesses\/([a-z0-9-]+)\/blog\/posts\/([a-f0-9-]+)$/);
 
   if (!url.pathname.startsWith('/api/')) {
     if (!env.ASSETS) return new Response('WebXNI Studio', { headers: { 'content-type': 'text/plain' } });
     return env.ASSETS.fetch(request);
   }
 
-  const isAllowedPost = request.method === 'POST' && (url.pathname === '/api/agent/plan' || seoKeywordPath || seoAuditPath || revisionPath || mediaCollectionPath || mediaArchivePath);
+  const isAllowedPost = request.method === 'POST' && (url.pathname === '/api/agent/plan' || seoKeywordPath || seoAuditPath || revisionPath || mediaCollectionPath || mediaArchivePath || blogCollectionPath || blogItemPath);
   if (request.method !== 'GET' && !isAllowedPost) {
     return json({ error: 'Method not allowed' }, 405);
   }
@@ -487,6 +620,88 @@ export async function handleRequest(request: Request, env: Env = {}): Promise<Re
     }, 201);
   }
 
+  if (blogCollectionPath || blogItemPath) {
+    const businessId = (blogCollectionPath ?? blogItemPath)![1];
+    const postId = blogItemPath?.[2];
+    if (!canAccessBusiness(session, businessId)) return json({ error: 'Business access denied' }, 403);
+    if (!businesses.some((business) => business.id === businessId)) return json({ error: 'Business not found' }, 404);
+    if (!env.WEBXNI_DB) return json({ error: 'Blog storage unavailable' }, 503);
+
+    if (request.method === 'GET') {
+      if (postId) {
+        const row = await env.WEBXNI_DB.prepare(
+          `SELECT p.id, w.business_id, p.website_id, w.name AS website_name, p.title, p.slug,
+                  p.stage, p.brief_json, p.research_json, p.content_json, p.updated_at
+           FROM blog_posts p JOIN websites w ON w.id = p.website_id
+           WHERE p.id = ? AND w.business_id = ? AND p.stage IN ('idea', 'research', 'draft', 'review')`,
+        ).bind(postId, businessId).first<BlogPostRow>();
+        return row ? json({ post: mapBlogPost(row) }) : json({ error: 'Blog post not found' }, 404);
+      }
+      return json({ posts: await getBlogPosts(env, businessId) });
+    }
+
+    const parsed = validateBlogPostInput(await request.json().catch(() => null) as BlogPostInput | null);
+    if ('error' in parsed) return json({ error: parsed.error }, 400);
+    const input = parsed.value;
+    const website = await env.WEBXNI_DB.prepare(
+      'SELECT id, name FROM websites WHERE id = ? AND business_id = ?',
+    ).bind(input.websiteId, businessId).first<{ id: string; name: string }>();
+    if (!website) return json({ error: 'Website not found for this business' }, 404);
+
+    if (postId) {
+      const existing = await env.WEBXNI_DB.prepare(
+        `SELECT p.id FROM blog_posts p JOIN websites w ON w.id = p.website_id
+         WHERE p.id = ? AND w.business_id = ? AND p.stage IN ('idea', 'research', 'draft', 'review')`,
+      ).bind(postId, businessId).first<{ id: string }>();
+      if (!existing) return json({ error: 'Blog post not found' }, 404);
+      try {
+        await env.WEBXNI_DB.batch([
+          env.WEBXNI_DB.prepare(
+            `UPDATE blog_posts SET website_id = ?, title = ?, slug = ?, stage = ?, brief_json = ?,
+             research_json = ?, content_json = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
+          ).bind(input.websiteId, input.title, input.slug, input.stage, JSON.stringify(input.brief), JSON.stringify(input.research), JSON.stringify(input.content), postId),
+          env.WEBXNI_DB.prepare(
+            `INSERT INTO audit_events
+             (id, organization_id, business_id, actor_id, actor_type, action, target_type, target_id, details_json)
+             VALUES (?, 'webxni', ?, ?, 'user', 'blog.post.update', 'blog_post', ?, ?)`,
+          ).bind(crypto.randomUUID(), businessId, session.userId, postId, JSON.stringify({ websiteId: input.websiteId, stage: input.stage })),
+        ]);
+      } catch {
+        return json({ error: 'This slug is already used by another article on the selected website' }, 409);
+      }
+      const updated = await env.WEBXNI_DB.prepare(
+        `SELECT p.id, w.business_id, p.website_id, w.name AS website_name, p.title, p.slug,
+                p.stage, p.brief_json, p.research_json, p.content_json, p.updated_at
+         FROM blog_posts p JOIN websites w ON w.id = p.website_id WHERE p.id = ?`,
+      ).bind(postId).first<BlogPostRow>();
+      return json({ post: mapBlogPost(updated!) });
+    }
+
+    const id = crypto.randomUUID();
+    try {
+      await env.WEBXNI_DB.batch([
+        env.WEBXNI_DB.prepare(
+          `INSERT INTO blog_posts
+           (id, website_id, author_id, title, slug, stage, brief_json, research_json, content_json)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ).bind(id, input.websiteId, session.userId, input.title, input.slug, input.stage, JSON.stringify(input.brief), JSON.stringify(input.research), JSON.stringify(input.content)),
+        env.WEBXNI_DB.prepare(
+          `INSERT INTO audit_events
+           (id, organization_id, business_id, actor_id, actor_type, action, target_type, target_id, details_json)
+           VALUES (?, 'webxni', ?, ?, 'user', 'blog.post.create', 'blog_post', ?, ?)`,
+        ).bind(crypto.randomUUID(), businessId, session.userId, id, JSON.stringify({ websiteId: input.websiteId, stage: input.stage })),
+      ]);
+    } catch {
+      return json({ error: 'This slug is already used by another article on the selected website' }, 409);
+    }
+    return json({ post: mapBlogPost({
+      id, business_id: businessId, website_id: website.id, website_name: website.name,
+      title: input.title, slug: input.slug, stage: input.stage,
+      brief_json: JSON.stringify(input.brief), research_json: JSON.stringify(input.research),
+      content_json: JSON.stringify(input.content), updated_at: new Date().toISOString(),
+    }) }, 201);
+  }
+
   const match = url.pathname.match(/^\/api\/businesses\/([a-z0-9-]+)\/(workspace|websites|leads|blog)$/);
   if (match) {
     const [, businessId, resource] = match;
@@ -496,7 +711,7 @@ export async function handleRequest(request: Request, env: Env = {}): Promise<Re
 
     const scopedWebsites = byBusiness(websites, businessId);
     const scopedLeads = byBusiness(leads, businessId);
-    const scopedBlog = byBusiness(blogDrafts, businessId);
+    const scopedBlog = await getBlogPosts(env, businessId);
 
     if (resource === 'websites') return json({ websites: scopedWebsites });
     if (resource === 'leads') return json({ leads: scopedLeads });

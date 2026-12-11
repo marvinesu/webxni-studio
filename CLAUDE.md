@@ -100,13 +100,14 @@ Use a GitHub App, not personal access tokens. Preserve base SHA checks so concur
 - Evidence-backed recommendations with severity, score, audit history and resolved/open state.
 - Per-website draft editor that persists structured page-change revisions and audit events without publishing.
 - R2 media uploads with MIME/size validation, required image alt text, protected content delivery and recoverable archive.
-- Tests cover health, fail-closed production access, tenant isolation, unknown businesses and safe agent proposals.
+- Persistent per-business blog ideas, research, sources, SEO briefs and article drafts, with audited stage changes through review and no publication control.
+- Tests cover health, fail-closed production access, tenant isolation, unknown businesses, safe agent proposals and unavailable blog storage.
 
 ## Near-term priorities
 
 1. Connect a WebXNI GitHub App and authorize pilot repositories.
 2. Add `webxni.site.json` to Daniel's and Cali View Builders.
-3. Build manual page editing, revisions and preview before any automatic agent publishing.
+3. Connect persisted page and blog drafts to repository previews before enabling any publication action.
 4. Connect Google Search Console and record verified keyword/page metrics.
 5. Add page-level crawling, internal-link analysis and Core Web Vitals to the optimizer.
 6. Add image variants, duplicate detection and website usage references to the working R2 library.

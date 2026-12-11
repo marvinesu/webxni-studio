@@ -94,4 +94,34 @@ describe('WebXNI Studio API', () => {
     expect(response.status).toBe(503);
     await expect(response.json()).resolves.toMatchObject({ error: 'Media storage unavailable' });
   });
+
+  it('does not accept blog drafts when persistent storage is unavailable', async () => {
+    const response = await handleRequest(new Request(
+      'https://studio.webxni.com/api/businesses/daniels/blog/posts',
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          websiteId: 'daniels-main',
+          title: 'Safe locksmith research draft',
+          slug: 'safe-locksmith-research-draft',
+          stage: 'research',
+          brief: { audience: 'Homeowners', intent: 'Informational', primaryKeyword: 'locksmith research', outline: [] },
+          research: { notes: '', sources: [] },
+          content: { body: '', metaTitle: '', metaDescription: '' },
+        }),
+      },
+    ));
+
+    expect(response.status).toBe(503);
+    await expect(response.json()).resolves.toMatchObject({ error: 'Blog storage unavailable' });
+  });
+
+  it('does not allow unsupported blog publication methods', async () => {
+    const response = await handleRequest(new Request(
+      'https://studio.webxni.com/api/businesses/daniels/blog/posts/example',
+      { method: 'DELETE' },
+    ));
+    expect(response.status).toBe(405);
+  });
 });

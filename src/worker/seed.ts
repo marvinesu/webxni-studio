@@ -22,8 +22,8 @@ export const leads: Lead[] = [
 ];
 
 export const blogDrafts: BlogDraft[] = [
-  { id: 'post-101', businessId: 'daniels', title: 'What to do before calling a locksmith for a car lockout', stage: 'review', updatedAt: 'Today' },
-  { id: 'post-102', businessId: 'daniels', title: 'Rekey or replace: which option fits your new home?', stage: 'research', updatedAt: 'Yesterday' },
-  { id: 'post-201', businessId: 'caliview', title: 'Planning an ADU in Los Angeles: first decisions', stage: 'draft', updatedAt: 'Today' },
-  { id: 'post-202', businessId: 'caliview', title: 'Kitchen remodel scope checklist', stage: 'idea', updatedAt: 'Nov 29' },
+  { id: 'post-101', businessId: 'daniels', websiteId: 'daniels-main', websiteName: "Daniel's Lock & Key", title: 'What to do before calling a locksmith for a car lockout', slug: 'before-calling-locksmith-car-lockout', stage: 'review', brief: { audience: '', intent: '', primaryKeyword: '', outline: [] }, research: { notes: '', sources: [] }, content: { body: '', metaTitle: '', metaDescription: '' }, updatedAt: 'Today' },
+  { id: 'post-102', businessId: 'daniels', websiteId: 'daniels-main', websiteName: "Daniel's Lock & Key", title: 'Rekey or replace: which option fits your new home?', slug: 'rekey-or-replace-new-home', stage: 'research', brief: { audience: '', intent: '', primaryKeyword: '', outline: [] }, research: { notes: '', sources: [] }, content: { body: '', metaTitle: '', metaDescription: '' }, updatedAt: 'Yesterday' },
+  { id: 'post-201', businessId: 'caliview', websiteId: 'caliview-main', websiteName: 'Cali View Builders', title: 'Planning an ADU in Los Angeles: first decisions', slug: 'planning-adu-los-angeles', stage: 'draft', brief: { audience: '', intent: '', primaryKeyword: '', outline: [] }, research: { notes: '', sources: [] }, content: { body: '', metaTitle: '', metaDescription: '' }, updatedAt: 'Today' },
+  { id: 'post-202', businessId: 'caliview', websiteId: 'caliview-main', websiteName: 'Cali View Builders', title: 'Kitchen remodel scope checklist', slug: 'kitchen-remodel-scope-checklist', stage: 'idea', brief: { audience: '', intent: '', primaryKeyword: '', outline: [] }, research: { notes: '', sources: [] }, content: { body: '', metaTitle: '', metaDescription: '' }, updatedAt: 'Nov 29' },
 ];

@@ -4,7 +4,7 @@ import {
   BlogIcon, CheckIcon, ChevronIcon, CloseIcon, ExternalIcon, GlobeIcon,
   ImageIcon, LeadsIcon, MenuIcon, SettingsIcon, SparkIcon,
 } from './icons';
-import type { Business, MediaAsset, SeoInsight, SeoKeyword, Website, WebsiteDraft } from '../shared/types';
+import type { BlogDraft, BlogStage, Business, MediaAsset, SeoInsight, SeoKeyword, Website, WebsiteDraft } from '../shared/types';
 
 type Section = 'website' | 'media' | 'blog' | 'leads' | 'settings';
 
@@ -361,11 +361,110 @@ function MediaSection({ business }: { business: Business }) {
 }
 
 function BlogSection({ workspace }: { workspace: Workspace }) {
-  return <><PageHeader eyebrow="Research to publication" title="Blog workspace" description="Turn real customer questions into useful, verified content without inventing business claims." action={<button className="primary-button"><SparkIcon /> Research a topic</button>} />
-    <div className="blog-board">{(['idea', 'research', 'draft', 'review'] as const).map((stage) => <section className="blog-column" key={stage}><header><span>{stage}</span><small>{workspace.drafts.filter((draft) => draft.stage === stage).length}</small></header>
-      {workspace.drafts.filter((draft) => draft.stage === stage).map((draft) => <article className="draft-card" key={draft.id}><span className="draft-type">Article</span><strong>{draft.title}</strong><p>Verified facts · SEO brief · internal links</p><footer><span>{draft.updatedAt}</span><button>Open <ChevronIcon /></button></footer></article>)}
-      {workspace.drafts.filter((draft) => draft.stage === stage).length === 0 && <div className="column-empty">No articles here</div>}
+  const stages: BlogStage[] = ['idea', 'research', 'draft', 'review'];
+  const blank = () => ({
+    websiteId: workspace.websites[0]?.id ?? '', title: '', slug: '', stage: 'idea' as BlogStage,
+    audience: '', intent: '', primaryKeyword: '', outline: '', researchNotes: '', sources: '',
+    body: '', metaTitle: '', metaDescription: '',
+  });
+  const [posts, setPosts] = useState(workspace.drafts);
+  const [editingId, setEditingId] = useState<string | 'new' | null>(null);
+  const [form, setForm] = useState(blank);
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState('');
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    setPosts(workspace.drafts);
+    setEditingId(null);
+    setForm(blank());
+    setMessage('');
+    setError('');
+  }, [workspace.business.id]);
+
+  function scrollToEditor() {
+    window.setTimeout(() => document.getElementById('blog-editor')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 0);
+  }
+
+  function openNew() {
+    setForm(blank());
+    setEditingId('new');
+    setMessage('');
+    setError('');
+    scrollToEditor();
+  }
+
+  function openPost(post: BlogDraft) {
+    setForm({
+      websiteId: post.websiteId, title: post.title, slug: post.slug, stage: post.stage,
+      audience: post.brief.audience, intent: post.brief.intent, primaryKeyword: post.brief.primaryKeyword,
+      outline: post.brief.outline.join('\n'), researchNotes: post.research.notes,
+      sources: post.research.sources.map((source) => source.url).join('\n'), body: post.content.body,
+      metaTitle: post.content.metaTitle, metaDescription: post.content.metaDescription,
+    });
+    setEditingId(post.id);
+    setMessage('');
+    setError('');
+    scrollToEditor();
+  }
+
+  function update<K extends keyof typeof form>(key: K, value: (typeof form)[K]) {
+    setForm((current) => ({ ...current, [key]: value }));
+  }
+
+  async function save(event: React.FormEvent) {
+    event.preventDefault();
+    if (!editingId) return;
+    setSaving(true);
+    setMessage('');
+    setError('');
+    const input = {
+      websiteId: form.websiteId, title: form.title, slug: form.slug, stage: form.stage,
+      brief: { audience: form.audience, intent: form.intent, primaryKeyword: form.primaryKeyword, outline: form.outline.split('\n').map((line) => line.trim()).filter(Boolean) },
+      research: { notes: form.researchNotes, sources: form.sources.split('\n').map((line) => line.trim()).filter(Boolean).map((url) => ({ url })) },
+      content: { body: form.body, metaTitle: form.metaTitle, metaDescription: form.metaDescription },
+    };
+    try {
+      const result = editingId === 'new'
+        ? await api.createBlogPost(workspace.business.id, input)
+        : await api.updateBlogPost(workspace.business.id, editingId, input);
+      setPosts((current) => [result.post, ...current.filter((post) => post.id !== result.post.id)]);
+      setEditingId(result.post.id);
+      setMessage('Draft saved for this business. Nothing was published.');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Unable to save this blog draft');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return <><PageHeader eyebrow="Research to publication" title="Blog workspace" description="Turn real customer questions into useful, verified content without inventing business claims." action={<button className="primary-button" onClick={openNew}><SparkIcon /> Research a topic</button>} />
+    <div className="blog-board">{stages.map((stage) => <section className="blog-column" key={stage}><header><span>{stage}</span><small>{posts.filter((draft) => draft.stage === stage).length}</small></header>
+      {posts.filter((draft) => draft.stage === stage).map((draft) => <article className="draft-card" key={draft.id}><span className="draft-type">{draft.websiteName}</span><strong>{draft.title}</strong><p>{draft.brief.primaryKeyword || 'SEO brief ready to complete'} · {draft.research.sources.length} sources</p><footer><span>{draft.updatedAt}</span><button onClick={() => openPost(draft)}>Open <ChevronIcon /></button></footer></article>)}
+      {posts.filter((draft) => draft.stage === stage).length === 0 && <div className="column-empty">No articles here</div>}
     </section>)}</div>
+    {editingId && <section className="panel website-editor blog-editor" id="blog-editor">
+      <div className="editor-heading"><div><h2>{editingId === 'new' ? 'Research a new topic' : 'Edit blog draft'}</h2><p>Research, SEO brief and article content stay isolated to {workspace.business.name}.</p></div><button className="secondary-button" type="button" onClick={() => setEditingId(null)}>Close</button></div>
+      <div className="editor-notice"><strong>Draft only</strong><span>This workflow cannot publish. GitHub preview and approval must be connected before publication is enabled.</span></div>
+      <form className="editor-form blog-form" onSubmit={save}>
+        <label><span>Website</span><select value={form.websiteId} onChange={(event) => update('websiteId', event.target.value)} required>{workspace.websites.map((site) => <option key={site.id} value={site.id}>{site.name}</option>)}</select></label>
+        <label><span>Stage</span><select value={form.stage} onChange={(event) => update('stage', event.target.value as BlogStage)}>{stages.map((stage) => <option key={stage} value={stage}>{stage}</option>)}</select></label>
+        <label className="editor-wide"><span>Article title</span><input value={form.title} onChange={(event) => { const title = event.target.value; update('title', title); if (editingId === 'new') update('slug', title.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 160)); }} minLength={3} maxLength={160} required /></label>
+        <label className="editor-wide"><span>Slug</span><input value={form.slug} onChange={(event) => update('slug', event.target.value)} pattern="[a-z0-9]+(?:-[a-z0-9]+)*" maxLength={160} placeholder="article-url-slug" required /></label>
+        <label><span>Audience</span><input value={form.audience} onChange={(event) => update('audience', event.target.value)} maxLength={300} placeholder="Who needs this answer?" /></label>
+        <label><span>Search intent</span><input value={form.intent} onChange={(event) => update('intent', event.target.value)} maxLength={300} placeholder="Informational, local, comparison…" /></label>
+        <label className="editor-wide"><span>Primary keyword</span><input value={form.primaryKeyword} onChange={(event) => update('primaryKeyword', event.target.value)} maxLength={120} /></label>
+        <label className="editor-wide"><span>Outline — one heading per line</span><textarea value={form.outline} onChange={(event) => update('outline', event.target.value)} /></label>
+        <label className="editor-wide"><span>Research notes</span><textarea className="blog-research" value={form.researchNotes} onChange={(event) => update('researchNotes', event.target.value)} maxLength={20000} placeholder="Verified facts, questions to answer, local context…" /></label>
+        <label className="editor-wide"><span>Sources — one URL per line</span><textarea value={form.sources} onChange={(event) => update('sources', event.target.value)} placeholder="https://example.gov/source" /></label>
+        <label className="editor-wide"><span>Article body</span><textarea className="blog-body" value={form.body} onChange={(event) => update('body', event.target.value)} maxLength={100000} placeholder="Write or paste the article draft here…" /></label>
+        <label><span>Meta title</span><input value={form.metaTitle} onChange={(event) => update('metaTitle', event.target.value)} maxLength={160} /></label>
+        <label><span>Meta description</span><textarea value={form.metaDescription} onChange={(event) => update('metaDescription', event.target.value)} maxLength={320} /></label>
+        {error && <div className="editor-error" role="alert">{error}</div>}
+        {message && <div className="editor-success" role="status"><CheckIcon/><div><strong>Saved safely</strong><span>{message}</span></div></div>}
+        <div className="editor-actions"><button className="secondary-button" type="button" onClick={() => setEditingId(null)}>Cancel</button><button className="primary-button" disabled={saving}>{saving ? 'Saving…' : 'Save draft'}</button></div>
+      </form>
+    </section>}
   </>;
 }
 
