@@ -9,6 +9,16 @@ describe('WebXNI Studio API', () => {
     await expect(response.json()).resolves.toMatchObject({ ok: true, service: 'webxni-studio' });
   });
 
+  it('fails closed in production without Cloudflare Access identity headers', async () => {
+    const response = await handleRequest(
+      new Request('https://studio.webxni.com/api/businesses'),
+      { APP_ENV: 'production' },
+    );
+
+    expect(response.status).toBe(401);
+    await expect(response.json()).resolves.toMatchObject({ error: 'Authentication required' });
+  });
+
   it('isolates workspace data by business', async () => {
     const response = await handleRequest(new Request('https://studio.webxni.com/api/businesses/daniels/workspace'));
     const body = await response.json() as { websites: Array<{ businessId: string }> };

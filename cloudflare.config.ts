@@ -4,9 +4,12 @@ import * as entrypoint from './src/worker/index.ts' with { type: 'cf-worker' };
 export default defineConfig((context) => ({
   accountId: 'f0488d50718e6e50e4049a7d34143ec6',
   worker: {
-    name: 'webxni-studio',
+    name: context.mode === 'production' ? 'webxni-studio' : 'webxni-studio-preview',
     compatibilityDate: '2026-12-08',
     entrypoint,
+    domains: context.mode === 'production' ? ['studio.webxni.com'] : [],
+    workersDev: context.mode !== 'production',
+    previewUrls: context.mode !== 'production',
     observability: { enabled: true },
     assets: {
       notFoundHandling: 'single-page-application',

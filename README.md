@@ -34,17 +34,20 @@ npm run build
 The isolated foundation preview is available at:
 
 ```text
-https://foundation-webxni-studio.emarketwizdigit.workers.dev
+https://foundation-webxni-studio-preview.emarketwizdigit.workers.dev
 ```
 
 Cloudflare now has separate preview and production resources:
 
 - D1: `webxni-studio-preview` and `webxni-studio-production`.
 - R2: `webxni-studio-media-preview` and `webxni-studio-media-production`.
-- Migration `0001_initial.sql` is applied to both databases.
+- Migrations `0001_initial.sql` and `0002_foundation_access.sql` are applied to both databases.
 - Preview mode binds only the preview resources; production mode binds only the production resources.
+- Production is deployed at `studio.webxni.com` behind Cloudflare Access.
+- Cloudflare Access currently allows only the WebXNI administrator account and uses an eight-hour session.
+- The Worker also fails closed in production when Access identity headers or a D1 membership are missing.
 
-Authentication, encryption and GitHub App secrets still need to be implemented and uploaded. Do not configure `studio.webxni.com` or publish the production Worker until access control is enforced.
+GitHub App credentials and application-level encryption still need to be implemented and uploaded before publishing or secret-management features are enabled.
 
 Do not add placeholder production IDs or secrets to `wrangler.jsonc`.
 
