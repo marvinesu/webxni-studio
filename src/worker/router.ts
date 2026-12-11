@@ -1,4 +1,5 @@
 import { blogDrafts, businesses, leads, websites } from './seed';
+import { getSeoInsights, runSeoAudits } from './seo-auditor';
 
 export interface Env {
   ASSETS?: Fetcher;
@@ -144,13 +145,14 @@ async function getSeoKeywords(env: Env, businessId: string) {
 export async function handleRequest(request: Request, env: Env = {}): Promise<Response> {
   const url = new URL(request.url);
   const seoKeywordPath = url.pathname.match(/^\/api\/businesses\/([a-z0-9-]+)\/seo\/keywords$/);
+  const seoAuditPath = url.pathname.match(/^\/api\/businesses\/([a-z0-9-]+)\/seo\/audit$/);
 
   if (!url.pathname.startsWith('/api/')) {
     if (!env.ASSETS) return new Response('WebXNI Studio', { headers: { 'content-type': 'text/plain' } });
     return env.ASSETS.fetch(request);
   }
 
-  const isAllowedPost = request.method === 'POST' && (url.pathname === '/api/agent/plan' || seoKeywordPath);
+  const isAllowedPost = request.method === 'POST' && (url.pathname === '/api/agent/plan' || seoKeywordPath || seoAuditPath);
   if (request.method !== 'GET' && !isAllowedPost) {
     return json({ error: 'Method not allowed' }, 405);
   }
@@ -253,6 +255,17 @@ export async function handleRequest(request: Request, env: Env = {}): Promise<Re
     }, 201);
   }
 
+  if (seoAuditPath) {
+    const businessId = seoAuditPath[1];
+    if (request.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
+    if (!canAccessBusiness(session, businessId)) return json({ error: 'Business access denied' }, 403);
+    if (!businesses.some((business) => business.id === businessId)) return json({ error: 'Business not found' }, 404);
+    if (!env.WEBXNI_DB) return json({ error: 'SEO storage unavailable' }, 503);
+    const run = await runSeoAudits(env, { businessId, runType: 'manual' });
+    const insights = await getSeoInsights(env, businessId);
+    return json({ run, insights });
+  }
+
   const match = url.pathname.match(/^\/api\/businesses\/([a-z0-9-]+)\/(workspace|websites|leads|blog)$/);
   if (match) {
     const [, businessId, resource] = match;
@@ -267,8 +280,11 @@ export async function handleRequest(request: Request, env: Env = {}): Promise<Re
     if (resource === 'websites') return json({ websites: scopedWebsites });
     if (resource === 'leads') return json({ leads: scopedLeads });
     if (resource === 'blog') return json({ drafts: scopedBlog });
-    const seoKeywords = await getSeoKeywords(env, businessId);
-    return json({ business, websites: scopedWebsites, leads: scopedLeads, drafts: scopedBlog, seoKeywords });
+    const [seoKeywords, seoInsights] = await Promise.all([
+      getSeoKeywords(env, businessId),
+      getSeoInsights(env, businessId),
+    ]);
+    return json({ business, websites: scopedWebsites, leads: scopedLeads, drafts: scopedBlog, seoKeywords, seoInsights });
   }
 
   if (url.pathname === '/api/agent/plan') {

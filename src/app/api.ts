@@ -1,4 +1,4 @@
-import type { BlogDraft, Business, Lead, SeoKeyword, Website } from '../shared/types';
+import type { BlogDraft, Business, Lead, SeoInsight, SeoKeyword, Website } from '../shared/types';
 
 export type Workspace = {
   business: Business;
@@ -6,6 +6,7 @@ export type Workspace = {
   leads: Lead[];
   drafts: BlogDraft[];
   seoKeywords: SeoKeyword[];
+  seoInsights: SeoInsight[];
 };
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -30,6 +31,10 @@ export const api = {
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(input),
   }),
+  runSeoAudit: (businessId: string) => request<{
+    run: { runId: string; websitesChecked: number; findingsCreated: number };
+    insights: SeoInsight[];
+  }>(`/api/businesses/${businessId}/seo/audit`, { method: 'POST' }),
   agentPlan: (businessId: string, prompt: string) => request<{
     status: string;
     summary: string;

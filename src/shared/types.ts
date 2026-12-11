@@ -49,3 +49,17 @@ export type SeoKeyword = {
   clicks: number | null;
   checkedAt: string | null;
 };
+
+export type SeoInsight = {
+  id: string;
+  websiteId: string;
+  websiteName: string;
+  domain: string;
+  score: number;
+  category: 'technical' | 'content' | 'structured_data' | 'ai_visibility';
+  severity: 'critical' | 'warning' | 'opportunity';
+  title: string;
+  recommendation: string;
+  evidence: string;
+  checkedAt: string;
+};

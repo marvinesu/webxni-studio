@@ -86,6 +86,8 @@ Use a GitHub App, not personal access tokens. Preserve base SHA checks so concur
 - D1 foundation records for three businesses and five websites.
 - Safe agent proposal endpoint; publishing disabled.
 - SEO keyword storage, latest-snapshot model and keyword-entry UI.
+- Daily background optimizer and manual audit action for live technical, structured-data and AI-visibility checks.
+- Evidence-backed recommendations with severity, score, audit history and resolved/open state.
 - Tests cover health, fail-closed production access, tenant isolation, unknown businesses and safe agent proposals.
 
 ## Near-term priorities
@@ -94,7 +96,7 @@ Use a GitHub App, not personal access tokens. Preserve base SHA checks so concur
 2. Add `webxni.site.json` to Daniel's and Cali View Builders.
 3. Build manual page editing, revisions and preview before any automatic agent publishing.
 4. Connect Google Search Console and record verified keyword/page metrics.
-5. Add scheduled technical SEO checks and audit history.
+5. Add page-level crawling, internal-link analysis and Core Web Vitals to the optimizer.
 6. Build R2 media uploads with validation, variants, alt text and usage references.
 7. Add durable lead intake and notification delivery logs.
 

@@ -1,4 +1,4 @@
-import { bindings, defineConfig } from 'cf/config';
+import { bindings, defineConfig, triggers } from 'cf/config';
 import * as entrypoint from './src/worker/index.ts' with { type: 'cf-worker' };
 
 export default defineConfig((context) => ({
@@ -10,6 +10,7 @@ export default defineConfig((context) => ({
     domains: context.mode === 'production' ? ['studio.webxni.com'] : [],
     workersDev: context.mode !== 'production',
     previewUrls: context.mode !== 'production',
+    triggers: context.mode === 'production' ? [triggers.scheduled({ schedule: '17 12 * * *' })] : [],
     observability: { enabled: true },
     assets: {
       notFoundHandling: 'single-page-application',

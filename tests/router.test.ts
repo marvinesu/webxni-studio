@@ -57,4 +57,12 @@ describe('WebXNI Studio API', () => {
     expect(response.status).toBe(503);
     await expect(response.json()).resolves.toMatchObject({ error: 'SEO storage unavailable' });
   });
+
+  it('does not run the optimizer through a GET request', async () => {
+    const response = await handleRequest(
+      new Request('https://studio.webxni.com/api/businesses/daniels/seo/audit'),
+    );
+
+    expect(response.status).toBe(405);
+  });
 });

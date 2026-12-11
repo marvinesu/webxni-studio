@@ -4,7 +4,7 @@ import {
   BlogIcon, CheckIcon, ChevronIcon, CloseIcon, ExternalIcon, GlobeIcon,
   ImageIcon, LeadsIcon, MenuIcon, SettingsIcon, SparkIcon,
 } from './icons';
-import type { Business, SeoKeyword } from '../shared/types';
+import type { Business, SeoInsight, SeoKeyword } from '../shared/types';
 
 type Section = 'website' | 'media' | 'blog' | 'leads' | 'settings';
 
@@ -156,21 +156,24 @@ function WebsiteSection({ workspace }: { workspace: Workspace }) {
 function SeoMonitor({ workspace }: { workspace: Workspace }) {
   const firstWebsite = workspace.websites[0];
   const [keywords, setKeywords] = useState<SeoKeyword[]>(workspace.seoKeywords ?? []);
+  const [insights, setInsights] = useState<SeoInsight[]>(workspace.seoInsights ?? []);
   const [websiteId, setWebsiteId] = useState(firstWebsite?.id ?? '');
   const [keyword, setKeyword] = useState('');
   const [location, setLocation] = useState('United States');
   const [targetUrl, setTargetUrl] = useState(firstWebsite ? `https://${firstWebsite.domain}/` : '');
   const [message, setMessage] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [auditing, setAuditing] = useState(false);
 
   useEffect(() => {
     const website = workspace.websites[0];
     setKeywords(workspace.seoKeywords ?? []);
+    setInsights(workspace.seoInsights ?? []);
     setWebsiteId(website?.id ?? '');
     setTargetUrl(website ? `https://${website.domain}/` : '');
     setKeyword('');
     setMessage('');
-  }, [workspace.business.id, workspace.seoKeywords, workspace.websites]);
+  }, [workspace.business.id, workspace.seoInsights, workspace.seoKeywords, workspace.websites]);
 
   function selectWebsite(nextWebsiteId: string) {
     setWebsiteId(nextWebsiteId);
@@ -194,8 +197,22 @@ function SeoMonitor({ workspace }: { workspace: Workspace }) {
     }
   }
 
+  async function runAudit() {
+    setAuditing(true);
+    setMessage('The optimizer is checking live pages, crawler signals and structured data.');
+    try {
+      const result = await api.runSeoAudit(workspace.business.id);
+      setInsights(result.insights);
+      setMessage(`Audit completed across ${result.run.websitesChecked} website${result.run.websitesChecked === 1 ? '' : 's'} with ${result.run.findingsCreated} actionable findings.`);
+    } catch (cause) {
+      setMessage(cause instanceof Error ? cause.message : 'Unable to run SEO audit');
+    } finally {
+      setAuditing(false);
+    }
+  }
+
   return <section className="panel seo-panel">
-    <div className="panel-heading"><div><h2>SEO monitoring</h2><p>Track target keywords per website without changing the public site.</p></div><span className="seo-count">{keywords.length} keywords</span></div>
+    <div className="panel-heading"><div><h2>SEO & AI visibility optimizer</h2><p>Track keywords and turn verified technical signals into prioritized recommendations.</p></div><div className="seo-heading-actions"><span className="seo-count">{keywords.length} keywords</span><button className="secondary-button" onClick={runAudit} disabled={auditing}>{auditing ? 'Checking…' : 'Run audit now'}</button></div></div>
     <form className="seo-form" onSubmit={addKeyword}>
       <label><span>Website</span><select value={websiteId} onChange={(event) => selectWebsite(event.target.value)}>{workspace.websites.map((website) => <option key={website.id} value={website.id}>{website.name}</option>)}</select></label>
       <label><span>Keyword</span><input value={keyword} onChange={(event) => setKeyword(event.target.value)} placeholder="emergency locksmith near me" minLength={2} maxLength={120} required /></label>
@@ -209,6 +226,10 @@ function SeoMonitor({ workspace }: { workspace: Workspace }) {
         <thead><tr><th>Keyword</th><th>Website</th><th>Location</th><th>Position</th><th>Search volume</th><th>Last check</th></tr></thead>
         <tbody>{keywords.map((item) => <tr key={item.id}><td><strong>{item.keyword}</strong><span>{item.targetUrl}</span></td><td>{item.websiteName}</td><td>{item.location}</td><td>{item.position ?? 'Pending'}</td><td>{item.searchVolume ?? '—'}</td><td>{item.checkedAt ? new Date(item.checkedAt).toLocaleDateString() : 'Awaiting source'}</td></tr>)}</tbody>
       </table>}
+    </div>
+    <div className="seo-insights">
+      <div className="seo-insights-heading"><div><strong>Optimizer recommendations</strong><span>Evidence-based checks run daily in the background.</span></div>{insights[0] && <b>Latest score {insights[0].score}/100</b>}</div>
+      {insights.length === 0 ? <div className="seo-empty"><strong>No audit findings yet</strong><span>Run the first audit. Connected platform data will later enrich these checks with queries, traffic and conversions.</span></div> : <div className="insight-grid">{insights.map((insight) => <article className={`insight-card insight-card--${insight.severity}`} key={insight.id}><header><span>{insight.category.replace('_', ' ')}</span><b>{insight.severity}</b></header><strong>{insight.title}</strong><p>{insight.recommendation}</p><footer><span>{insight.websiteName}</span><small>{insight.evidence}</small></footer></article>)}</div>}
     </div>
   </section>;
 }
