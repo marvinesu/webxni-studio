@@ -20,12 +20,31 @@ export type Website = {
 export type Lead = {
   id: string;
   businessId: string;
-  name: string;
+  websiteId: string;
+  websiteName: string;
+  name: string | null;
+  phone: string | null;
+  email: string | null;
   source: string;
-  service: string;
-  status: 'new' | 'contacted' | 'qualified' | 'won';
+  service: string | null;
+  message: string | null;
+  status: 'new' | 'assigned' | 'contacted' | 'qualified' | 'estimate' | 'won' | 'lost' | 'spam' | 'archived';
+  assignedTo: string | null;
+  assignedName: string | null;
+  noteCount: number;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type LeadNote = {
+  id: string;
+  body: string;
+  authorId: string;
+  authorName: string;
   createdAt: string;
 };
+
+export type LeadAssignee = { id: string; name: string; role: string };
 
 export type BlogStage = 'idea' | 'research' | 'draft' | 'review';
 

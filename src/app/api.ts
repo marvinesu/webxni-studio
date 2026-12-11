@@ -1,4 +1,4 @@
-import type { BlogDraft, BlogStage, Business, Lead, MediaAsset, SeoInsight, SeoKeyword, Website, WebsiteDraft } from '../shared/types';
+import type { BlogDraft, BlogStage, Business, Lead, LeadAssignee, LeadNote, MediaAsset, SeoInsight, SeoKeyword, Website, WebsiteDraft } from '../shared/types';
 
 export type Workspace = {
   business: Business;
@@ -7,6 +7,8 @@ export type Workspace = {
   drafts: BlogDraft[];
   seoKeywords: SeoKeyword[];
   seoInsights: SeoInsight[];
+  leadAssignees: LeadAssignee[];
+  permissions: { leadUpdate: boolean; leadExport: boolean };
 };
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -47,6 +49,22 @@ export const api = {
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(input),
   }),
+  lead: (businessId: string, leadId: string) => request<{ lead: Lead; notes: LeadNote[] }>(
+    `/api/businesses/${businessId}/leads/${leadId}`,
+  ),
+  updateLead: (businessId: string, leadId: string, input: { status: Lead['status']; assignedTo: string | null }) =>
+    request<{ lead: Lead }>(`/api/businesses/${businessId}/leads/${leadId}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(input),
+    }),
+  addLeadNote: (businessId: string, leadId: string, body: string) =>
+    request<{ note: LeadNote }>(`/api/businesses/${businessId}/leads/${leadId}/notes`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ body }),
+    }),
+  leadExportUrl: (businessId: string) => `/api/businesses/${businessId}/leads/export.csv`,
   addSeoKeyword: (businessId: string, input: {
     websiteId: string;
     keyword: string;

@@ -52,6 +52,46 @@ interface BlogPostRow {
   updated_at: string;
 }
 
+interface LeadRow {
+  id: string;
+  business_id: string;
+  website_id: string;
+  website_name: string;
+  name: string | null;
+  phone: string | null;
+  email: string | null;
+  source: string;
+  service: string | null;
+  message: string | null;
+  status: 'new' | 'assigned' | 'contacted' | 'qualified' | 'estimate' | 'won' | 'lost' | 'spam' | 'archived';
+  assigned_to: string | null;
+  assigned_name: string | null;
+  note_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
+const leadStatuses = new Set(['new', 'assigned', 'contacted', 'qualified', 'estimate', 'won', 'lost', 'spam', 'archived']);
+
+const mapLead = (row: LeadRow) => ({
+  id: row.id,
+  businessId: row.business_id,
+  websiteId: row.website_id,
+  websiteName: row.website_name,
+  name: row.name,
+  phone: row.phone,
+  email: row.email,
+  source: row.source,
+  service: row.service,
+  message: row.message,
+  status: row.status,
+  assignedTo: row.assigned_to,
+  assignedName: row.assigned_name,
+  noteCount: row.note_count,
+  createdAt: row.created_at,
+  updatedAt: row.updated_at,
+});
+
 const editableBlogStages = new Set(['idea', 'research', 'draft', 'review']);
 
 const parseJsonObject = (value: string) => {
@@ -228,6 +268,11 @@ const canAccessBusiness = (session: Session, businessId: string) =>
 const hasGlobalAccess = (session: Session) =>
   session.memberships.some((membership) => membership.role === 'webxni_admin');
 
+const hasBusinessRole = (session: Session, businessId: string, roles: MembershipRow['role'][]) =>
+  session.memberships.some((membership) =>
+    roles.includes(membership.role) && (membership.role === 'webxni_admin' || membership.businessId === businessId),
+  );
+
 async function getSeoKeywords(env: Env, businessId: string) {
   if (!env.WEBXNI_DB) return [];
   const result = await env.WEBXNI_DB.prepare(
@@ -273,6 +318,39 @@ async function getSeoKeywords(env: Env, businessId: string) {
   }));
 }
 
+const leadSelect = `SELECT l.id, l.business_id, l.website_id, w.name AS website_name, l.name, l.phone,
+  l.email, l.source, l.service, l.message, l.status, l.assigned_to, u.display_name AS assigned_name,
+  (SELECT COUNT(*) FROM lead_notes n WHERE n.lead_id = l.id) AS note_count,
+  l.created_at, l.updated_at
+  FROM leads l
+  JOIN websites w ON w.id = l.website_id
+  LEFT JOIN users u ON u.id = l.assigned_to`;
+
+async function getLeads(env: Env, businessId: string) {
+  if (!env.WEBXNI_DB) return byBusiness(leads, businessId);
+  const result = await env.WEBXNI_DB.prepare(
+    `${leadSelect} WHERE l.business_id = ? AND l.status != 'archived' ORDER BY l.updated_at DESC`,
+  ).bind(businessId).all<LeadRow>();
+  return result.results.map(mapLead);
+}
+
+async function getLeadAssignees(env: Env, businessId: string) {
+  if (!env.WEBXNI_DB) return [];
+  const result = await env.WEBXNI_DB.prepare(
+    `SELECT DISTINCT u.id, u.display_name AS name, m.role
+     FROM users u JOIN memberships m ON m.user_id = u.id
+     WHERE u.status = 'active' AND (m.business_id = ? OR m.role = 'webxni_admin')
+     ORDER BY u.display_name`,
+  ).bind(businessId).all<{ id: string; name: string; role: string }>();
+  return result.results;
+}
+
+const csvCell = (value: string | null) => {
+  let safe = value ?? '';
+  if (/^[=+\-@]/.test(safe)) safe = `'${safe}`;
+  return `"${safe.replace(/"/g, '""')}"`;
+};
+
 export async function handleRequest(request: Request, env: Env = {}): Promise<Response> {
   const url = new URL(request.url);
   const seoKeywordPath = url.pathname.match(/^\/api\/businesses\/([a-z0-9-]+)\/seo\/keywords$/);
@@ -283,13 +361,16 @@ export async function handleRequest(request: Request, env: Env = {}): Promise<Re
   const mediaArchivePath = url.pathname.match(/^\/api\/businesses\/([a-z0-9-]+)\/media\/([a-f0-9-]+)\/archive$/);
   const blogCollectionPath = url.pathname.match(/^\/api\/businesses\/([a-z0-9-]+)\/blog\/posts$/);
   const blogItemPath = url.pathname.match(/^\/api\/businesses\/([a-z0-9-]+)\/blog\/posts\/([a-f0-9-]+)$/);
+  const leadNotePath = url.pathname.match(/^\/api\/businesses\/([a-z0-9-]+)\/leads\/([a-z0-9-]+)\/notes$/);
+  const leadItemPath = url.pathname.match(/^\/api\/businesses\/([a-z0-9-]+)\/leads\/([a-z0-9-]+)$/);
+  const leadExportPath = url.pathname.match(/^\/api\/businesses\/([a-z0-9-]+)\/leads\/export\.csv$/);
 
   if (!url.pathname.startsWith('/api/')) {
     if (!env.ASSETS) return new Response('WebXNI Studio', { headers: { 'content-type': 'text/plain' } });
     return env.ASSETS.fetch(request);
   }
 
-  const isAllowedPost = request.method === 'POST' && (url.pathname === '/api/agent/plan' || seoKeywordPath || seoAuditPath || revisionPath || mediaCollectionPath || mediaArchivePath || blogCollectionPath || blogItemPath);
+  const isAllowedPost = request.method === 'POST' && (url.pathname === '/api/agent/plan' || seoKeywordPath || seoAuditPath || revisionPath || mediaCollectionPath || mediaArchivePath || blogCollectionPath || blogItemPath || leadItemPath || leadNotePath);
   if (request.method !== 'GET' && !isAllowedPost) {
     return json({ error: 'Method not allowed' }, 405);
   }
@@ -702,6 +783,107 @@ export async function handleRequest(request: Request, env: Env = {}): Promise<Re
     }) }, 201);
   }
 
+  if (leadExportPath || leadItemPath || leadNotePath) {
+    const matchPath = leadExportPath ?? leadItemPath ?? leadNotePath;
+    const businessId = matchPath![1];
+    const leadId = leadItemPath?.[2] ?? leadNotePath?.[2];
+    if (!canAccessBusiness(session, businessId)) return json({ error: 'Business access denied' }, 403);
+    if (!businesses.some((business) => business.id === businessId)) return json({ error: 'Business not found' }, 404);
+    if (!env.WEBXNI_DB) return json({ error: 'Lead storage unavailable' }, 503);
+
+    if (leadExportPath) {
+      if (!hasBusinessRole(session, businessId, ['webxni_admin', 'business_owner'])) {
+        return json({ error: 'Lead export requires owner or WebXNI administrator access' }, 403);
+      }
+      const rows = await getLeads(env, businessId);
+      const columns = ['Name', 'Phone', 'Email', 'Website', 'Source', 'Service', 'Status', 'Assigned to', 'Created'];
+      const csv = [columns.map(csvCell).join(','), ...rows.map((lead) => [
+        lead.name, lead.phone, lead.email, lead.websiteName, lead.source, lead.service,
+        lead.status, lead.assignedName, lead.createdAt,
+      ].map(csvCell).join(','))].join('\r\n');
+      return new Response(`\uFEFF${csv}\r\n`, {
+        headers: {
+          ...securityHeaders,
+          'content-type': 'text/csv; charset=utf-8',
+          'content-disposition': `attachment; filename="webxni-${businessId}-leads.csv"`,
+        },
+      });
+    }
+
+    const row = await env.WEBXNI_DB.prepare(
+      `${leadSelect} WHERE l.id = ? AND l.business_id = ?`,
+    ).bind(leadId, businessId).first<LeadRow>();
+    if (!row) return json({ error: 'Lead not found' }, 404);
+
+    if (leadNotePath) {
+      if (!hasBusinessRole(session, businessId, ['webxni_admin', 'business_owner', 'editor'])) {
+        return json({ error: 'Lead update access denied' }, 403);
+      }
+      const body = (await request.json().catch(() => null)) as { body?: string } | null;
+      const noteBody = body?.body?.trim();
+      if (!noteBody || noteBody.length < 2 || noteBody.length > 4000) {
+        return json({ error: 'Note must be between 2 and 4000 characters' }, 400);
+      }
+      const noteId = crypto.randomUUID();
+      await env.WEBXNI_DB.batch([
+        env.WEBXNI_DB.prepare(
+          'INSERT INTO lead_notes (id, lead_id, author_id, body) VALUES (?, ?, ?, ?)',
+        ).bind(noteId, leadId, session.userId, noteBody),
+        env.WEBXNI_DB.prepare(
+          'UPDATE leads SET updated_at = CURRENT_TIMESTAMP WHERE id = ?',
+        ).bind(leadId),
+        env.WEBXNI_DB.prepare(
+          `INSERT INTO audit_events
+           (id, organization_id, business_id, actor_id, actor_type, action, target_type, target_id)
+           VALUES (?, 'webxni', ?, ?, 'user', 'lead.note.create', 'lead', ?)`,
+        ).bind(crypto.randomUUID(), businessId, session.userId, leadId),
+      ]);
+      return json({ note: { id: noteId, body: noteBody, authorId: session.userId, authorName: session.displayName, createdAt: new Date().toISOString() } }, 201);
+    }
+
+    if (request.method === 'GET') {
+      const noteResult = await env.WEBXNI_DB.prepare(
+        `SELECT n.id, n.body, n.author_id, u.display_name AS author_name, n.created_at
+         FROM lead_notes n JOIN users u ON u.id = n.author_id
+         WHERE n.lead_id = ? ORDER BY n.created_at DESC`,
+      ).bind(leadId).all<{ id: string; body: string; author_id: string; author_name: string; created_at: string }>();
+      return json({
+        lead: mapLead(row),
+        notes: noteResult.results.map((note) => ({
+          id: note.id, body: note.body, authorId: note.author_id,
+          authorName: note.author_name, createdAt: note.created_at,
+        })),
+      });
+    }
+
+    const body = (await request.json().catch(() => null)) as { status?: string; assignedTo?: string | null } | null;
+    if (!hasBusinessRole(session, businessId, ['webxni_admin', 'business_owner', 'editor'])) {
+      return json({ error: 'Lead update access denied' }, 403);
+    }
+    if (!body?.status || !leadStatuses.has(body.status)) return json({ error: 'Choose a valid lead status' }, 400);
+    if (body.assignedTo !== null && typeof body.assignedTo !== 'string') return json({ error: 'Choose a valid assignee' }, 400);
+    let assignedName: string | null = null;
+    if (body.assignedTo) {
+      const assignee = await env.WEBXNI_DB.prepare(
+        `SELECT DISTINCT u.id, u.display_name FROM users u JOIN memberships m ON m.user_id = u.id
+         WHERE u.id = ? AND u.status = 'active' AND (m.business_id = ? OR m.role = 'webxni_admin')`,
+      ).bind(body.assignedTo, businessId).first<{ id: string; display_name: string }>();
+      if (!assignee) return json({ error: 'Assignee does not have access to this business' }, 400);
+      assignedName = assignee.display_name;
+    }
+    await env.WEBXNI_DB.batch([
+      env.WEBXNI_DB.prepare(
+        'UPDATE leads SET status = ?, assigned_to = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?',
+      ).bind(body.status, body.assignedTo, leadId),
+      env.WEBXNI_DB.prepare(
+        `INSERT INTO audit_events
+         (id, organization_id, business_id, actor_id, actor_type, action, target_type, target_id, details_json)
+         VALUES (?, 'webxni', ?, ?, 'user', 'lead.update', 'lead', ?, ?)`,
+      ).bind(crypto.randomUUID(), businessId, session.userId, leadId, JSON.stringify({ status: body.status, assignedTo: body.assignedTo })),
+    ]);
+    return json({ lead: mapLead({ ...row, status: body.status as LeadRow['status'], assigned_to: body.assignedTo, assigned_name: assignedName, updated_at: new Date().toISOString() }) });
+  }
+
   const match = url.pathname.match(/^\/api\/businesses\/([a-z0-9-]+)\/(workspace|websites|leads|blog)$/);
   if (match) {
     const [, businessId, resource] = match;
@@ -710,17 +892,25 @@ export async function handleRequest(request: Request, env: Env = {}): Promise<Re
     if (!business) return json({ error: 'Business not found' }, 404);
 
     const scopedWebsites = byBusiness(websites, businessId);
-    const scopedLeads = byBusiness(leads, businessId);
+    const scopedLeads = await getLeads(env, businessId);
     const scopedBlog = await getBlogPosts(env, businessId);
 
     if (resource === 'websites') return json({ websites: scopedWebsites });
     if (resource === 'leads') return json({ leads: scopedLeads });
     if (resource === 'blog') return json({ drafts: scopedBlog });
-    const [seoKeywords, seoInsights] = await Promise.all([
+    const [seoKeywords, seoInsights, leadAssignees] = await Promise.all([
       getSeoKeywords(env, businessId),
       getSeoInsights(env, businessId),
+      getLeadAssignees(env, businessId),
     ]);
-    return json({ business, websites: scopedWebsites, leads: scopedLeads, drafts: scopedBlog, seoKeywords, seoInsights });
+    return json({
+      business, websites: scopedWebsites, leads: scopedLeads, drafts: scopedBlog,
+      seoKeywords, seoInsights, leadAssignees,
+      permissions: {
+        leadUpdate: hasBusinessRole(session, businessId, ['webxni_admin', 'business_owner', 'editor']),
+        leadExport: hasBusinessRole(session, businessId, ['webxni_admin', 'business_owner']),
+      },
+    });
   }
 
   if (url.pathname === '/api/agent/plan') {

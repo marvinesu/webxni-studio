@@ -15,10 +15,10 @@ export const websites: Website[] = [
 ];
 
 export const leads: Lead[] = [
-  { id: 'lead-101', businessId: 'daniels', name: 'Jordan M.', source: 'Contact form', service: 'Car lockout', status: 'new', createdAt: '18 min ago' },
-  { id: 'lead-102', businessId: 'daniels', name: 'Alex R.', source: 'Call click', service: 'Residential rekey', status: 'contacted', createdAt: '2 hr ago' },
-  { id: 'lead-201', businessId: 'caliview', name: 'Priya S.', source: 'Free estimate', service: 'Kitchen remodel', status: 'qualified', createdAt: '42 min ago' },
-  { id: 'lead-202', businessId: 'caliview', name: 'Marco T.', source: 'Google Ads', service: 'ADU', status: 'new', createdAt: '3 hr ago' },
+  { id: 'lead-101', businessId: 'daniels', websiteId: 'daniels-main', websiteName: "Daniel's Lock & Key", name: 'Jordan M.', phone: null, email: null, source: 'Contact form', service: 'Car lockout', message: null, status: 'new', assignedTo: null, assignedName: null, noteCount: 0, createdAt: '18 min ago', updatedAt: '18 min ago' },
+  { id: 'lead-102', businessId: 'daniels', websiteId: 'daniels-main', websiteName: "Daniel's Lock & Key", name: 'Alex R.', phone: null, email: null, source: 'Call click', service: 'Residential rekey', message: null, status: 'contacted', assignedTo: null, assignedName: null, noteCount: 0, createdAt: '2 hr ago', updatedAt: '2 hr ago' },
+  { id: 'lead-201', businessId: 'caliview', websiteId: 'caliview-main', websiteName: 'Cali View Builders', name: 'Priya S.', phone: null, email: null, source: 'Free estimate', service: 'Kitchen remodel', message: null, status: 'qualified', assignedTo: null, assignedName: null, noteCount: 0, createdAt: '42 min ago', updatedAt: '42 min ago' },
+  { id: 'lead-202', businessId: 'caliview', websiteId: 'caliview-main', websiteName: 'Cali View Builders', name: 'Marco T.', phone: null, email: null, source: 'Google Ads', service: 'ADU', message: null, status: 'new', assignedTo: null, assignedName: null, noteCount: 0, createdAt: '3 hr ago', updatedAt: '3 hr ago' },
 ];
 
 export const blogDrafts: BlogDraft[] = [

@@ -8,6 +8,7 @@ WebXNI Studio is the independent management channel for WebXNI-built websites. I
 - Website editor that stores structured, audited D1 revisions in draft state without touching the live site.
 - Tenant-scoped media library with validated uploads to R2, D1 metadata, protected previews and recoverable archive.
 - Tenant-scoped blog workspace with persistent D1 ideas, research notes, source URLs, SEO briefs, article content and draft-stage transitions.
+- Tenant-scoped lead inbox with contact detail, pipeline status, assignment, internal notes, protected CSV export and audit events.
 - Website, Media, Blog, Leads and Settings areas.
 - Safe AI proposal endpoint that cannot publish.
 - Initial Daniel's Lock & Key and Cali View Builders manifests.
@@ -35,6 +36,13 @@ npm test
 npm run build
 ```
 
+Deployed preview UI checks use the system Chromium browser and require an explicit preview URL:
+
+```sh
+WEBXNI_PREVIEW_URL=https://preview.example npm run test:e2e:blog
+WEBXNI_PREVIEW_URL=https://preview.example npm run test:e2e:leads
+```
+
 ## Cloudflare deployment status
 
 The isolated foundation preview is available at:
@@ -48,6 +56,7 @@ Cloudflare now has separate preview and production resources:
 - D1: `webxni-studio-preview` and `webxni-studio-production`.
 - R2: `webxni-studio-media-preview` and `webxni-studio-media-production`.
 - Migrations `0001_initial.sql` through `0005_media_library.sql` are applied to both databases.
+- `0006_lead_operations.sql` is applied to preview only while the Leads workflow is validated; production has not changed.
 - Preview mode binds only the preview resources; production mode binds only the production resources.
 - Production is deployed at `studio.webxni.com` behind Cloudflare Access.
 - Cloudflare Access currently allows only the WebXNI administrator account and uses an eight-hour session.
@@ -61,4 +70,4 @@ Do not add placeholder production IDs or secrets to `wrangler.jsonc`.
 
 ## Current safety boundary
 
-Website drafts, blog research/content, SEO monitoring and media uploads use authenticated mutations with business scoping and audit events. Blog stages deliberately stop at review: there is no publish action. The agent endpoint still returns proposals only. GitHub writes and production publishing remain disabled until their permission, validation and rollback boundaries are implemented.
+Website drafts, blog research/content, SEO monitoring, media uploads and preview lead operations use authenticated mutations with business scoping and audit events. Lead export is limited to owners and WebXNI administrators. Blog stages deliberately stop at review: there is no publish action. The agent endpoint still returns proposals only. GitHub writes and production publishing remain disabled until their permission, validation and rollback boundaries are implemented.

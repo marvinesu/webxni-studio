@@ -101,7 +101,9 @@ Use a GitHub App, not personal access tokens. Preserve base SHA checks so concur
 - Per-website draft editor that persists structured page-change revisions and audit events without publishing.
 - R2 media uploads with MIME/size validation, required image alt text, protected content delivery and recoverable archive.
 - Persistent per-business blog ideas, research, sources, SEO briefs and article drafts, with audited stage changes through review and no publication control.
-- Tests cover health, fail-closed production access, tenant isolation, unknown businesses, safe agent proposals and unavailable blog storage.
+- Preview-only lead inbox supports detail, status, assignment, internal notes, owner/admin CSV export and audit events. Migration `0006` is not applied to production yet.
+- Repeatable Chromium UI checks cover deployed Blog and Leads flows with fictitious data and business-isolation assertions.
+- Tests cover health, fail-closed production access, tenant isolation, unknown businesses, safe agent proposals, unavailable blog storage and unavailable lead storage.
 
 ## Near-term priorities
 
@@ -111,7 +113,7 @@ Use a GitHub App, not personal access tokens. Preserve base SHA checks so concur
 4. Connect Google Search Console and record verified keyword/page metrics.
 5. Add page-level crawling, internal-link analysis and Core Web Vitals to the optimizer.
 6. Add image variants, duplicate detection and website usage references to the working R2 library.
-7. Add durable lead intake and notification delivery logs.
+7. Connect durable public-site lead intake and notification delivery logs to the validated lead inbox.
 
 ## Development and validation
 

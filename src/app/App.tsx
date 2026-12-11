@@ -4,7 +4,7 @@ import {
   BlogIcon, CheckIcon, ChevronIcon, CloseIcon, ExternalIcon, GlobeIcon,
   ImageIcon, LeadsIcon, MenuIcon, SettingsIcon, SparkIcon,
 } from './icons';
-import type { BlogDraft, BlogStage, Business, MediaAsset, SeoInsight, SeoKeyword, Website, WebsiteDraft } from '../shared/types';
+import type { BlogDraft, BlogStage, Business, Lead, LeadNote, MediaAsset, SeoInsight, SeoKeyword, Website, WebsiteDraft } from '../shared/types';
 
 type Section = 'website' | 'media' | 'blog' | 'leads' | 'settings';
 
@@ -469,11 +469,106 @@ function BlogSection({ workspace }: { workspace: Workspace }) {
 }
 
 function LeadsSection({ workspace }: { workspace: Workspace }) {
-  return <><PageHeader eyebrow="Forms and call activity" title="Leads" description="One inbox for website forms, calls and campaign activity. Notification failure never deletes a lead." action={<button className="secondary-button">Export</button>} />
-    <div className="lead-summary"><Metric label="New" value={String(workspace.leads.filter((lead) => lead.status === 'new').length)} detail="Needs attention" tone="gold"/><Metric label="Contacted" value={String(workspace.leads.filter((lead) => lead.status === 'contacted').length)} detail="In follow-up"/><Metric label="Qualified" value={String(workspace.leads.filter((lead) => lead.status === 'qualified').length)} detail="Good opportunity" tone="green"/><Metric label="Response time" value="18m" detail="Median today" tone="green"/></div>
-    <section className="panel"><div className="panel-heading"><div><h2>Recent leads</h2><p>Scoped to {workspace.business.name}</p></div><div className="search-box search-box--small">⌕ <input placeholder="Search leads" /></div></div>
-      <div className="table-wrap"><table><thead><tr><th>Contact</th><th>Source</th><th>Service</th><th>Status</th><th>Received</th><th /></tr></thead><tbody>{workspace.leads.map((lead) => <tr key={lead.id}><td><strong>{lead.name}</strong><span>Lead #{lead.id.split('-')[1]}</span></td><td>{lead.source}</td><td>{lead.service}</td><td><span className={`lead-status lead-status--${lead.status}`}>{lead.status}</span></td><td>{lead.createdAt}</td><td><button className="row-action">View <ChevronIcon /></button></td></tr>)}</tbody></table></div>
+  const statuses: Lead['status'][] = ['new', 'assigned', 'contacted', 'qualified', 'estimate', 'won', 'lost', 'spam'];
+  const [leads, setLeads] = useState(workspace.leads);
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'all' | Lead['status']>('all');
+  const [detail, setDetail] = useState<Lead | null>(null);
+  const [notes, setNotes] = useState<LeadNote[]>([]);
+  const [status, setStatus] = useState<Lead['status']>('new');
+  const [assignedTo, setAssignedTo] = useState('');
+  const [noteBody, setNoteBody] = useState('');
+  const [loadingDetail, setLoadingDetail] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState('');
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    setLeads(workspace.leads);
+    setDetail(null);
+    setSearch('');
+    setStatusFilter('all');
+    setMessage('');
+    setError('');
+  }, [workspace.business.id]);
+
+  const visibleLeads = leads.filter((lead) => {
+    const query = search.trim().toLowerCase();
+    const matchesSearch = !query || [lead.name, lead.email, lead.phone, lead.service, lead.source]
+      .some((value) => value?.toLowerCase().includes(query));
+    return matchesSearch && (statusFilter === 'all' || lead.status === statusFilter);
+  });
+
+  async function openLead(lead: Lead) {
+    setLoadingDetail(true);
+    setError('');
+    setMessage('');
+    try {
+      const result = await api.lead(workspace.business.id, lead.id);
+      setDetail(result.lead);
+      setNotes(result.notes);
+      setStatus(result.lead.status);
+      setAssignedTo(result.lead.assignedTo ?? '');
+      window.setTimeout(() => document.getElementById('lead-detail')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 0);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Unable to open lead');
+    } finally {
+      setLoadingDetail(false);
+    }
+  }
+
+  async function saveLead(event: React.FormEvent) {
+    event.preventDefault();
+    if (!detail) return;
+    setSaving(true);
+    setError('');
+    setMessage('');
+    try {
+      const result = await api.updateLead(workspace.business.id, detail.id, { status, assignedTo: assignedTo || null });
+      setDetail(result.lead);
+      setLeads((current) => current.map((lead) => lead.id === result.lead.id ? result.lead : lead));
+      setMessage('Lead status and assignment saved.');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Unable to update lead');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function addNote(event: React.FormEvent) {
+    event.preventDefault();
+    if (!detail) return;
+    setSaving(true);
+    setError('');
+    setMessage('');
+    try {
+      const result = await api.addLeadNote(workspace.business.id, detail.id, noteBody);
+      setNotes((current) => [result.note, ...current]);
+      setNoteBody('');
+      setDetail((current) => current ? { ...current, noteCount: current.noteCount + 1 } : current);
+      setLeads((current) => current.map((lead) => lead.id === detail.id ? { ...lead, noteCount: lead.noteCount + 1 } : lead));
+      setMessage('Internal note added.');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Unable to add note');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return <><PageHeader eyebrow="Forms and call activity" title="Leads" description="One inbox for website forms, calls and campaign activity. Notification failure never deletes a lead." action={workspace.permissions.leadExport ? <a className="secondary-button export-link" href={api.leadExportUrl(workspace.business.id)} download>Export CSV</a> : <button className="secondary-button" disabled title="Owner or WebXNI administrator access required">Export unavailable</button>} />
+    <div className="lead-summary"><Metric label="New" value={String(leads.filter((lead) => lead.status === 'new').length)} detail="Needs attention" tone="gold"/><Metric label="Contacted" value={String(leads.filter((lead) => lead.status === 'contacted').length)} detail="In follow-up"/><Metric label="Qualified" value={String(leads.filter((lead) => lead.status === 'qualified').length)} detail="Good opportunity" tone="green"/><Metric label="Won" value={String(leads.filter((lead) => lead.status === 'won').length)} detail="Closed successfully" tone="green"/></div>
+    <section className="panel"><div className="panel-heading"><div><h2>Recent leads</h2><p>Scoped to {workspace.business.name}</p></div><div className="lead-tools"><div className="search-box search-box--small">⌕ <input aria-label="Search leads" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search leads" /></div><select aria-label="Filter lead status" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value as typeof statusFilter)}><option value="all">All statuses</option>{statuses.map((item) => <option key={item} value={item}>{item}</option>)}</select></div></div>
+      {error && !detail && <div className="editor-error lead-list-message" role="alert">{error}</div>}
+      <div className="table-wrap"><table><thead><tr><th>Contact</th><th>Source</th><th>Service</th><th>Status</th><th>Assigned</th><th>Received</th><th /></tr></thead><tbody>{visibleLeads.map((lead) => <tr key={lead.id}><td><strong>{lead.name || 'Unknown contact'}</strong><span>{lead.email || lead.phone || `Lead ${lead.id.slice(0, 8)}`}</span></td><td>{lead.source}</td><td>{lead.service || '—'}</td><td><span className={`lead-status lead-status--${lead.status}`}>{lead.status}</span></td><td>{lead.assignedName || 'Unassigned'}</td><td>{lead.createdAt}</td><td><button className="row-action" disabled={loadingDetail} onClick={() => openLead(lead)}>View <ChevronIcon /></button></td></tr>)}</tbody></table>{visibleLeads.length === 0 && <div className="lead-empty">No leads match these filters.</div>}</div>
     </section>
+    {detail && <section className="panel lead-detail" id="lead-detail"><div className="editor-heading"><div><h2>{detail.name || 'Unknown contact'}</h2><p>{detail.websiteName} · {detail.source} · received {detail.createdAt}</p></div><button className="secondary-button" onClick={() => { setDetail(null); setMessage(''); setError(''); }}>Close</button></div>
+      <div className="lead-contact-grid"><div><span>Email</span><strong>{detail.email || 'Not provided'}</strong></div><div><span>Phone</span><strong>{detail.phone || 'Not provided'}</strong></div><div><span>Service</span><strong>{detail.service || 'Not provided'}</strong></div><div><span>Website</span><strong>{detail.websiteName}</strong></div></div>
+      {detail.message && <div className="lead-message"><span>Customer message</span><p>{detail.message}</p></div>}
+        <div className="lead-detail-grid"><form className="lead-update-form" onSubmit={saveLead}><h3>Pipeline</h3><label><span>Status</span><select aria-label="Lead status" value={status} onChange={(event) => setStatus(event.target.value as Lead['status'])} disabled={!workspace.permissions.leadUpdate}>{statuses.map((item) => <option key={item} value={item}>{item}</option>)}</select></label><label><span>Assigned to</span><select aria-label="Assigned to" value={assignedTo} onChange={(event) => setAssignedTo(event.target.value)} disabled={!workspace.permissions.leadUpdate}><option value="">Unassigned</option>{workspace.leadAssignees.map((person) => <option key={person.id} value={person.id}>{person.name} · {person.role.replace('_', ' ')}</option>)}</select></label><button className="primary-button" disabled={saving || !workspace.permissions.leadUpdate}>{workspace.permissions.leadUpdate ? (saving ? 'Saving…' : 'Save lead') : 'Update unavailable'}</button></form>
+        <div className="lead-notes"><h3>Internal notes <small>{notes.length}</small></h3><form onSubmit={addNote}><textarea aria-label="New internal note" value={noteBody} onChange={(event) => setNoteBody(event.target.value)} minLength={2} maxLength={4000} placeholder={workspace.permissions.leadUpdate ? 'Add follow-up context for the team…' : 'Update permission required'} required disabled={!workspace.permissions.leadUpdate}/><button className="secondary-button" disabled={saving || noteBody.trim().length < 2 || !workspace.permissions.leadUpdate}>Add note</button></form>{notes.length === 0 ? <div className="lead-empty">No internal notes yet.</div> : notes.map((note) => <article key={note.id}><p>{note.body}</p><span>{note.authorName} · {note.createdAt}</span></article>)}</div>
+      </div>
+      {error && <div className="editor-error lead-detail-feedback" role="alert">{error}</div>}{message && <div className="editor-success lead-detail-feedback" role="status"><CheckIcon/><div><strong>Saved</strong><span>{message}</span></div></div>}
+    </section>}
   </>;
 }
 

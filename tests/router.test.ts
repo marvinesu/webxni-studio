@@ -124,4 +124,40 @@ describe('WebXNI Studio API', () => {
     ));
     expect(response.status).toBe(405);
   });
+
+  it('fails closed for lead detail and mutations without persistent storage', async () => {
+    const detail = await handleRequest(new Request(
+      'https://studio.webxni.com/api/businesses/daniels/leads/lead-test',
+    ));
+    expect(detail.status).toBe(503);
+    await expect(detail.json()).resolves.toMatchObject({ error: 'Lead storage unavailable' });
+
+    const update = await handleRequest(new Request(
+      'https://studio.webxni.com/api/businesses/daniels/leads/lead-test',
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ status: 'contacted', assignedTo: null }),
+      },
+    ));
+    expect(update.status).toBe(503);
+
+    const note = await handleRequest(new Request(
+      'https://studio.webxni.com/api/businesses/daniels/leads/lead-test/notes',
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ body: 'Fictitious note' }),
+      },
+    ));
+    expect(note.status).toBe(503);
+  });
+
+  it('does not export leads without persistent storage', async () => {
+    const response = await handleRequest(new Request(
+      'https://studio.webxni.com/api/businesses/daniels/leads/export.csv',
+    ));
+    expect(response.status).toBe(503);
+    await expect(response.json()).resolves.toMatchObject({ error: 'Lead storage unavailable' });
+  });
 });
