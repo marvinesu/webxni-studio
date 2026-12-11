@@ -189,4 +189,22 @@ describe('WebXNI Studio API', () => {
     expect(response.status).toBe(503);
     await expect(response.json()).resolves.toMatchObject({ error: 'Authentication storage unavailable' });
   });
+
+  it('fails closed for provider reporting without persistent storage', async () => {
+    const read = await handleRequest(new Request(
+      'https://studio.webxni.com/api/businesses/daniels/reporting?websiteId=daniels-main&period=28d',
+    ));
+    expect(read.status).toBe(503);
+    await expect(read.json()).resolves.toMatchObject({ error: 'Reporting storage unavailable' });
+
+    const fixtureMutation = await handleRequest(new Request(
+      'https://studio.webxni.com/api/businesses/daniels/reporting/test-state',
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ provider: 'ga4', websiteId: 'daniels-main', period: '28d', state: 'connected' }),
+      },
+    ));
+    expect(fixtureMutation.status).toBe(503);
+  });
 });

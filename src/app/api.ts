@@ -1,4 +1,4 @@
-import type { BlogDraft, BlogStage, Business, Lead, LeadAssignee, LeadNote, MediaAsset, SeoInsight, SeoKeyword, SettingsData, SettingsMember, SettingsRole, Website, WebsiteDraft } from '../shared/types';
+import type { BlogDraft, BlogStage, Business, Lead, LeadAssignee, LeadNote, MediaAsset, ReportingData, ReportingPeriod, ReportingProvider, ReportingState, SeoInsight, SeoKeyword, SettingsData, SettingsMember, SettingsRole, Website, WebsiteDraft } from '../shared/types';
 
 export type Workspace = {
   business: Business;
@@ -96,6 +96,14 @@ export const api = {
     }),
   revokeConnection: (businessId: string) =>
     request<SettingsData>(`/api/businesses/${businessId}/settings/connections/mock_oauth/revoke`, { method: 'POST' }),
+  reporting: (businessId: string, websiteId: string, period: ReportingPeriod) =>
+    request<ReportingData>(`/api/businesses/${businessId}/reporting?websiteId=${encodeURIComponent(websiteId)}&period=${period}`),
+  setReportingFixtureState: (businessId: string, provider: ReportingProvider, websiteId: string, period: ReportingPeriod, state: ReportingState) =>
+    request<ReportingData>(`/api/businesses/${businessId}/reporting/test-state`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ provider, websiteId, period, state }),
+    }),
   addSeoKeyword: (businessId: string, input: {
     websiteId: string;
     keyword: string;

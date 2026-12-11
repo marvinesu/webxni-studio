@@ -12,6 +12,7 @@
     "test:e2e:blog": "node tests/blog-preview.e2e.mjs",
     "test:e2e:leads": "node tests/leads-preview.e2e.mjs",
     "test:e2e:settings": "node tests/settings-preview.e2e.mjs",
+    "test:e2e:reporting": "node tests/reporting-preview.e2e.mjs",
     "deploy": "npm run build && cf deploy"
   },
   "dependencies": {

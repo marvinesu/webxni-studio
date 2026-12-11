@@ -87,6 +87,49 @@ export type SettingsData = {
   };
 };
 
+export type ReportingProvider = 'search_console' | 'ga4';
+export type ReportingPeriod = '7d' | '28d' | '90d';
+export type ReportingState = 'connected' | 'disconnected' | 'empty' | 'stale' | 'revoked' | 'error' | 'unavailable';
+
+export type ReportingMetric = {
+  key: string;
+  label: string;
+  value: number;
+  format: 'integer' | 'decimal' | 'percent';
+  description: string;
+};
+
+export type ReportingProviderResult = {
+  provider: ReportingProvider;
+  label: string;
+  state: ReportingState;
+  stateMessage: string;
+  property: null | {
+    websiteId: string;
+    displayName: string;
+    propertyKey: string;
+  };
+  period: null | {
+    key: ReportingPeriod;
+    start: string;
+    end: string;
+    label: string;
+  };
+  metrics: ReportingMetric[];
+  lastSyncedAt: string | null;
+  proposedReadScope: string;
+};
+
+export type ReportingData = {
+  fixtureMode: boolean;
+  dataLabel: string;
+  websites: Array<{ id: string; name: string; domain: string }>;
+  selectedWebsiteId: string;
+  selectedPeriod: ReportingPeriod;
+  providers: ReportingProviderResult[];
+  permissions: { read: boolean; manageFixtures: boolean };
+};
+
 export type BlogStage = 'idea' | 'research' | 'draft' | 'review';
 
 export type BlogDraft = {

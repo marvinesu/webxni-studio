@@ -15,12 +15,13 @@ export const websites: Website[] = [
 ];
 
 export const settingsTestBusinesses: Business[] = [
-  { id: 'demo-alpha', name: 'Fictitious Alpha Services', industry: 'Test Services', siteCount: 1, status: 'active', accent: '#0d9488' },
+  { id: 'demo-alpha', name: 'Fictitious Alpha Services', industry: 'Test Services', siteCount: 2, status: 'active', accent: '#0d9488' },
   { id: 'demo-beta', name: 'Fictitious Beta Works', industry: 'Test Services', siteCount: 1, status: 'active', accent: '#7c3aed' },
 ];
 
 export const settingsTestWebsites: Website[] = [
   { id: 'demo-alpha-main', businessId: 'demo-alpha', name: 'Fictitious Alpha Site', domain: 'alpha.example.test', repository: 'example/fictitious-alpha', adapter: 'astro-structured', deployment: 'setup' },
+  { id: 'demo-alpha-secondary', businessId: 'demo-alpha', name: 'Fictitious Alpha Local', domain: 'local.alpha.example.test', repository: 'example/fictitious-alpha-local', adapter: 'astro-structured', deployment: 'setup' },
   { id: 'demo-beta-main', businessId: 'demo-beta', name: 'Fictitious Beta Site', domain: 'beta.example.test', repository: 'example/fictitious-beta', adapter: 'astro-structured', deployment: 'setup' },
 ];
 

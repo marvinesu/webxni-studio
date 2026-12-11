@@ -435,6 +435,147 @@ async function getSettingsData(env: Env, businessId: string, session: Session) {
   };
 }
 
+type ReportingProvider = 'search_console' | 'ga4';
+type ReportingPeriod = '7d' | '28d' | '90d';
+type ReportingState = 'connected' | 'disconnected' | 'empty' | 'stale' | 'revoked' | 'error' | 'unavailable';
+
+const reportingDefinitions = {
+  search_console: {
+    label: 'Google Search Console',
+    scope: 'https://www.googleapis.com/auth/webmasters.readonly',
+    metrics: [
+      ['clicks', 'Search clicks', 'integer', 'Clicks from Google Search results.'],
+      ['impressions', 'Search impressions', 'integer', 'Times a result appeared in Google Search.'],
+      ['ctr', 'Search CTR', 'percent', 'Clicks divided by impressions.'],
+      ['averagePosition', 'Average position', 'decimal', 'Average topmost result position.'],
+    ] as const,
+  },
+  ga4: {
+    label: 'Google Analytics 4',
+    scope: 'https://www.googleapis.com/auth/analytics.readonly',
+    metrics: [
+      ['activeUsers', 'Active users', 'integer', 'Distinct engaged users measured by GA4.'],
+      ['sessions', 'Sessions', 'integer', 'Sessions started during the reporting period.'],
+      ['eventCount', 'Events', 'integer', 'All GA4 events recorded during the period.'],
+      ['keyEvents', 'Key events', 'integer', 'Events marked as key events in GA4.'],
+    ] as const,
+  },
+};
+
+interface ReportingRow {
+  connection_id: string | null;
+  status: 'connected' | 'disconnected' | 'revoked' | 'error' | null;
+  last_synced_at: string | null;
+  error_message: string | null;
+  property_id: string | null;
+  website_id: string | null;
+  display_name: string | null;
+  external_property_key: string | null;
+  snapshot_period: ReportingPeriod | null;
+  period_start: string | null;
+  period_end: string | null;
+  metrics_json: string | null;
+  recorded_at: string | null;
+}
+
+const reportingPeriodLabels: Record<ReportingPeriod, string> = {
+  '7d': 'Last 7 days',
+  '28d': 'Last 28 days',
+  '90d': 'Last 90 days',
+};
+
+async function getReportingData(env: Env, businessId: string, session: Session, websiteIdInput?: string | null, periodInput?: string | null) {
+  if (!env.WEBXNI_DB) return null;
+  const websiteResult = await env.WEBXNI_DB.prepare(
+    `SELECT id, name, canonical_domain FROM websites
+     WHERE business_id = ? AND status != 'archived' ORDER BY name`,
+  ).bind(businessId).all<{ id: string; name: string; canonical_domain: string }>();
+  const websitesForBusiness = websiteResult.results;
+  const websiteId = websitesForBusiness.some((website) => website.id === websiteIdInput)
+    ? websiteIdInput!
+    : websitesForBusiness[0]?.id ?? '';
+  const period = (['7d', '28d', '90d'].includes(periodInput ?? '') ? periodInput : '28d') as ReportingPeriod;
+
+  const providers = await Promise.all((Object.keys(reportingDefinitions) as ReportingProvider[]).map(async (provider) => {
+    const row = await env.WEBXNI_DB!.prepare(
+      `SELECT c.id AS connection_id, c.status, c.last_synced_at, c.error_message,
+              p.id AS property_id, p.website_id, p.display_name, p.external_property_key,
+              s.period AS snapshot_period, s.period_start, s.period_end, s.metrics_json, s.recorded_at
+       FROM reporting_connections c
+       LEFT JOIN reporting_properties p ON p.connection_id = c.id AND p.website_id = ? AND p.active = 1
+       LEFT JOIN reporting_snapshots s ON s.id = (
+         SELECT latest.id FROM reporting_snapshots latest
+         WHERE latest.property_id = p.id AND latest.period = ?
+         ORDER BY latest.period_end DESC, latest.recorded_at DESC LIMIT 1
+       )
+       WHERE c.business_id = ? AND c.provider = ?`,
+    ).bind(websiteId, period, businessId, provider).first<ReportingRow>();
+    const definition = reportingDefinitions[provider];
+    let state: ReportingState = 'disconnected';
+    let stateMessage = 'No read-only provider connection is mapped to this business.';
+    if (row?.status === 'revoked') {
+      state = 'revoked'; stateMessage = 'Provider access was revoked. No reporting data can be refreshed.';
+    } else if (row?.status === 'error') {
+      state = 'error'; stateMessage = row.error_message || 'The provider returned an error while reading reporting data.';
+    } else if (row?.status === 'connected' && !row.property_id) {
+      state = 'unavailable'; stateMessage = 'The selected website has no mapped provider property.';
+    } else if (row?.status === 'connected' && !row.metrics_json) {
+      state = 'empty'; stateMessage = 'The property is mapped, but no rows exist for the selected period.';
+    } else if (row?.status === 'connected' && row.recorded_at) {
+      const age = Date.now() - new Date(row.recorded_at.replace(' ', 'T') + (row.recorded_at.includes('Z') ? '' : 'Z')).getTime();
+      state = age > 72 * 60 * 60 * 1000 ? 'stale' : 'connected';
+      stateMessage = state === 'stale'
+        ? 'The last fixture snapshot is older than 72 hours.'
+        : 'Fixture snapshot loaded successfully. It is not verified provider reporting.';
+    }
+    const metricsObject = row?.metrics_json ? parseJsonObject(row.metrics_json) : {};
+    const showMetrics = state === 'connected' || state === 'stale';
+    return {
+      provider,
+      label: definition.label,
+      state,
+      stateMessage,
+      property: row?.property_id ? {
+        websiteId: row.website_id!, displayName: row.display_name!, propertyKey: row.external_property_key!,
+      } : null,
+      period: showMetrics && row?.snapshot_period ? {
+        key: row.snapshot_period, start: row.period_start!, end: row.period_end!, label: reportingPeriodLabels[row.snapshot_period],
+      } : null,
+      metrics: showMetrics && row?.metrics_json ? definition.metrics.map(([key, label, format, description]) => ({
+        key, label, format, description,
+        value: typeof metricsObject[key] === 'number' ? metricsObject[key] as number : 0,
+      })) : [],
+      lastSyncedAt: row?.last_synced_at ?? null,
+      proposedReadScope: definition.scope,
+    };
+  }));
+
+  return {
+    fixtureMode: env.APP_ENV === 'test',
+    dataLabel: env.APP_ENV === 'test' ? 'Fixture data — not verified Google reporting' : 'Provider reporting',
+    websites: websitesForBusiness.map((website) => ({ id: website.id, name: website.name, domain: website.canonical_domain })),
+    selectedWebsiteId: websiteId,
+    selectedPeriod: period,
+    providers,
+    permissions: {
+      read: canAccessBusiness(session, businessId),
+      manageFixtures: env.APP_ENV === 'test' && hasBusinessRole(session, businessId, ['webxni_admin']),
+    },
+  };
+}
+
+function fixtureReportingValues(provider: ReportingProvider, period: ReportingPeriod) {
+  const multiplier = period === '7d' ? 0.25 : period === '90d' ? 3.1 : 1;
+  if (provider === 'search_console') return {
+    clicks: Math.round(482 * multiplier), impressions: Math.round(18420 * multiplier),
+    ctr: 2.62, averagePosition: 11.4,
+  };
+  return {
+    activeUsers: Math.round(620 * multiplier), sessions: Math.round(804 * multiplier),
+    eventCount: Math.round(4820 * multiplier), keyEvents: Math.round(74 * multiplier),
+  };
+}
+
 const csvCell = (value: string | null) => {
   let safe = value ?? '';
   if (/^[=+\-@]/.test(safe)) safe = `'${safe}`;
@@ -459,13 +600,15 @@ export async function handleRequest(request: Request, env: Env = {}): Promise<Re
   const settingsMemberPath = url.pathname.match(/^\/api\/businesses\/([a-z0-9-]+)\/settings\/members\/([a-z0-9-]+)$/);
   const settingsMemberRevokePath = url.pathname.match(/^\/api\/businesses\/([a-z0-9-]+)\/settings\/members\/([a-z0-9-]+)\/revoke$/);
   const settingsConnectionPath = url.pathname.match(/^\/api\/businesses\/([a-z0-9-]+)\/settings\/connections\/(mock_oauth)\/(connect|revoke)$/);
+  const reportingPath = url.pathname.match(/^\/api\/businesses\/([a-z0-9-]+)\/reporting$/);
+  const reportingTestStatePath = url.pathname.match(/^\/api\/businesses\/([a-z0-9-]+)\/reporting\/test-state$/);
 
   if (!url.pathname.startsWith('/api/')) {
     if (!env.ASSETS) return new Response('WebXNI Studio', { headers: { 'content-type': 'text/plain' } });
     return env.ASSETS.fetch(request);
   }
 
-  const isAllowedPost = request.method === 'POST' && (url.pathname === '/api/agent/plan' || seoKeywordPath || seoAuditPath || revisionPath || mediaCollectionPath || mediaArchivePath || blogCollectionPath || blogItemPath || leadItemPath || leadNotePath || settingsMemberCollectionPath || settingsMemberPath || settingsMemberRevokePath || settingsConnectionPath);
+  const isAllowedPost = request.method === 'POST' && (url.pathname === '/api/agent/plan' || seoKeywordPath || seoAuditPath || revisionPath || mediaCollectionPath || mediaArchivePath || blogCollectionPath || blogItemPath || leadItemPath || leadNotePath || settingsMemberCollectionPath || settingsMemberPath || settingsMemberRevokePath || settingsConnectionPath || reportingTestStatePath);
   if (request.method !== 'GET' && !isAllowedPost) {
     return json({ error: 'Method not allowed' }, 405);
   }
@@ -978,6 +1121,104 @@ export async function handleRequest(request: Request, env: Env = {}): Promise<Re
       ).bind(crypto.randomUUID(), businessId, session.userId, leadId, JSON.stringify({ status: body.status, assignedTo: body.assignedTo })),
     ]);
     return json({ lead: mapLead({ ...row, status: body.status as LeadRow['status'], assigned_to: body.assignedTo, assigned_name: assignedName, updated_at: new Date().toISOString() }) });
+  }
+
+  if (reportingPath || reportingTestStatePath) {
+    const businessId = (reportingPath ?? reportingTestStatePath)![1];
+    if (!canAccessBusiness(session, businessId)) return json({ error: 'Business access denied' }, 403);
+    if (!businessCatalog(env).some((business) => business.id === businessId)) return json({ error: 'Business not found' }, 404);
+    if (!env.WEBXNI_DB) return json({ error: 'Reporting storage unavailable' }, 503);
+
+    if (reportingPath) {
+      const data = await getReportingData(env, businessId, session, url.searchParams.get('websiteId'), url.searchParams.get('period'));
+      return json(data);
+    }
+
+    if (env.APP_ENV !== 'test') return json({ error: 'Reporting fixtures are available only in an isolated test preview' }, 403);
+    if (!hasBusinessRole(session, businessId, ['webxni_admin'])) return json({ error: 'Fixture management requires WebXNI administrator access' }, 403);
+    const body = (await request.json().catch(() => null)) as {
+      provider?: ReportingProvider; websiteId?: string; period?: ReportingPeriod; state?: ReportingState;
+    } | null;
+    const validProviders: ReportingProvider[] = ['search_console', 'ga4'];
+    const validPeriods: ReportingPeriod[] = ['7d', '28d', '90d'];
+    const validStates: ReportingState[] = ['connected', 'disconnected', 'empty', 'stale', 'revoked', 'error', 'unavailable'];
+    if (!body?.provider || !validProviders.includes(body.provider) || !body.websiteId || !body.period || !validPeriods.includes(body.period) || !body.state || !validStates.includes(body.state)) {
+      return json({ error: 'Choose a valid provider, website, period and fixture state' }, 400);
+    }
+    const website = await env.WEBXNI_DB.prepare(
+      'SELECT id, name, canonical_domain FROM websites WHERE id = ? AND business_id = ?',
+    ).bind(body.websiteId, businessId).first<{ id: string; name: string; canonical_domain: string }>();
+    if (!website) return json({ error: 'Website not found for this business' }, 404);
+
+    let connection = await env.WEBXNI_DB.prepare(
+      'SELECT id FROM reporting_connections WHERE business_id = ? AND provider = ?',
+    ).bind(businessId, body.provider).first<{ id: string }>();
+    if (!connection) {
+      connection = { id: crypto.randomUUID() };
+      await env.WEBXNI_DB.prepare(
+        `INSERT INTO reporting_connections (id, business_id, provider, status)
+         VALUES (?, ?, ?, 'disconnected')`,
+      ).bind(connection.id, businessId, body.provider).run();
+    }
+    let property = await env.WEBXNI_DB.prepare(
+      'SELECT id FROM reporting_properties WHERE connection_id = ? AND website_id = ?',
+    ).bind(connection.id, website.id).first<{ id: string }>();
+
+    const providerStatus = body.state === 'error' ? 'error'
+      : body.state === 'revoked' ? 'revoked'
+        : body.state === 'disconnected' ? 'disconnected' : 'connected';
+    await env.WEBXNI_DB.prepare(
+      `UPDATE reporting_connections SET status = ?, last_synced_at = ?, error_message = ?, updated_at = CURRENT_TIMESTAMP
+       WHERE id = ?`,
+    ).bind(
+      providerStatus,
+      ['connected', 'empty', 'unavailable'].includes(body.state) ? new Date().toISOString() : body.state === 'stale' ? '2026-10-01T00:00:00.000Z' : null,
+      body.state === 'error' ? 'Fixture provider failure: reporting API temporarily unavailable.' : null,
+      connection.id,
+    ).run();
+
+    if (body.state === 'unavailable') {
+      if (property) await env.WEBXNI_DB.prepare('UPDATE reporting_properties SET active = 0 WHERE id = ?').bind(property.id).run();
+    } else if (['connected', 'empty', 'stale'].includes(body.state)) {
+      if (!property) {
+        property = { id: crypto.randomUUID() };
+        await env.WEBXNI_DB.prepare(
+          `INSERT INTO reporting_properties
+           (id, connection_id, website_id, external_property_key, display_name)
+           VALUES (?, ?, ?, ?, ?)`,
+        ).bind(
+          property.id, connection.id, website.id,
+          body.provider === 'search_console' ? `sc-domain:${website.canonical_domain}` : `properties/FIXTURE-${website.id}`,
+          `${website.name} · ${reportingDefinitions[body.provider].label}`,
+        ).run();
+      } else {
+        await env.WEBXNI_DB.prepare('UPDATE reporting_properties SET active = 1 WHERE id = ?').bind(property.id).run();
+      }
+      await env.WEBXNI_DB.prepare(
+        'DELETE FROM reporting_snapshots WHERE property_id = ? AND period = ?',
+      ).bind(property.id, body.period).run();
+      if (body.state !== 'empty') {
+        const days = body.period === '7d' ? 7 : body.period === '90d' ? 90 : 28;
+        const periodEnd = new Date();
+        const periodStart = new Date(periodEnd.getTime() - (days - 1) * 24 * 60 * 60 * 1000);
+        await env.WEBXNI_DB.prepare(
+          `INSERT INTO reporting_snapshots
+           (id, property_id, period, period_start, period_end, metrics_json, recorded_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        ).bind(
+          crypto.randomUUID(), property.id, body.period,
+          periodStart.toISOString().slice(0, 10), periodEnd.toISOString().slice(0, 10),
+          JSON.stringify(fixtureReportingValues(body.provider, body.period)),
+          body.state === 'stale' ? '2026-10-01T00:00:00.000Z' : new Date().toISOString(),
+        ).run();
+      }
+    }
+    await env.WEBXNI_DB.prepare(
+      `INSERT INTO audit_events
+       (id, organization_id, business_id, actor_id, actor_type, action, target_type, target_id, details_json)
+       VALUES (?, 'webxni', ?, ?, 'user', 'reporting.fixture.state', 'reporting_connection', ?, ?)`,
+    ).bind(crypto.randomUUID(), businessId, session.userId, connection.id, JSON.stringify({ provider: body.provider, state: body.state, websiteId: body.websiteId, period: body.period })).run();
+    return json(await getReportingData(env, businessId, session, body.websiteId, body.period));
   }
 
   if (settingsPath || settingsMemberCollectionPath || settingsMemberPath || settingsMemberRevokePath || settingsConnectionPath) {

@@ -4,7 +4,7 @@ import {
   BlogIcon, CheckIcon, ChevronIcon, CloseIcon, ExternalIcon, GlobeIcon,
   ImageIcon, LeadsIcon, MenuIcon, SettingsIcon, SparkIcon,
 } from './icons';
-import type { BlogDraft, BlogStage, Business, Lead, LeadNote, MediaAsset, SeoInsight, SeoKeyword, SettingsData, SettingsRole, Website, WebsiteDraft } from '../shared/types';
+import type { BlogDraft, BlogStage, Business, Lead, LeadNote, MediaAsset, ReportingData, ReportingPeriod, ReportingProvider, ReportingState, SeoInsight, SeoKeyword, SettingsData, SettingsRole, Website, WebsiteDraft } from '../shared/types';
 
 type Section = 'website' | 'media' | 'blog' | 'leads' | 'settings';
 
@@ -164,6 +164,7 @@ function WebsiteSection({ workspace }: { workspace: Workspace }) {
     </section>
     {editingWebsite && <WebsiteEditor businessId={workspace.business.id} website={editingWebsite} onClose={() => setEditingWebsiteId(null)} />}
     <SeoMonitor workspace={workspace} />
+    <ReportingPanel key={workspace.business.id} workspace={workspace} />
     <div className="two-column">
       <section className="panel activity-panel"><div className="panel-heading"><div><h2>Safe publishing</h2><p>The workflow protects live websites.</p></div></div><ol className="timeline">
         {['Edit a page or section', 'Create an isolated revision', 'Build a Cloudflare preview', 'Approve and publish through GitHub'].map((item, index) => <li key={item}><span>{index + 1}</span><div><strong>{item}</strong><small>{index === 0 ? 'Manual or agent-assisted' : index === 3 ? 'With rollback ready' : 'Automatic validation'}</small></div></li>)}
@@ -304,6 +305,69 @@ function SeoMonitor({ workspace }: { workspace: Workspace }) {
       <div className="seo-insights-heading"><div><strong>Optimizer recommendations</strong><span>Evidence-based checks run daily in the background.</span></div>{insights[0] && <b>Latest score {insights[0].score}/100</b>}</div>
       {insights.length === 0 ? <div className="seo-empty"><strong>No audit findings yet</strong><span>Run the first audit. Connected platform data will later enrich these checks with queries, traffic and conversions.</span></div> : <div className="insight-grid">{insights.map((insight) => <article className={`insight-card insight-card--${insight.severity}`} key={insight.id}><header><span>{insight.category.replace('_', ' ')}</span><b>{insight.severity}</b></header><strong>{insight.title}</strong><p>{insight.recommendation}</p><footer><span>{insight.websiteName}</span><small>{insight.evidence}</small></footer></article>)}</div>}
     </div>
+  </section>;
+}
+
+function ReportingPanel({ workspace }: { workspace: Workspace }) {
+  const periods: ReportingPeriod[] = ['7d', '28d', '90d'];
+  const fixtureStates: ReportingState[] = ['connected', 'disconnected', 'empty', 'stale', 'revoked', 'error', 'unavailable'];
+  const firstWebsiteId = workspace.websites[0]?.id ?? '';
+  const [websiteId, setWebsiteId] = useState(() => {
+    const stored = window.localStorage.getItem(`webxni-reporting-website:${workspace.business.id}`);
+    return workspace.websites.some((website) => website.id === stored) ? stored! : firstWebsiteId;
+  });
+  const [period, setPeriod] = useState<ReportingPeriod>(() => {
+    const stored = window.localStorage.getItem(`webxni-reporting-period:${workspace.business.id}`) as ReportingPeriod | null;
+    return stored && periods.includes(stored) ? stored : '28d';
+  });
+  const [reporting, setReporting] = useState<ReportingData | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [updatingProvider, setUpdatingProvider] = useState<ReportingProvider | null>(null);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!websiteId || !workspace.websites.some((website) => website.id === websiteId)) return;
+    let active = true;
+    setLoading(true);
+    setError('');
+    window.localStorage.setItem(`webxni-reporting-website:${workspace.business.id}`, websiteId);
+    window.localStorage.setItem(`webxni-reporting-period:${workspace.business.id}`, period);
+    api.reporting(workspace.business.id, websiteId, period)
+      .then((result) => { if (active) setReporting(result); })
+      .catch((cause: Error) => { if (active) setError(cause.message); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [workspace.business.id, websiteId, period]);
+
+  async function setFixtureState(provider: ReportingProvider, state: ReportingState) {
+    setUpdatingProvider(provider);
+    setError('');
+    try {
+      setReporting(await api.setReportingFixtureState(workspace.business.id, provider, websiteId, period, state));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Unable to update reporting fixture');
+    } finally {
+      setUpdatingProvider(null);
+    }
+  }
+
+  function formatMetric(value: number, format: 'integer' | 'decimal' | 'percent') {
+    if (format === 'percent') return `${value.toFixed(2)}%`;
+    if (format === 'decimal') return value.toFixed(1);
+    return Math.round(value).toLocaleString();
+  }
+
+  return <section className="panel reporting-panel">
+    <div className="panel-heading"><div><h2>Search & Analytics reporting</h2><p>Search Console and GA4 remain separate sources with explicit website-to-property mappings.</p></div>{reporting && <span className="fixture-badge">{reporting.dataLabel}</span>}</div>
+    <div className="reporting-filters"><label><span>Website</span><select aria-label="Reporting website" value={websiteId} onChange={(event) => setWebsiteId(event.target.value)}>{workspace.websites.map((website) => <option value={website.id} key={website.id}>{website.name} · {website.domain}</option>)}</select></label><label><span>Reporting period</span><select aria-label="Reporting period" value={period} onChange={(event) => setPeriod(event.target.value as ReportingPeriod)}><option value="7d">Last 7 days</option><option value="28d">Last 28 days</option><option value="90d">Last 90 days</option></select></label></div>
+    {error && <div className="editor-error reporting-error" role="alert">{error}</div>}
+    {loading || !reporting ? <LoadingState /> : <div className="reporting-grid">{reporting.providers.map((provider) => <article className={`reporting-card reporting-card--${provider.state}`} key={provider.provider}><header><div><span>{provider.provider === 'search_console' ? 'Google Search' : 'Website behavior'}</span><h3>{provider.label}</h3></div><b>{provider.state}</b></header>
+      <div className="reporting-source"><strong>{provider.property?.displayName ?? 'No property mapped'}</strong><span>{provider.property?.propertyKey ?? provider.stateMessage}</span></div>
+      {provider.metrics.length > 0 ? <div className="reporting-metrics">{provider.metrics.map((metric) => <div key={metric.key} title={metric.description}><span>{metric.label}</span><strong>{formatMetric(metric.value, metric.format)}</strong><small>{metric.description}</small></div>)}</div> : <div className="reporting-state"><strong>{provider.state}</strong><p>{provider.stateMessage}</p></div>}
+      <footer><div><span>{provider.period?.label ?? `Selected: ${period}`}</span><small>{provider.period ? `${provider.period.start} – ${provider.period.end}` : 'No report rows returned'}</small></div><div><span>Proposed real scope</span><small>{provider.proposedReadScope}</small></div></footer>
+      {reporting.fixtureMode && reporting.permissions.manageFixtures && <label className="fixture-control"><span>Fixture state</span><select aria-label={`Fixture state for ${provider.label}`} value={provider.state} onChange={(event) => setFixtureState(provider.provider, event.target.value as ReportingState)} disabled={updatingProvider === provider.provider}>{fixtureStates.map((state) => <option key={state} value={state}>{state}</option>)}</select></label>}
+    </article>)}</div>}
+    <div className="reporting-clarity"><strong>Metric definitions stay separate</strong><span>Search Console reports Google Search clicks and impressions. GA4 reports on-site users, sessions, events and key events. Neither source is substituted for the other.</span></div>
   </section>;
 }
 

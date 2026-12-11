@@ -16,6 +16,7 @@ WebXNI Studio is the independent management channel for WebXNI-built websites. I
 - Cloudflare Worker API and Static Assets UI.
 - Initial D1 schema for tenants, websites, revisions, media, blogs, leads, integrations, agent profiles and audit events.
 - SEO keyword monitoring per business and website, with verified-source snapshots for rankings and Search Console metrics.
+- Per-website Search Console and GA4 reporting model with explicit property mappings, separate metric definitions, freshness states and a test-only fixture UI. No real Google grant or credential is stored.
 - Daily background optimizer plus on-demand audits for technical SEO, structured data and AI-agent visibility signals.
 - Worker API tests covering health, tenant isolation, missing businesses and agent proposal mode.
 - `CLAUDE.md` provides durable product, architecture, security and roadmap context for Claude and other coding agents.
@@ -43,6 +44,7 @@ Deployed preview UI checks use the system Chromium browser and require an explic
 WEBXNI_PREVIEW_URL=https://preview.example npm run test:e2e:blog
 WEBXNI_PREVIEW_URL=https://preview.example npm run test:e2e:leads
 WEBXNI_PREVIEW_URL=http://127.0.0.1:3000 npm run test:e2e:settings
+WEBXNI_PREVIEW_URL=http://127.0.0.1:3000 npm run test:e2e:reporting
 ```
 
 ## Cloudflare deployment status
@@ -59,13 +61,14 @@ Cloudflare now has separate preview and production resources:
 - R2: `webxni-studio-media-preview` and `webxni-studio-media-production`.
 - Migrations `0001_initial.sql` through `0005_media_library.sql` are applied to both databases.
 - `0006_lead_operations.sql` is applied to preview only while the Leads workflow is validated; production has not changed.
+- `0007_reporting_integrations.sql` is validated locally only; it has not been applied to preview or production.
 - Settings role and mock OAuth flows are validated only in the local `settings-test` mode. No Settings code or test identity was deployed remotely.
 - Preview mode binds only the preview resources; production mode binds only the production resources.
 - Production is deployed at `studio.webxni.com` behind Cloudflare Access.
 - Cloudflare Access currently allows only the WebXNI administrator account and uses an eight-hour session.
 - The Worker also fails closed in production when Access identity headers or a D1 membership are missing.
 
-GitHub App credentials, Search Console/verified SERP connections and application-level encryption still need to be implemented before publishing, external performance insights or secret-management features are enabled.
+GitHub App credentials, real Search Console/GA4 grants, verified SERP connections and application-level encryption still need to be implemented before publishing, external performance insights or secret-management features are enabled. The proposed Google scopes are read-only: `webmasters.readonly` and `analytics.readonly`.
 
 The production optimizer runs daily at `12:17 UTC`. Recommendations are evidence-based and retain their audit history. Optional signals such as `llms.txt` and named AI-crawler policies are presented as opportunities, not guaranteed ranking factors.
 
@@ -75,4 +78,4 @@ Do not add placeholder production IDs or secrets to `wrangler.jsonc`.
 
 Website drafts, blog research/content, SEO monitoring, media uploads and preview lead operations use authenticated mutations with business scoping and audit events. Lead export is limited to owners and WebXNI administrators. Settings enforces server-side owner/admin boundaries; role changes, revocation and connections are audited without returning secret references. The impersonation header and OAuth simulator are accepted only when `APP_ENV=test`. Blog stages deliberately stop at review: there is no publish action. The agent endpoint still returns proposals only. GitHub writes and production publishing remain disabled until their permission, validation and rollback boundaries are implemented.
 
-Live form intake, notification delivery and retry logs remain unresolved Leads follow-ups. Search Console and Analytics connections have not started.
+Live form intake, notification delivery and retry logs remain unresolved Leads follow-ups. Search Console and GA4 now have a tenant-scoped local fixture adapter and UI, but real OAuth, property discovery, refresh jobs and verified Google data have not started.
