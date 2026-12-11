@@ -4,7 +4,7 @@ import {
   BlogIcon, CheckIcon, ChevronIcon, CloseIcon, ExternalIcon, GlobeIcon,
   ImageIcon, LeadsIcon, MenuIcon, SettingsIcon, SparkIcon,
 } from './icons';
-import type { Business } from '../shared/types';
+import type { Business, SeoKeyword } from '../shared/types';
 
 type Section = 'website' | 'media' | 'blog' | 'leads' | 'settings';
 
@@ -141,6 +141,7 @@ function WebsiteSection({ workspace }: { workspace: Workspace }) {
         </article>)}
       </div>
     </section>
+    <SeoMonitor workspace={workspace} />
     <div className="two-column">
       <section className="panel activity-panel"><div className="panel-heading"><div><h2>Safe publishing</h2><p>The workflow protects live websites.</p></div></div><ol className="timeline">
         {['Edit a page or section', 'Create an isolated revision', 'Build a Cloudflare preview', 'Approve and publish through GitHub'].map((item, index) => <li key={item}><span>{index + 1}</span><div><strong>{item}</strong><small>{index === 0 ? 'Manual or agent-assisted' : index === 3 ? 'With rollback ready' : 'Automatic validation'}</small></div></li>)}
@@ -150,6 +151,66 @@ function WebsiteSection({ workspace }: { workspace: Workspace }) {
       </section>
     </div>
   </>;
+}
+
+function SeoMonitor({ workspace }: { workspace: Workspace }) {
+  const firstWebsite = workspace.websites[0];
+  const [keywords, setKeywords] = useState<SeoKeyword[]>(workspace.seoKeywords ?? []);
+  const [websiteId, setWebsiteId] = useState(firstWebsite?.id ?? '');
+  const [keyword, setKeyword] = useState('');
+  const [location, setLocation] = useState('United States');
+  const [targetUrl, setTargetUrl] = useState(firstWebsite ? `https://${firstWebsite.domain}/` : '');
+  const [message, setMessage] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    const website = workspace.websites[0];
+    setKeywords(workspace.seoKeywords ?? []);
+    setWebsiteId(website?.id ?? '');
+    setTargetUrl(website ? `https://${website.domain}/` : '');
+    setKeyword('');
+    setMessage('');
+  }, [workspace.business.id, workspace.seoKeywords, workspace.websites]);
+
+  function selectWebsite(nextWebsiteId: string) {
+    setWebsiteId(nextWebsiteId);
+    const website = workspace.websites.find((item) => item.id === nextWebsiteId);
+    if (website) setTargetUrl(`https://${website.domain}/`);
+  }
+
+  async function addKeyword(event: React.FormEvent) {
+    event.preventDefault();
+    setSubmitting(true);
+    setMessage('');
+    try {
+      const result = await api.addSeoKeyword(workspace.business.id, { websiteId, keyword, location, targetUrl });
+      setKeywords((current) => [result.keyword, ...current]);
+      setKeyword('');
+      setMessage('Keyword added. It is ready for the first Search Console or SERP check.');
+    } catch (cause) {
+      setMessage(cause instanceof Error ? cause.message : 'Unable to add keyword');
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return <section className="panel seo-panel">
+    <div className="panel-heading"><div><h2>SEO monitoring</h2><p>Track target keywords per website without changing the public site.</p></div><span className="seo-count">{keywords.length} keywords</span></div>
+    <form className="seo-form" onSubmit={addKeyword}>
+      <label><span>Website</span><select value={websiteId} onChange={(event) => selectWebsite(event.target.value)}>{workspace.websites.map((website) => <option key={website.id} value={website.id}>{website.name}</option>)}</select></label>
+      <label><span>Keyword</span><input value={keyword} onChange={(event) => setKeyword(event.target.value)} placeholder="emergency locksmith near me" minLength={2} maxLength={120} required /></label>
+      <label><span>Location</span><input value={location} onChange={(event) => setLocation(event.target.value)} placeholder="City or service area" maxLength={100} required /></label>
+      <label><span>Target page</span><input type="url" value={targetUrl} onChange={(event) => setTargetUrl(event.target.value)} required /></label>
+      <button className="primary-button" disabled={submitting || !websiteId || keyword.trim().length < 2}>{submitting ? 'Adding…' : 'Add keyword'}</button>
+    </form>
+    {message && <div className="seo-message" role="status">{message}</div>}
+    <div className="table-wrap seo-table">
+      {keywords.length === 0 ? <div className="seo-empty"><strong>No keywords monitored yet</strong><span>Add the first keyword above. Rankings remain blank until a verified data source is connected.</span></div> : <table>
+        <thead><tr><th>Keyword</th><th>Website</th><th>Location</th><th>Position</th><th>Search volume</th><th>Last check</th></tr></thead>
+        <tbody>{keywords.map((item) => <tr key={item.id}><td><strong>{item.keyword}</strong><span>{item.targetUrl}</span></td><td>{item.websiteName}</td><td>{item.location}</td><td>{item.position ?? 'Pending'}</td><td>{item.searchVolume ?? '—'}</td><td>{item.checkedAt ? new Date(item.checkedAt).toLocaleDateString() : 'Awaiting source'}</td></tr>)}</tbody>
+      </table>}
+    </div>
+  </section>;
 }
 
 function MediaSection({ businessName }: { businessName: string }) {

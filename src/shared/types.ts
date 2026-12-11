@@ -34,3 +34,18 @@ export type BlogDraft = {
   stage: 'idea' | 'research' | 'draft' | 'review' | 'scheduled';
   updatedAt: string;
 };
+
+export type SeoKeyword = {
+  id: string;
+  websiteId: string;
+  websiteName: string;
+  keyword: string;
+  location: string;
+  targetUrl: string;
+  position: number | null;
+  previousPosition: number | null;
+  searchVolume: number | null;
+  impressions: number | null;
+  clicks: number | null;
+  checkedAt: string | null;
+};

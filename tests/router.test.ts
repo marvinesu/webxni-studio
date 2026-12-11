@@ -41,4 +41,20 @@ describe('WebXNI Studio API', () => {
     expect(response.status).toBe(202);
     await expect(response.json()).resolves.toMatchObject({ status: 'proposal', businessId: 'daniels' });
   });
+
+  it('does not accept SEO writes when persistent storage is unavailable', async () => {
+    const response = await handleRequest(new Request('https://studio.webxni.com/api/businesses/daniels/seo/keywords', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        websiteId: 'daniels-main',
+        keyword: 'emergency locksmith',
+        location: 'Los Angeles',
+        targetUrl: 'https://danielslockkey.com/',
+      }),
+    }));
+
+    expect(response.status).toBe(503);
+    await expect(response.json()).resolves.toMatchObject({ error: 'SEO storage unavailable' });
+  });
 });

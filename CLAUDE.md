@@ -1,0 +1,118 @@
+# WebXNI Studio — Shared Agent Context
+
+This file is the durable project brief for Claude and any other coding agent working on this repository. Read it together with `README.md` before changing code.
+
+## Mission
+
+Build a simple, secure, multi-business website operations panel for websites created by WebXNI. It should feel easier than WordPress while preserving GitHub version history and independent Cloudflare deployments.
+
+The panel is an editing and operations channel. It must never become a runtime dependency of a client's public website. A Studio outage must not take a client website offline.
+
+## Product shape
+
+Keep exactly five primary areas:
+
+1. Website — pages, sections, menus, SEO and keyword monitoring.
+2. Media — images, videos, alt text and usage.
+3. Blog — research, drafts, review and publication.
+4. Leads — forms, calls, attribution, assignment and notes.
+5. Settings — users, analytics, Ads, tracking, notifications and integrations.
+
+Do not add a new primary navigation item when a feature belongs naturally inside one of these areas. Advanced infrastructure belongs in a WebXNI-only administration surface.
+
+## Architecture
+
+- Production: `https://studio.webxni.com`.
+- Preview: `https://foundation-webxni-studio-preview.emarketwizdigit.workers.dev`.
+- Cloudflare Worker + Static Assets serves the UI and API.
+- Separate preview and production D1 databases and R2 buckets.
+- Cloudflare Access protects production before the Worker executes.
+- D1 stores tenants, memberships, revisions, leads, integrations, SEO monitoring and audit events.
+- R2 stores uploaded media; Git stores content references and deployable website state.
+- Each client website keeps its own repository and independent Cloudflare deployment.
+
+## Security invariants
+
+- Fail closed in production when Cloudflare Access identity or a D1 membership is missing.
+- Every business-scoped request must check membership before reading or writing data.
+- WebXNI administrators may access all businesses; owners and editors only their assigned businesses.
+- Never store provider credentials, API keys or private keys in Git, D1 plaintext, client repositories, logs or browser responses.
+- Agent work follows the same permission, revision, preview, approval and audit path as human work.
+- The agent may propose changes but may not publish automatically.
+- Store leads before sending notifications. A notification failure must not lose a lead.
+- Never invent rankings, traffic, leads, business facts or report data. Show pending/unknown until a verified source supplies it.
+- Do not attach new production domains or modify existing client routes without explicit validation and a rollback path.
+
+## Agent model
+
+Use one WebXNI Agent with an isolated business context. Each business profile contains verified facts, brand voice, services, locations, allowed tools, skills, restrictions and publish policy. Never mix context, media, leads or credentials between businesses.
+
+Claude, Codex and future agents should update this file when a durable architectural decision changes. Do not put temporary task notes or secrets here.
+
+## SEO direction
+
+SEO lives inside Website. The normalized scope includes:
+
+- Target keywords per website, target page and location.
+- Search Console metrics: impressions, clicks, CTR and average position.
+- Optional verified SERP provider for neutral rank checks and search volume.
+- Technical monitoring: status, canonical, robots, sitemap, title, description, headings, schema, internal links and Core Web Vitals.
+- Content opportunities, cannibalization warnings and stale-page review.
+- Google Business Profile/local visibility only when a supported connection exists.
+
+The first implementation stores keywords and snapshots in D1. New keywords show `Pending` until Search Console or a SERP provider is connected. Never fabricate a rank or volume.
+
+## Publishing workflow
+
+```text
+manual or agent edit
+  -> immutable D1 revision
+  -> branch/commit in the website repository
+  -> schema, lint, typecheck, tests, build and SEO checks
+  -> Cloudflare preview
+  -> human approval
+  -> merge/deploy
+  -> health check and rollback target
+```
+
+Use a GitHub App, not personal access tokens. Preserve base SHA checks so concurrent edits cannot overwrite one another.
+
+## Current state
+
+- Five-area responsive UI and business selector.
+- Daniel's, Cali View and Gabis foundation workspaces.
+- Cloudflare Access and D1 membership authorization.
+- Separate preview/production D1 and R2 resources.
+- D1 foundation records for three businesses and five websites.
+- Safe agent proposal endpoint; publishing disabled.
+- SEO keyword storage, latest-snapshot model and keyword-entry UI.
+- Tests cover health, fail-closed production access, tenant isolation, unknown businesses and safe agent proposals.
+
+## Near-term priorities
+
+1. Connect a WebXNI GitHub App and authorize pilot repositories.
+2. Add `webxni.site.json` to Daniel's and Cali View Builders.
+3. Build manual page editing, revisions and preview before any automatic agent publishing.
+4. Connect Google Search Console and record verified keyword/page metrics.
+5. Add scheduled technical SEO checks and audit history.
+6. Build R2 media uploads with validation, variants, alt text and usage references.
+7. Add durable lead intake and notification delivery logs.
+
+## Development and validation
+
+```sh
+npm install
+npm run typecheck
+npm test
+npm run build
+```
+
+Preview uses `--mode preview`; production uses `--mode production`. Never deploy the default mode by assumption. Apply every D1 migration to preview first, validate it, then apply the same numbered migration to production.
+
+Before finishing a change:
+
+- Run typecheck, tests and build.
+- Verify tenant boundaries and failure behavior.
+- Check `git diff --check`.
+- Update `README.md` and this file when the operational contract changes.
+- Do not report a deployment as successful until the live endpoint is checked.

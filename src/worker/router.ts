@@ -22,6 +22,21 @@ interface Session {
   memberships: Array<{ role: MembershipRow['role']; businessId: string | null }>;
 }
 
+interface SeoKeywordRow {
+  id: string;
+  website_id: string;
+  website_name: string;
+  keyword: string;
+  location: string;
+  target_url: string;
+  position: number | null;
+  previous_position: number | null;
+  search_volume: number | null;
+  impressions: number | null;
+  clicks: number | null;
+  checked_at: string | null;
+}
+
 const securityHeaders: Record<string, string> = {
   'cache-control': 'no-store',
   'content-security-policy': "default-src 'none'; frame-ancestors 'none'; base-uri 'none'",
@@ -78,15 +93,65 @@ const canAccessBusiness = (session: Session, businessId: string) =>
     (membership) => membership.role === 'webxni_admin' || membership.businessId === businessId,
   );
 
+const hasGlobalAccess = (session: Session) =>
+  session.memberships.some((membership) => membership.role === 'webxni_admin');
+
+async function getSeoKeywords(env: Env, businessId: string) {
+  if (!env.WEBXNI_DB) return [];
+  const result = await env.WEBXNI_DB.prepare(
+    `SELECT
+       k.id,
+       k.website_id,
+       w.name AS website_name,
+       k.keyword,
+       k.location,
+       k.target_url,
+       s.position,
+       s.previous_position,
+       s.search_volume,
+       s.impressions,
+       s.clicks,
+       s.checked_at
+     FROM seo_keywords k
+     JOIN websites w ON w.id = k.website_id
+     LEFT JOIN seo_keyword_snapshots s ON s.id = (
+       SELECT latest.id
+       FROM seo_keyword_snapshots latest
+       WHERE latest.keyword_id = k.id
+       ORDER BY latest.checked_at DESC
+       LIMIT 1
+     )
+     WHERE w.business_id = ? AND k.active = 1
+     ORDER BY k.created_at DESC`,
+  ).bind(businessId).all<SeoKeywordRow>();
+
+  return result.results.map((row) => ({
+    id: row.id,
+    websiteId: row.website_id,
+    websiteName: row.website_name,
+    keyword: row.keyword,
+    location: row.location,
+    targetUrl: row.target_url,
+    position: row.position,
+    previousPosition: row.previous_position,
+    searchVolume: row.search_volume,
+    impressions: row.impressions,
+    clicks: row.clicks,
+    checkedAt: row.checked_at,
+  }));
+}
+
 export async function handleRequest(request: Request, env: Env = {}): Promise<Response> {
   const url = new URL(request.url);
+  const seoKeywordPath = url.pathname.match(/^\/api\/businesses\/([a-z0-9-]+)\/seo\/keywords$/);
 
   if (!url.pathname.startsWith('/api/')) {
     if (!env.ASSETS) return new Response('WebXNI Studio', { headers: { 'content-type': 'text/plain' } });
     return env.ASSETS.fetch(request);
   }
 
-  if (request.method !== 'GET' && !(request.method === 'POST' && url.pathname === '/api/agent/plan')) {
+  const isAllowedPost = request.method === 'POST' && (url.pathname === '/api/agent/plan' || seoKeywordPath);
+  if (request.method !== 'GET' && !isAllowedPost) {
     return json({ error: 'Method not allowed' }, 405);
   }
 
@@ -107,7 +172,86 @@ export async function handleRequest(request: Request, env: Env = {}): Promise<Re
 
   if (url.pathname === '/api/session') return json({ session });
 
-  if (url.pathname === '/api/businesses') return json({ businesses });
+  if (url.pathname === '/api/businesses') {
+    const allowedBusinesses = hasGlobalAccess(session)
+      ? businesses
+      : businesses.filter((business) => canAccessBusiness(session, business.id));
+    return json({ businesses: allowedBusinesses });
+  }
+
+  if (seoKeywordPath) {
+    const businessId = seoKeywordPath[1];
+    if (!canAccessBusiness(session, businessId)) return json({ error: 'Business access denied' }, 403);
+    if (!businesses.some((business) => business.id === businessId)) return json({ error: 'Business not found' }, 404);
+
+    if (request.method === 'GET') return json({ keywords: await getSeoKeywords(env, businessId) });
+    if (!env.WEBXNI_DB) return json({ error: 'SEO storage unavailable' }, 503);
+
+    const body = (await request.json().catch(() => null)) as {
+      websiteId?: string;
+      keyword?: string;
+      location?: string;
+      targetUrl?: string;
+    } | null;
+    const keyword = body?.keyword?.trim();
+    const location = body?.location?.trim() || 'United States';
+    if (!body?.websiteId || !keyword || keyword.length < 2 || keyword.length > 120) {
+      return json({ error: 'Choose a website and enter a keyword between 2 and 120 characters' }, 400);
+    }
+    if (location.length > 100) return json({ error: 'Location is too long' }, 400);
+
+    const website = await env.WEBXNI_DB.prepare(
+      'SELECT id, name, canonical_domain FROM websites WHERE id = ? AND business_id = ?',
+    ).bind(body.websiteId, businessId).first<{ id: string; name: string; canonical_domain: string }>();
+    if (!website) return json({ error: 'Website not found for this business' }, 404);
+
+    let targetUrl: URL;
+    try {
+      targetUrl = new URL(body.targetUrl || `https://${website.canonical_domain}/`);
+    } catch {
+      return json({ error: 'Enter a valid target URL' }, 400);
+    }
+    const canonicalHost = website.canonical_domain.replace(/^www\./, '').toLowerCase();
+    const targetHost = targetUrl.hostname.replace(/^www\./, '').toLowerCase();
+    if (targetUrl.protocol !== 'https:' || targetHost !== canonicalHost) {
+      return json({ error: 'Target URL must use HTTPS on the selected website domain' }, 400);
+    }
+
+    const id = crypto.randomUUID();
+    try {
+      await env.WEBXNI_DB.batch([
+        env.WEBXNI_DB.prepare(
+          `INSERT INTO seo_keywords
+           (id, website_id, keyword, location, target_url, created_by)
+           VALUES (?, ?, ?, ?, ?, ?)`,
+        ).bind(id, website.id, keyword, location, targetUrl.toString(), session.userId),
+        env.WEBXNI_DB.prepare(
+          `INSERT INTO audit_events
+           (id, organization_id, business_id, actor_id, actor_type, action, target_type, target_id, details_json)
+           VALUES (?, 'webxni', ?, ?, 'user', 'seo.keyword.create', 'seo_keyword', ?, ?)`,
+        ).bind(crypto.randomUUID(), businessId, session.userId, id, JSON.stringify({ websiteId: website.id })),
+      ]);
+    } catch {
+      return json({ error: 'This keyword and location are already being monitored' }, 409);
+    }
+
+    return json({
+      keyword: {
+        id,
+        websiteId: website.id,
+        websiteName: website.name,
+        keyword,
+        location,
+        targetUrl: targetUrl.toString(),
+        position: null,
+        previousPosition: null,
+        searchVolume: null,
+        impressions: null,
+        clicks: null,
+        checkedAt: null,
+      },
+    }, 201);
+  }
 
   const match = url.pathname.match(/^\/api\/businesses\/([a-z0-9-]+)\/(workspace|websites|leads|blog)$/);
   if (match) {
@@ -123,7 +267,8 @@ export async function handleRequest(request: Request, env: Env = {}): Promise<Re
     if (resource === 'websites') return json({ websites: scopedWebsites });
     if (resource === 'leads') return json({ leads: scopedLeads });
     if (resource === 'blog') return json({ drafts: scopedBlog });
-    return json({ business, websites: scopedWebsites, leads: scopedLeads, drafts: scopedBlog });
+    const seoKeywords = await getSeoKeywords(env, businessId);
+    return json({ business, websites: scopedWebsites, leads: scopedLeads, drafts: scopedBlog, seoKeywords });
   }
 
   if (url.pathname === '/api/agent/plan') {

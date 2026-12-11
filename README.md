@@ -10,7 +10,9 @@ WebXNI Studio is the independent management channel for WebXNI-built websites. I
 - Initial Daniel's Lock & Key and Cali View Builders manifests.
 - Cloudflare Worker API and Static Assets UI.
 - Initial D1 schema for tenants, websites, revisions, media, blogs, leads, integrations, agent profiles and audit events.
+- SEO keyword monitoring per business and website, with verified-source snapshots for rankings and Search Console metrics.
 - Worker API tests covering health, tenant isolation, missing businesses and agent proposal mode.
+- `CLAUDE.md` provides durable product, architecture, security and roadmap context for Claude and other coding agents.
 
 ## Local development
 
@@ -41,13 +43,13 @@ Cloudflare now has separate preview and production resources:
 
 - D1: `webxni-studio-preview` and `webxni-studio-production`.
 - R2: `webxni-studio-media-preview` and `webxni-studio-media-production`.
-- Migrations `0001_initial.sql` and `0002_foundation_access.sql` are applied to both databases.
+- Migrations `0001_initial.sql`, `0002_foundation_access.sql` and `0003_seo_monitoring.sql` are applied to both databases.
 - Preview mode binds only the preview resources; production mode binds only the production resources.
 - Production is deployed at `studio.webxni.com` behind Cloudflare Access.
 - Cloudflare Access currently allows only the WebXNI administrator account and uses an eight-hour session.
 - The Worker also fails closed in production when Access identity headers or a D1 membership are missing.
 
-GitHub App credentials and application-level encryption still need to be implemented and uploaded before publishing or secret-management features are enabled.
+GitHub App credentials, Search Console/verified SERP connections and application-level encryption still need to be implemented before publishing, automated SEO checks or secret-management features are enabled.
 
 Do not add placeholder production IDs or secrets to `wrangler.jsonc`.
 
