@@ -43,6 +43,16 @@ Do not add a new primary navigation item when a feature belongs naturally inside
 - Never invent rankings, traffic, leads, business facts or report data. Show pending/unknown until a verified source supplies it.
 - Do not attach new production domains or modify existing client routes without explicit validation and a rollback path.
 
+## Functional UI rule
+
+Never ship a decorative or dead control. Every visible button, link, menu, filter and form must do one of the following:
+
+1. Complete a real, persisted action with success/error feedback.
+2. Navigate to a working destination.
+3. Be visibly disabled with a concise explanation of the missing prerequisite.
+
+If none applies, remove the control. A module is not complete while it contains unexplained no-op actions. Validate important workflows in the deployed preview, not only through static rendering.
+
 ## Agent model
 
 Use one WebXNI Agent with an isolated business context. Each business profile contains verified facts, brand voice, services, locations, allowed tools, skills, restrictions and publish policy. Never mix context, media, leads or credentials between businesses.
