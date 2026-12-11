@@ -147,13 +147,16 @@ export async function handleRequest(request: Request, env: Env = {}): Promise<Re
   const seoKeywordPath = url.pathname.match(/^\/api\/businesses\/([a-z0-9-]+)\/seo\/keywords$/);
   const seoAuditPath = url.pathname.match(/^\/api\/businesses\/([a-z0-9-]+)\/seo\/audit$/);
   const revisionPath = url.pathname.match(/^\/api\/businesses\/([a-z0-9-]+)\/websites\/([a-z0-9-]+)\/revisions$/);
+  const mediaCollectionPath = url.pathname.match(/^\/api\/businesses\/([a-z0-9-]+)\/media$/);
+  const mediaContentPath = url.pathname.match(/^\/api\/businesses\/([a-z0-9-]+)\/media\/([a-f0-9-]+)\/content$/);
+  const mediaArchivePath = url.pathname.match(/^\/api\/businesses\/([a-z0-9-]+)\/media\/([a-f0-9-]+)\/archive$/);
 
   if (!url.pathname.startsWith('/api/')) {
     if (!env.ASSETS) return new Response('WebXNI Studio', { headers: { 'content-type': 'text/plain' } });
     return env.ASSETS.fetch(request);
   }
 
-  const isAllowedPost = request.method === 'POST' && (url.pathname === '/api/agent/plan' || seoKeywordPath || seoAuditPath || revisionPath);
+  const isAllowedPost = request.method === 'POST' && (url.pathname === '/api/agent/plan' || seoKeywordPath || seoAuditPath || revisionPath || mediaCollectionPath || mediaArchivePath);
   if (request.method !== 'GET' && !isAllowedPost) {
     return json({ error: 'Method not allowed' }, 405);
   }
@@ -346,6 +349,140 @@ export async function handleRequest(request: Request, env: Env = {}): Promise<Re
         summary,
         payload,
         createdAt: new Date().toISOString(),
+      },
+    }, 201);
+  }
+
+  if (mediaContentPath) {
+    const [, businessId, assetId] = mediaContentPath;
+    if (!canAccessBusiness(session, businessId)) return json({ error: 'Business access denied' }, 403);
+    if (!env.WEBXNI_DB || !env.MEDIA) return json({ error: 'Media storage unavailable' }, 503);
+    const asset = await env.WEBXNI_DB.prepare(
+      `SELECT r2_key, mime_type, filename FROM media_assets
+       WHERE id = ? AND business_id = ? AND status = 'active'`,
+    ).bind(assetId, businessId).first<{ r2_key: string; mime_type: string; filename: string }>();
+    if (!asset) return json({ error: 'Media asset not found' }, 404);
+    const object = await env.MEDIA.get(asset.r2_key);
+    if (!object) return json({ error: 'Media object not found' }, 404);
+    return new Response(object.body, {
+      headers: {
+        'cache-control': 'private, max-age=300',
+        'content-type': asset.mime_type,
+        'content-disposition': `inline; filename="${asset.filename.replace(/["\\]/g, '_')}"`,
+        'etag': object.httpEtag,
+        'x-content-type-options': 'nosniff',
+        'x-robots-tag': 'noindex,nofollow',
+      },
+    });
+  }
+
+  if (mediaArchivePath) {
+    const [, businessId, assetId] = mediaArchivePath;
+    if (request.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
+    if (!canAccessBusiness(session, businessId)) return json({ error: 'Business access denied' }, 403);
+    if (!env.WEBXNI_DB) return json({ error: 'Media storage unavailable' }, 503);
+    const asset = await env.WEBXNI_DB.prepare(
+      `SELECT id FROM media_assets WHERE id = ? AND business_id = ? AND status = 'active'`,
+    ).bind(assetId, businessId).first<{ id: string }>();
+    if (!asset) return json({ error: 'Media asset not found' }, 404);
+    await env.WEBXNI_DB.batch([
+      env.WEBXNI_DB.prepare(
+        `UPDATE media_assets SET status = 'archived', archived_at = CURRENT_TIMESTAMP WHERE id = ?`,
+      ).bind(assetId),
+      env.WEBXNI_DB.prepare(
+        `INSERT INTO audit_events
+         (id, organization_id, business_id, actor_id, actor_type, action, target_type, target_id)
+         VALUES (?, 'webxni', ?, ?, 'user', 'media.archive', 'media_asset', ?)`,
+      ).bind(crypto.randomUUID(), businessId, session.userId, assetId),
+    ]);
+    return json({ archived: true, assetId });
+  }
+
+  if (mediaCollectionPath) {
+    const businessId = mediaCollectionPath[1];
+    if (!canAccessBusiness(session, businessId)) return json({ error: 'Business access denied' }, 403);
+    if (!env.WEBXNI_DB || !env.MEDIA) return json({ error: 'Media storage unavailable' }, 503);
+
+    if (request.method === 'GET') {
+      const result = await env.WEBXNI_DB.prepare(
+        `SELECT id, media_type, filename, mime_type, bytes, alt_text, metadata_json, created_at
+         FROM media_assets
+         WHERE business_id = ? AND status = 'active'
+         ORDER BY created_at DESC`,
+      ).bind(businessId).all<{
+        id: string; media_type: string; filename: string; mime_type: string; bytes: number;
+        alt_text: string | null; metadata_json: string; created_at: string;
+      }>();
+      return json({ assets: result.results.map((asset) => ({
+        id: asset.id,
+        mediaType: asset.media_type,
+        filename: asset.filename,
+        mimeType: asset.mime_type,
+        bytes: asset.bytes,
+        altText: asset.alt_text,
+        metadata: JSON.parse(asset.metadata_json),
+        createdAt: asset.created_at,
+        contentUrl: `/api/businesses/${businessId}/media/${asset.id}/content`,
+      })) });
+    }
+
+    const form = await request.formData().catch(() => null);
+    const file = form?.get('file');
+    const altText = form?.get('altText');
+    if (!(file instanceof File)) return json({ error: 'Choose a file to upload' }, 400);
+    if (file.size === 0 || file.size > 20 * 1024 * 1024) return json({ error: 'File must be between 1 byte and 20 MB' }, 400);
+    const allowedTypes: Record<string, 'image' | 'video' | 'document'> = {
+      'image/jpeg': 'image',
+      'image/png': 'image',
+      'image/webp': 'image',
+      'image/avif': 'image',
+      'image/gif': 'image',
+      'video/mp4': 'video',
+      'video/webm': 'video',
+      'application/pdf': 'document',
+    };
+    const mediaType = allowedTypes[file.type];
+    if (!mediaType) return json({ error: 'Supported formats: JPG, PNG, WebP, AVIF, GIF, MP4, WebM and PDF' }, 400);
+    const normalizedAltText = typeof altText === 'string' ? altText.trim() : '';
+    if (mediaType === 'image' && (normalizedAltText.length < 3 || normalizedAltText.length > 240)) {
+      return json({ error: 'Images require alt text between 3 and 240 characters' }, 400);
+    }
+
+    const assetId = crypto.randomUUID();
+    const safeFilename = file.name.replace(/[^a-zA-Z0-9._-]+/g, '-').replace(/^-+|-+$/g, '') || 'upload';
+    const key = `${businessId}/${new Date().toISOString().slice(0, 10)}/${assetId}-${safeFilename}`;
+    await env.MEDIA.put(key, file.stream(), {
+      httpMetadata: { contentType: file.type },
+      customMetadata: { businessId, assetId, uploadedBy: session.userId },
+    });
+    try {
+      await env.WEBXNI_DB.batch([
+        env.WEBXNI_DB.prepare(
+          `INSERT INTO media_assets
+           (id, business_id, uploaded_by, r2_key, media_type, filename, mime_type, bytes, alt_text, metadata_json)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ).bind(assetId, businessId, session.userId, key, mediaType, file.name, file.type, file.size, normalizedAltText || null, JSON.stringify({ originalName: file.name })),
+        env.WEBXNI_DB.prepare(
+          `INSERT INTO audit_events
+           (id, organization_id, business_id, actor_id, actor_type, action, target_type, target_id, details_json)
+           VALUES (?, 'webxni', ?, ?, 'user', 'media.upload', 'media_asset', ?, ?)`,
+        ).bind(crypto.randomUUID(), businessId, session.userId, assetId, JSON.stringify({ filename: file.name, bytes: file.size })),
+      ]);
+    } catch (error) {
+      await env.MEDIA.delete(key);
+      throw error;
+    }
+    return json({
+      asset: {
+        id: assetId,
+        mediaType,
+        filename: file.name,
+        mimeType: file.type,
+        bytes: file.size,
+        altText: normalizedAltText || null,
+        metadata: { originalName: file.name },
+        createdAt: new Date().toISOString(),
+        contentUrl: `/api/businesses/${businessId}/media/${assetId}/content`,
       },
     }, 201);
   }

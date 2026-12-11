@@ -1,4 +1,4 @@
-import type { BlogDraft, Business, Lead, SeoInsight, SeoKeyword, Website, WebsiteDraft } from '../shared/types';
+import type { BlogDraft, Business, Lead, MediaAsset, SeoInsight, SeoKeyword, Website, WebsiteDraft } from '../shared/types';
 
 export type Workspace = {
   business: Business;
@@ -46,6 +46,17 @@ export const api = {
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(input),
   }),
+  media: (businessId: string) => request<{ assets: MediaAsset[] }>(`/api/businesses/${businessId}/media`),
+  uploadMedia: (businessId: string, file: File, altText: string) => {
+    const body = new FormData();
+    body.set('file', file);
+    body.set('altText', altText);
+    return request<{ asset: MediaAsset }>(`/api/businesses/${businessId}/media`, { method: 'POST', body });
+  },
+  archiveMedia: (businessId: string, assetId: string) => request<{ archived: boolean }>(
+    `/api/businesses/${businessId}/media/${assetId}/archive`,
+    { method: 'POST' },
+  ),
   agentPlan: (businessId: string, prompt: string) => request<{
     status: string;
     summary: string;

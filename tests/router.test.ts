@@ -85,4 +85,13 @@ describe('WebXNI Studio API', () => {
     expect(response.status).toBe(503);
     await expect(response.json()).resolves.toMatchObject({ error: 'Revision storage unavailable' });
   });
+
+  it('fails safely when media storage is unavailable', async () => {
+    const response = await handleRequest(
+      new Request('https://studio.webxni.com/api/businesses/daniels/media'),
+    );
+
+    expect(response.status).toBe(503);
+    await expect(response.json()).resolves.toMatchObject({ error: 'Media storage unavailable' });
+  });
 });

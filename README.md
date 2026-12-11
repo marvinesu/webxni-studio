@@ -6,6 +6,7 @@ WebXNI Studio is the independent management channel for WebXNI-built websites. I
 
 - Business selector with isolated account context.
 - Website editor that stores structured, audited D1 revisions in draft state without touching the live site.
+- Tenant-scoped media library with validated uploads to R2, D1 metadata, protected previews and recoverable archive.
 - Website, Media, Blog, Leads and Settings areas.
 - Safe AI proposal endpoint that cannot publish.
 - Initial Daniel's Lock & Key and Cali View Builders manifests.
@@ -59,4 +60,4 @@ Do not add placeholder production IDs or secrets to `wrangler.jsonc`.
 
 ## Current safety boundary
 
-Website draft revisions and SEO monitoring use authenticated D1 mutations with business scoping and audit events. The agent endpoint still returns proposals only. GitHub writes, media uploads and production publishing remain disabled until their permission, validation and rollback boundaries are implemented.
+Website drafts, SEO monitoring and media uploads use authenticated mutations with business scoping and audit events. The agent endpoint still returns proposals only. GitHub writes and production publishing remain disabled until their permission, validation and rollback boundaries are implemented.

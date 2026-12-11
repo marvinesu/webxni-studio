@@ -76,3 +76,15 @@ export type WebsiteDraft = {
   };
   createdAt: string;
 };
+
+export type MediaAsset = {
+  id: string;
+  mediaType: 'image' | 'video' | 'document';
+  filename: string;
+  mimeType: string;
+  bytes: number;
+  altText: string | null;
+  metadata: Record<string, unknown>;
+  createdAt: string;
+  contentUrl: string;
+};

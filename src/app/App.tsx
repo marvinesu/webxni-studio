@@ -4,7 +4,7 @@ import {
   BlogIcon, CheckIcon, ChevronIcon, CloseIcon, ExternalIcon, GlobeIcon,
   ImageIcon, LeadsIcon, MenuIcon, SettingsIcon, SparkIcon,
 } from './icons';
-import type { Business, SeoInsight, SeoKeyword, Website, WebsiteDraft } from '../shared/types';
+import type { Business, MediaAsset, SeoInsight, SeoKeyword, Website, WebsiteDraft } from '../shared/types';
 
 type Section = 'website' | 'media' | 'blog' | 'leads' | 'settings';
 
@@ -101,7 +101,7 @@ function App() {
           {!loading && !error && workspace && (
             <>
               {section === 'website' && <WebsiteSection workspace={workspace} />}
-              {section === 'media' && <MediaSection businessName={workspace.business.name} />}
+              {section === 'media' && <MediaSection business={workspace.business} />}
               {section === 'blog' && <BlogSection workspace={workspace} />}
               {section === 'leads' && <LeadsSection workspace={workspace} />}
               {section === 'settings' && <SettingsSection workspace={workspace} />}
@@ -296,13 +296,67 @@ function SeoMonitor({ workspace }: { workspace: Workspace }) {
   </section>;
 }
 
-function MediaSection({ businessName }: { businessName: string }) {
-  return <><PageHeader eyebrow="Cloudflare R2" title="Media library" description={`Images and videos for ${businessName}, kept separate from every other account.`} action={<button className="primary-button"><span>↑</span> Upload media</button>} />
-    <div className="media-toolbar"><div className="search-box">⌕ <input placeholder="Search media" /></div><button className="filter-button">All types⌄</button><button className="filter-button">Recently added⌄</button></div>
-    <div className="media-grid">{[
-      ['Project gallery', '18 images', 'media-card--project'], ['Service photography', '32 images', 'media-card--service'], ['Brand assets', '7 files', 'media-card--brand'], ['Video library', '4 videos', 'media-card--video'],
-    ].map(([title, count, tone]) => <article className={`media-card ${tone}`} key={title}><div className="media-preview"><ImageIcon /></div><div><strong>{title}</strong><span>{count}</span></div><button aria-label={`Open ${title}`}>•••</button></article>)}</div>
-    <div className="empty-note"><SparkIcon/><div><strong>Smart media checks are ready</strong><span>Studio will flag missing alt text, oversized files, duplicates and unused assets before publishing.</span></div></div>
+function MediaSection({ business }: { business: Business }) {
+  const [assets, setAssets] = useState<MediaAsset[]>([]);
+  const [search, setSearch] = useState('');
+  const [type, setType] = useState<'all' | MediaAsset['mediaType']>('all');
+  const [showUpload, setShowUpload] = useState(false);
+  const [file, setFile] = useState<File | null>(null);
+  const [altText, setAltText] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
+  const [message, setMessage] = useState('');
+
+  useEffect(() => {
+    setLoading(true);
+    setMessage('');
+    api.media(business.id)
+      .then(({ assets: rows }) => setAssets(rows))
+      .catch((cause: Error) => setMessage(cause.message))
+      .finally(() => setLoading(false));
+  }, [business.id]);
+
+  const visibleAssets = assets.filter((asset) =>
+    (type === 'all' || asset.mediaType === type)
+    && asset.filename.toLowerCase().includes(search.trim().toLowerCase()),
+  );
+
+  async function upload(event: React.FormEvent) {
+    event.preventDefault();
+    if (!file) return;
+    setSubmitting(true);
+    setMessage('');
+    try {
+      const result = await api.uploadMedia(business.id, file, altText);
+      setAssets((current) => [result.asset, ...current]);
+      setFile(null);
+      setAltText('');
+      setShowUpload(false);
+      setMessage('Media uploaded securely to this business library.');
+    } catch (cause) {
+      setMessage(cause instanceof Error ? cause.message : 'Unable to upload media');
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function archive(asset: MediaAsset) {
+    if (!window.confirm(`Archive ${asset.filename}? The original stays recoverable in R2.`)) return;
+    try {
+      await api.archiveMedia(business.id, asset.id);
+      setAssets((current) => current.filter((item) => item.id !== asset.id));
+      setMessage('Media archived. The original object was retained for recovery.');
+    } catch (cause) {
+      setMessage(cause instanceof Error ? cause.message : 'Unable to archive media');
+    }
+  }
+
+  return <><PageHeader eyebrow="Cloudflare R2" title="Media library" description={`Images, videos and documents for ${business.name}, isolated from every other account.`} action={<button className="primary-button" onClick={() => setShowUpload((open) => !open)}><span>↑</span>{showUpload ? 'Close upload' : 'Upload media'}</button>} />
+    {showUpload && <form className="panel media-upload" onSubmit={upload}><label><span>File</span><input type="file" accept="image/jpeg,image/png,image/webp,image/avif,image/gif,video/mp4,video/webm,application/pdf" onChange={(event) => { setFile(event.target.files?.[0] ?? null); setMessage(''); }} required /></label><label><span>Alt text</span><input value={altText} onChange={(event) => setAltText(event.target.value)} maxLength={240} placeholder="Required for images; describe what is visible" /></label><div><small>Maximum 20 MB. SVG and executable formats are blocked.</small><button className="primary-button" disabled={submitting || !file}>{submitting ? 'Uploading…' : 'Upload to R2'}</button></div></form>}
+    {message && <div className="seo-message" role="status">{message}</div>}
+    <div className="media-toolbar"><div className="search-box">⌕ <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search media" /></div><select className="filter-button" value={type} onChange={(event) => setType(event.target.value as typeof type)}><option value="all">All types</option><option value="image">Images</option><option value="video">Videos</option><option value="document">Documents</option></select></div>
+    {loading ? <LoadingState /> : visibleAssets.length === 0 ? <div className="panel media-empty"><ImageIcon/><strong>No matching media</strong><span>Upload the first asset or change the active filters.</span></div> : <div className="media-grid">{visibleAssets.map((asset) => <article className="media-card" key={asset.id}><div className={`media-preview media-preview--${asset.mediaType}`}>{asset.mediaType === 'image' ? <img src={asset.contentUrl} alt={asset.altText ?? ''} loading="lazy" /> : asset.mediaType === 'video' ? <video src={asset.contentUrl} controls preload="metadata" /> : <ImageIcon />}</div><div><strong title={asset.filename}>{asset.filename}</strong><span>{asset.mediaType} · {(asset.bytes / 1024 / 1024).toFixed(2)} MB</span>{asset.altText && <small>{asset.altText}</small>}</div><button onClick={() => archive(asset)} aria-label={`Archive ${asset.filename}`}>Archive</button></article>)}</div>}
+    <div className="empty-note"><SparkIcon/><div><strong>Safe media controls are active</strong><span>Images require alt text, unsafe formats are rejected, and archive keeps the original recoverable.</span></div></div>
   </>;
 }
 
