@@ -63,3 +63,16 @@ export type SeoInsight = {
   evidence: string;
   checkedAt: string;
 };
+
+export type WebsiteDraft = {
+  id: string;
+  state: 'draft';
+  summary: string;
+  payload: {
+    kind: 'page-content';
+    pagePath: string;
+    fields: { pageTitle: string; metaDescription: string; headline: string };
+    website: { id: string; domain: string; repository: string; adapter: string };
+  };
+  createdAt: string;
+};

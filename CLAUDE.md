@@ -88,6 +88,7 @@ Use a GitHub App, not personal access tokens. Preserve base SHA checks so concur
 - SEO keyword storage, latest-snapshot model and keyword-entry UI.
 - Daily background optimizer and manual audit action for live technical, structured-data and AI-visibility checks.
 - Evidence-backed recommendations with severity, score, audit history and resolved/open state.
+- Per-website draft editor that persists structured page-change revisions and audit events without publishing.
 - Tests cover health, fail-closed production access, tenant isolation, unknown businesses and safe agent proposals.
 
 ## Near-term priorities

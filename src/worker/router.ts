@@ -58,7 +58,7 @@ const byBusiness = <T extends { businessId: string }>(rows: T[], businessId: str
   rows.filter((row) => row.businessId === businessId);
 
 const developmentSession: Session = {
-  userId: 'local-webxni-admin',
+  userId: 'user-webxni-admin',
   email: 'local@webxni.test',
   displayName: 'Local WebXNI Admin',
   memberships: [{ role: 'webxni_admin', businessId: null }],
@@ -146,13 +146,14 @@ export async function handleRequest(request: Request, env: Env = {}): Promise<Re
   const url = new URL(request.url);
   const seoKeywordPath = url.pathname.match(/^\/api\/businesses\/([a-z0-9-]+)\/seo\/keywords$/);
   const seoAuditPath = url.pathname.match(/^\/api\/businesses\/([a-z0-9-]+)\/seo\/audit$/);
+  const revisionPath = url.pathname.match(/^\/api\/businesses\/([a-z0-9-]+)\/websites\/([a-z0-9-]+)\/revisions$/);
 
   if (!url.pathname.startsWith('/api/')) {
     if (!env.ASSETS) return new Response('WebXNI Studio', { headers: { 'content-type': 'text/plain' } });
     return env.ASSETS.fetch(request);
   }
 
-  const isAllowedPost = request.method === 'POST' && (url.pathname === '/api/agent/plan' || seoKeywordPath || seoAuditPath);
+  const isAllowedPost = request.method === 'POST' && (url.pathname === '/api/agent/plan' || seoKeywordPath || seoAuditPath || revisionPath);
   if (request.method !== 'GET' && !isAllowedPost) {
     return json({ error: 'Method not allowed' }, 405);
   }
@@ -264,6 +265,89 @@ export async function handleRequest(request: Request, env: Env = {}): Promise<Re
     const run = await runSeoAudits(env, { businessId, runType: 'manual' });
     const insights = await getSeoInsights(env, businessId);
     return json({ run, insights });
+  }
+
+  if (revisionPath) {
+    const [, businessId, websiteId] = revisionPath;
+    if (!canAccessBusiness(session, businessId)) return json({ error: 'Business access denied' }, 403);
+    if (!env.WEBXNI_DB) return json({ error: 'Revision storage unavailable' }, 503);
+    const website = await env.WEBXNI_DB.prepare(
+      `SELECT id, name, canonical_domain, repository_full_name, adapter
+       FROM websites WHERE id = ? AND business_id = ?`,
+    ).bind(websiteId, businessId).first<{
+      id: string; name: string; canonical_domain: string; repository_full_name: string; adapter: string;
+    }>();
+    if (!website) return json({ error: 'Website not found for this business' }, 404);
+
+    if (request.method === 'GET') {
+      const result = await env.WEBXNI_DB.prepare(
+        `SELECT id, state, summary, payload_json, created_at
+         FROM revisions WHERE website_id = ?
+         ORDER BY created_at DESC LIMIT 20`,
+      ).bind(websiteId).all<{ id: string; state: string; summary: string; payload_json: string; created_at: string }>();
+      return json({ revisions: result.results.map((row) => ({
+        id: row.id,
+        state: row.state,
+        summary: row.summary,
+        payload: JSON.parse(row.payload_json),
+        createdAt: row.created_at,
+      })) });
+    }
+
+    const body = (await request.json().catch(() => null)) as {
+      pagePath?: string;
+      pageTitle?: string;
+      metaDescription?: string;
+      headline?: string;
+      summary?: string;
+    } | null;
+    const pagePath = body?.pagePath?.trim();
+    const pageTitle = body?.pageTitle?.trim();
+    const metaDescription = body?.metaDescription?.trim() ?? '';
+    const headline = body?.headline?.trim() ?? '';
+    const summary = body?.summary?.trim();
+    if (!pagePath || !pagePath.startsWith('/') || pagePath.length > 200) {
+      return json({ error: 'Page path must start with / and be 200 characters or fewer' }, 400);
+    }
+    if (!pageTitle || pageTitle.length > 160) return json({ error: 'Page title is required and must be 160 characters or fewer' }, 400);
+    if (metaDescription.length > 320) return json({ error: 'Meta description must be 320 characters or fewer' }, 400);
+    if (headline.length > 200) return json({ error: 'Headline must be 200 characters or fewer' }, 400);
+    if (!summary || summary.length < 5 || summary.length > 300) return json({ error: 'Change summary must be between 5 and 300 characters' }, 400);
+
+    const revisionId = crypto.randomUUID();
+    const payload = {
+      kind: 'page-content',
+      pagePath,
+      fields: { pageTitle, metaDescription, headline },
+      website: {
+        id: website.id,
+        domain: website.canonical_domain,
+        repository: website.repository_full_name,
+        adapter: website.adapter,
+      },
+    };
+    await env.WEBXNI_DB.batch([
+      env.WEBXNI_DB.prepare(
+        `INSERT INTO revisions
+         (id, website_id, created_by, source, state, summary, payload_json)
+         VALUES (?, ?, ?, 'manual', 'draft', ?, ?)`,
+      ).bind(revisionId, websiteId, session.userId, summary, JSON.stringify(payload)),
+      env.WEBXNI_DB.prepare(
+        `INSERT INTO audit_events
+         (id, organization_id, business_id, actor_id, actor_type, action, target_type, target_id, details_json)
+         VALUES (?, 'webxni', ?, ?, 'user', 'revision.create', 'revision', ?, ?)`,
+      ).bind(crypto.randomUUID(), businessId, session.userId, revisionId, JSON.stringify({ websiteId, pagePath })),
+    ]);
+
+    return json({
+      revision: {
+        id: revisionId,
+        state: 'draft',
+        summary,
+        payload,
+        createdAt: new Date().toISOString(),
+      },
+    }, 201);
   }
 
   const match = url.pathname.match(/^\/api\/businesses\/([a-z0-9-]+)\/(workspace|websites|leads|blog)$/);

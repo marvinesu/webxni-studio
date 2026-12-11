@@ -1,4 +1,4 @@
-import type { BlogDraft, Business, Lead, SeoInsight, SeoKeyword, Website } from '../shared/types';
+import type { BlogDraft, Business, Lead, SeoInsight, SeoKeyword, Website, WebsiteDraft } from '../shared/types';
 
 export type Workspace = {
   business: Business;
@@ -35,6 +35,17 @@ export const api = {
     run: { runId: string; websitesChecked: number; findingsCreated: number };
     insights: SeoInsight[];
   }>(`/api/businesses/${businessId}/seo/audit`, { method: 'POST' }),
+  saveWebsiteDraft: (businessId: string, websiteId: string, input: {
+    pagePath: string;
+    pageTitle: string;
+    metaDescription: string;
+    headline: string;
+    summary: string;
+  }) => request<{ revision: WebsiteDraft }>(`/api/businesses/${businessId}/websites/${websiteId}/revisions`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(input),
+  }),
   agentPlan: (businessId: string, prompt: string) => request<{
     status: string;
     summary: string;

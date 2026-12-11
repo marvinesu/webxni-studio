@@ -65,4 +65,24 @@ describe('WebXNI Studio API', () => {
 
     expect(response.status).toBe(405);
   });
+
+  it('does not accept website drafts when revision storage is unavailable', async () => {
+    const response = await handleRequest(new Request(
+      'https://studio.webxni.com/api/businesses/daniels/websites/daniels-main/revisions',
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          pagePath: '/',
+          pageTitle: 'Daniel Lock and Key',
+          metaDescription: '',
+          headline: '',
+          summary: 'Test safe website draft',
+        }),
+      },
+    ));
+
+    expect(response.status).toBe(503);
+    await expect(response.json()).resolves.toMatchObject({ error: 'Revision storage unavailable' });
+  });
 });

@@ -5,6 +5,7 @@ WebXNI Studio is the independent management channel for WebXNI-built websites. I
 ## MVP included
 
 - Business selector with isolated account context.
+- Website editor that stores structured, audited D1 revisions in draft state without touching the live site.
 - Website, Media, Blog, Leads and Settings areas.
 - Safe AI proposal endpoint that cannot publish.
 - Initial Daniel's Lock & Key and Cali View Builders manifests.
@@ -58,4 +59,4 @@ Do not add placeholder production IDs or secrets to `wrangler.jsonc`.
 
 ## Current safety boundary
 
-The MVP uses read-only seed data for the interface. The agent endpoint returns proposals only. GitHub writes, D1 mutations, media uploads, authentication and production publishing are intentionally not enabled until their permission and audit boundaries are implemented.
+Website draft revisions and SEO monitoring use authenticated D1 mutations with business scoping and audit events. The agent endpoint still returns proposals only. GitHub writes, media uploads and production publishing remain disabled until their permission, validation and rollback boundaries are implemented.

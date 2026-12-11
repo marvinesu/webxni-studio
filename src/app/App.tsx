@@ -4,7 +4,7 @@ import {
   BlogIcon, CheckIcon, ChevronIcon, CloseIcon, ExternalIcon, GlobeIcon,
   ImageIcon, LeadsIcon, MenuIcon, SettingsIcon, SparkIcon,
 } from './icons';
-import type { Business, SeoInsight, SeoKeyword } from '../shared/types';
+import type { Business, SeoInsight, SeoKeyword, Website, WebsiteDraft } from '../shared/types';
 
 type Section = 'website' | 'media' | 'blog' | 'leads' | 'settings';
 
@@ -120,8 +120,18 @@ function PageHeader({ eyebrow, title, description, action }: { eyebrow: string; 
 }
 
 function WebsiteSection({ workspace }: { workspace: Workspace }) {
+  const [editingWebsiteId, setEditingWebsiteId] = useState<string | null>(null);
+  const editingWebsite = workspace.websites.find((website) => website.id === editingWebsiteId) ?? null;
+
+  useEffect(() => setEditingWebsiteId(null), [workspace.business.id]);
+
+  function openEditor(websiteId: string) {
+    setEditingWebsiteId(websiteId);
+    window.setTimeout(() => document.getElementById('website-editor')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 0);
+  }
+
   return <>
-    <PageHeader eyebrow="Independent websites" title="Website workspace" description="Edit safely, preview every change, and publish through GitHub when it is ready." action={<button className="primary-button"><span>＋</span> New page</button>} />
+    <PageHeader eyebrow="Independent websites" title="Website workspace" description="Edit safely, preview every change, and publish through GitHub when it is ready." action={<button className="primary-button" onClick={() => workspace.websites[0] && openEditor(workspace.websites[0].id)}><span>＋</span> New draft</button>} />
     <div className="metric-grid">
       <Metric label="Websites" value={String(workspace.websites.length)} detail="Connected to GitHub" />
       <Metric label="Pending changes" value="0" detail="Everything is published" tone="green" />
@@ -129,7 +139,7 @@ function WebsiteSection({ workspace }: { workspace: Workspace }) {
       <Metric label="Account profile" value="Ready" detail={`${workspace.business.industry} skills loaded`} tone="gold" />
     </div>
     <section className="panel">
-      <div className="panel-heading"><div><h2>Connected websites</h2><p>Each site keeps its own repository, design, routes and Cloudflare deployment.</p></div><button className="text-button">Manage connections</button></div>
+      <div className="panel-heading"><div><h2>Connected websites</h2><p>Each site keeps its own repository, design, routes and Cloudflare deployment.</p></div></div>
       <div className="website-list">
         {workspace.websites.map((site) => <article className="website-row" key={site.id}>
           <div className="site-icon"><GlobeIcon /></div>
@@ -137,10 +147,11 @@ function WebsiteSection({ workspace }: { workspace: Workspace }) {
           <div className="site-meta"><span>Adapter</span><strong>{site.adapter.replace('-', ' ')}</strong></div>
           <div className="site-meta"><span>Repository</span><strong>{site.repository}</strong></div>
           <span className={`status status--${site.deployment}`}><i />{site.deployment}</span>
-          <button className="row-action">Open editor <ChevronIcon /></button>
+          <button className="row-action" onClick={() => openEditor(site.id)}>Open editor <ChevronIcon /></button>
         </article>)}
       </div>
     </section>
+    {editingWebsite && <WebsiteEditor businessId={workspace.business.id} website={editingWebsite} onClose={() => setEditingWebsiteId(null)} />}
     <SeoMonitor workspace={workspace} />
     <div className="two-column">
       <section className="panel activity-panel"><div className="panel-heading"><div><h2>Safe publishing</h2><p>The workflow protects live websites.</p></div></div><ol className="timeline">
@@ -151,6 +162,57 @@ function WebsiteSection({ workspace }: { workspace: Workspace }) {
       </section>
     </div>
   </>;
+}
+
+function WebsiteEditor({ businessId, website, onClose }: { businessId: string; website: Website; onClose: () => void }) {
+  const [pagePath, setPagePath] = useState('/');
+  const [pageTitle, setPageTitle] = useState(website.name);
+  const [metaDescription, setMetaDescription] = useState('');
+  const [headline, setHeadline] = useState('');
+  const [summary, setSummary] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const [savedDraft, setSavedDraft] = useState<WebsiteDraft | null>(null);
+
+  useEffect(() => {
+    setPagePath('/');
+    setPageTitle(website.name);
+    setMetaDescription('');
+    setHeadline('');
+    setSummary('');
+    setError('');
+    setSavedDraft(null);
+  }, [website.id, website.name]);
+
+  async function saveDraft(event: React.FormEvent) {
+    event.preventDefault();
+    setSaving(true);
+    setError('');
+    try {
+      const result = await api.saveWebsiteDraft(businessId, website.id, { pagePath, pageTitle, metaDescription, headline, summary });
+      setSavedDraft(result.revision);
+      setSummary('');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Unable to save draft');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return <section className="panel website-editor" id="website-editor">
+    <div className="editor-heading"><div><span className="eyebrow">Safe draft editor</span><h2>{website.name}</h2><p>{website.domain} · {website.adapter.replace('-', ' ')} · {website.repository}</p></div><div><a className="secondary-button" href={`https://${website.domain}`} target="_blank" rel="noreferrer">View live site <ExternalIcon /></a><button className="icon-button" onClick={onClose} aria-label="Close editor"><CloseIcon /></button></div></div>
+    <div className="editor-notice"><strong>Draft only</strong><span>This saves a structured revision in Studio. It does not change GitHub or the live website until preview and approval are implemented.</span></div>
+    <form className="editor-form" onSubmit={saveDraft}>
+      <label><span>Page path</span><input value={pagePath} onChange={(event) => setPagePath(event.target.value)} placeholder="/services/emergency-locksmith" required /></label>
+      <label><span>Page title</span><input value={pageTitle} onChange={(event) => setPageTitle(event.target.value)} maxLength={160} required /><small>{pageTitle.length}/160</small></label>
+      <label className="editor-wide"><span>Primary headline</span><input value={headline} onChange={(event) => setHeadline(event.target.value)} maxLength={200} placeholder="Describe the requested H1 change" /></label>
+      <label className="editor-wide"><span>Meta description</span><textarea value={metaDescription} onChange={(event) => setMetaDescription(event.target.value)} maxLength={320} placeholder="Describe the desired search result summary" /><small>{metaDescription.length}/320</small></label>
+      <label className="editor-wide"><span>Change summary</span><textarea value={summary} onChange={(event) => setSummary(event.target.value)} minLength={5} maxLength={300} placeholder="Explain what should change and why" required /><small>{summary.length}/300</small></label>
+      {error && <div className="editor-error">{error}</div>}
+      {savedDraft && <div className="editor-success"><CheckIcon /><div><strong>Draft saved</strong><span>Revision {savedDraft.id.slice(0, 8)} is recorded with an audit event.</span></div></div>}
+      <div className="editor-actions"><button type="button" className="secondary-button" onClick={onClose}>Close</button><button className="primary-button" disabled={saving || summary.trim().length < 5}>{saving ? 'Saving…' : 'Save draft'}</button></div>
+    </form>
+  </section>;
 }
 
 function SeoMonitor({ workspace }: { workspace: Workspace }) {
