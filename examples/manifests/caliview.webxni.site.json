@@ -1,0 +1,22 @@
+{
+  "$schema": "../../site-manifest.schema.json",
+  "version": 1,
+  "businessId": "caliview",
+  "websiteId": "caliview-main",
+  "canonicalDomain": "caliviewbuilders.com",
+  "adapter": "astro-structured",
+  "repository": {
+    "fullName": "caliviewbuilders/website",
+    "productionBranch": "main",
+    "buildCommand": "npm run build",
+    "testCommand": "npm test"
+  },
+  "content": {
+    "sources": ["src/data", "src/pages"],
+    "features": ["pages", "services", "locations", "projects", "media", "blog", "leads", "seo"]
+  },
+  "cloudflare": {
+    "project": "caliview-builders",
+    "type": "workers"
+  }
+}

@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://studio.webxni.com/schemas/site-manifest-v1.json",
+  "title": "WebXNI Site Manifest",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "businessId", "websiteId", "canonicalDomain", "adapter", "repository", "content"],
+  "properties": {
+    "version": { "const": 1 },
+    "businessId": { "type": "string", "pattern": "^[a-z0-9-]+$" },
+    "websiteId": { "type": "string", "pattern": "^[a-z0-9-]+$" },
+    "canonicalDomain": { "type": "string", "pattern": "^[a-z0-9.-]+$" },
+    "adapter": { "enum": ["astro-structured", "static-html", "node-astro", "custom"] },
+    "repository": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["fullName", "productionBranch", "buildCommand"],
+      "properties": {
+        "fullName": { "type": "string" },
+        "productionBranch": { "type": "string" },
+        "buildCommand": { "type": "string" },
+        "testCommand": { "type": "string" }
+      }
+    },
+    "content": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sources", "features"],
+      "properties": {
+        "sources": { "type": "array", "items": { "type": "string" }, "minItems": 1 },
+        "features": {
+          "type": "array",
+          "items": { "enum": ["pages", "services", "locations", "projects", "media", "blog", "leads", "seo"] },
+          "uniqueItems": true
+        }
+      }
+    },
+    "cloudflare": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "project": { "type": "string" },
+        "type": { "enum": ["workers", "pages"] }
+      }
+    }
+  }
+}

@@ -1,0 +1,34 @@
+import { describe, expect, it } from 'vitest';
+import { handleRequest } from '../src/worker/router';
+
+describe('WebXNI Studio API', () => {
+  it('reports health with hardened API headers', async () => {
+    const response = await handleRequest(new Request('https://studio.webxni.com/api/health'));
+    expect(response.status).toBe(200);
+    expect(response.headers.get('x-robots-tag')).toBe('noindex,nofollow');
+    await expect(response.json()).resolves.toMatchObject({ ok: true, service: 'webxni-studio' });
+  });
+
+  it('isolates workspace data by business', async () => {
+    const response = await handleRequest(new Request('https://studio.webxni.com/api/businesses/daniels/workspace'));
+    const body = await response.json() as { websites: Array<{ businessId: string }> };
+    expect(response.status).toBe(200);
+    expect(body.websites.length).toBe(1);
+    expect(body.websites.every((site) => site.businessId === 'daniels')).toBe(true);
+  });
+
+  it('rejects unknown businesses', async () => {
+    const response = await handleRequest(new Request('https://studio.webxni.com/api/businesses/not-real/leads'));
+    expect(response.status).toBe(404);
+  });
+
+  it('keeps agent work in proposal mode', async () => {
+    const response = await handleRequest(new Request('https://studio.webxni.com/api/agent/plan', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ businessId: 'daniels', prompt: 'Draft a blog post about residential rekeying.' }),
+    }));
+    expect(response.status).toBe(202);
+    await expect(response.json()).resolves.toMatchObject({ status: 'proposal', businessId: 'daniels' });
+  });
+});

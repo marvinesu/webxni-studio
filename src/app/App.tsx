@@ -1,0 +1,226 @@
+import { useEffect, useMemo, useState } from 'react';
+import { api, type Workspace } from './api';
+import {
+  BlogIcon, CheckIcon, ChevronIcon, CloseIcon, ExternalIcon, GlobeIcon,
+  ImageIcon, LeadsIcon, MenuIcon, SettingsIcon, SparkIcon,
+} from './icons';
+import type { Business } from '../shared/types';
+
+type Section = 'website' | 'media' | 'blog' | 'leads' | 'settings';
+
+const nav = [
+  { id: 'website' as const, label: 'Website', icon: GlobeIcon },
+  { id: 'media' as const, label: 'Media', icon: ImageIcon },
+  { id: 'blog' as const, label: 'Blog', icon: BlogIcon },
+  { id: 'leads' as const, label: 'Leads', icon: LeadsIcon },
+  { id: 'settings' as const, label: 'Settings', icon: SettingsIcon },
+];
+
+function App() {
+  const [businesses, setBusinesses] = useState<Business[]>([]);
+  const [businessId, setBusinessId] = useState('daniels');
+  const [workspace, setWorkspace] = useState<Workspace | null>(null);
+  const [section, setSection] = useState<Section>('website');
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [agentOpen, setAgentOpen] = useState(false);
+  const [mobileNav, setMobileNav] = useState(false);
+
+  useEffect(() => {
+    api.businesses()
+      .then(({ businesses: rows }) => setBusinesses(rows))
+      .catch((cause: Error) => setError(cause.message));
+  }, []);
+
+  useEffect(() => {
+    setLoading(true);
+    setError('');
+    api.workspace(businessId)
+      .then(setWorkspace)
+      .catch((cause: Error) => setError(cause.message))
+      .finally(() => setLoading(false));
+  }, [businessId]);
+
+  const currentBusiness = useMemo(
+    () => businesses.find((business) => business.id === businessId) ?? workspace?.business,
+    [businesses, businessId, workspace],
+  );
+
+  return (
+    <div className="app-shell">
+      <aside className={`sidebar ${mobileNav ? 'sidebar--open' : ''}`}>
+        <div className="brand-row">
+          <div className="brand-mark">W</div>
+          <div><strong>WebXNI</strong><span>Studio</span></div>
+          <button className="icon-button mobile-only" onClick={() => setMobileNav(false)} aria-label="Close navigation"><CloseIcon /></button>
+        </div>
+
+        <label className="business-label" htmlFor="business">Business</label>
+        <div className="business-select-wrap">
+          <span className="business-dot" style={{ background: currentBusiness?.accent }} />
+          <select id="business" value={businessId} onChange={(event) => setBusinessId(event.target.value)}>
+            {businesses.map((business) => <option key={business.id} value={business.id}>{business.name}</option>)}
+          </select>
+          <ChevronIcon />
+        </div>
+
+        <nav aria-label="Main navigation">
+          {nav.map(({ id, label, icon: NavIcon }) => (
+            <button key={id} className={section === id ? 'nav-item nav-item--active' : 'nav-item'} onClick={() => { setSection(id); setMobileNav(false); }}>
+              <NavIcon />
+              <span>{label}</span>
+              {id === 'leads' && workspace && workspace.leads.filter((lead) => lead.status === 'new').length > 0 && (
+                <small>{workspace.leads.filter((lead) => lead.status === 'new').length}</small>
+              )}
+            </button>
+          ))}
+        </nav>
+
+        <div className="sidebar-footer">
+          <div className="user-avatar">MS</div>
+          <div><strong>Marvin Solis</strong><span>WebXNI admin</span></div>
+          <button className="more-button" aria-label="Account menu">•••</button>
+        </div>
+      </aside>
+
+      {mobileNav && <button className="mobile-scrim" onClick={() => setMobileNav(false)} aria-label="Close navigation" />}
+
+      <main>
+        <header className="topbar">
+          <button className="icon-button mobile-only" onClick={() => setMobileNav(true)} aria-label="Open navigation"><MenuIcon /></button>
+          <div className="crumb"><span>{currentBusiness?.name ?? 'Business'}</span><ChevronIcon/><strong>{nav.find((item) => item.id === section)?.label}</strong></div>
+          <div className="topbar-actions">
+            <span className="system-status"><i /> All systems normal</span>
+            <button className="agent-button" onClick={() => setAgentOpen(true)}><SparkIcon />Ask WebXNI Agent</button>
+          </div>
+        </header>
+
+        <div className="content">
+          {loading && <LoadingState />}
+          {error && <div className="error-card"><strong>Unable to load this business.</strong><span>{error}</span></div>}
+          {!loading && !error && workspace && (
+            <>
+              {section === 'website' && <WebsiteSection workspace={workspace} />}
+              {section === 'media' && <MediaSection businessName={workspace.business.name} />}
+              {section === 'blog' && <BlogSection workspace={workspace} />}
+              {section === 'leads' && <LeadsSection workspace={workspace} />}
+              {section === 'settings' && <SettingsSection workspace={workspace} />}
+            </>
+          )}
+        </div>
+      </main>
+
+      <AgentPanel open={agentOpen} onClose={() => setAgentOpen(false)} business={workspace?.business} />
+    </div>
+  );
+}
+
+function PageHeader({ eyebrow, title, description, action }: { eyebrow: string; title: string; description: string; action?: React.ReactNode }) {
+  return <div className="page-header"><div><span className="eyebrow">{eyebrow}</span><h1>{title}</h1><p>{description}</p></div>{action}</div>;
+}
+
+function WebsiteSection({ workspace }: { workspace: Workspace }) {
+  return <>
+    <PageHeader eyebrow="Independent websites" title="Website workspace" description="Edit safely, preview every change, and publish through GitHub when it is ready." action={<button className="primary-button"><span>＋</span> New page</button>} />
+    <div className="metric-grid">
+      <Metric label="Websites" value={String(workspace.websites.length)} detail="Connected to GitHub" />
+      <Metric label="Pending changes" value="0" detail="Everything is published" tone="green" />
+      <Metric label="Last deployment" value="Healthy" detail="Production verified" tone="green" />
+      <Metric label="Account profile" value="Ready" detail={`${workspace.business.industry} skills loaded`} tone="gold" />
+    </div>
+    <section className="panel">
+      <div className="panel-heading"><div><h2>Connected websites</h2><p>Each site keeps its own repository, design, routes and Cloudflare deployment.</p></div><button className="text-button">Manage connections</button></div>
+      <div className="website-list">
+        {workspace.websites.map((site) => <article className="website-row" key={site.id}>
+          <div className="site-icon"><GlobeIcon /></div>
+          <div className="site-identity"><strong>{site.name}</strong><a href={`https://${site.domain}`} target="_blank" rel="noreferrer">{site.domain}<ExternalIcon /></a></div>
+          <div className="site-meta"><span>Adapter</span><strong>{site.adapter.replace('-', ' ')}</strong></div>
+          <div className="site-meta"><span>Repository</span><strong>{site.repository}</strong></div>
+          <span className={`status status--${site.deployment}`}><i />{site.deployment}</span>
+          <button className="row-action">Open editor <ChevronIcon /></button>
+        </article>)}
+      </div>
+    </section>
+    <div className="two-column">
+      <section className="panel activity-panel"><div className="panel-heading"><div><h2>Safe publishing</h2><p>The workflow protects live websites.</p></div></div><ol className="timeline">
+        {['Edit a page or section', 'Create an isolated revision', 'Build a Cloudflare preview', 'Approve and publish through GitHub'].map((item, index) => <li key={item}><span>{index + 1}</span><div><strong>{item}</strong><small>{index === 0 ? 'Manual or agent-assisted' : index === 3 ? 'With rollback ready' : 'Automatic validation'}</small></div></li>)}
+      </ol></section>
+      <section className="panel readiness"><div className="panel-heading"><div><h2>Account readiness</h2><p>{workspace.business.name}</p></div><span className="score">82%</span></div>
+        {['Business facts verified', 'Website adapter connected', 'GitHub publication policy', 'Analytics connection'].map((item, index) => <div className="check-row" key={item}><span className={index < 2 ? 'check check--done' : 'check'}>{index < 2 && <CheckIcon />}</span><span>{item}</span><small>{index < 2 ? 'Complete' : 'Next'}</small></div>)}
+      </section>
+    </div>
+  </>;
+}
+
+function MediaSection({ businessName }: { businessName: string }) {
+  return <><PageHeader eyebrow="Cloudflare R2" title="Media library" description={`Images and videos for ${businessName}, kept separate from every other account.`} action={<button className="primary-button"><span>↑</span> Upload media</button>} />
+    <div className="media-toolbar"><div className="search-box">⌕ <input placeholder="Search media" /></div><button className="filter-button">All types⌄</button><button className="filter-button">Recently added⌄</button></div>
+    <div className="media-grid">{[
+      ['Project gallery', '18 images', 'media-card--project'], ['Service photography', '32 images', 'media-card--service'], ['Brand assets', '7 files', 'media-card--brand'], ['Video library', '4 videos', 'media-card--video'],
+    ].map(([title, count, tone]) => <article className={`media-card ${tone}`} key={title}><div className="media-preview"><ImageIcon /></div><div><strong>{title}</strong><span>{count}</span></div><button aria-label={`Open ${title}`}>•••</button></article>)}</div>
+    <div className="empty-note"><SparkIcon/><div><strong>Smart media checks are ready</strong><span>Studio will flag missing alt text, oversized files, duplicates and unused assets before publishing.</span></div></div>
+  </>;
+}
+
+function BlogSection({ workspace }: { workspace: Workspace }) {
+  return <><PageHeader eyebrow="Research to publication" title="Blog workspace" description="Turn real customer questions into useful, verified content without inventing business claims." action={<button className="primary-button"><SparkIcon /> Research a topic</button>} />
+    <div className="blog-board">{(['idea', 'research', 'draft', 'review'] as const).map((stage) => <section className="blog-column" key={stage}><header><span>{stage}</span><small>{workspace.drafts.filter((draft) => draft.stage === stage).length}</small></header>
+      {workspace.drafts.filter((draft) => draft.stage === stage).map((draft) => <article className="draft-card" key={draft.id}><span className="draft-type">Article</span><strong>{draft.title}</strong><p>Verified facts · SEO brief · internal links</p><footer><span>{draft.updatedAt}</span><button>Open <ChevronIcon /></button></footer></article>)}
+      {workspace.drafts.filter((draft) => draft.stage === stage).length === 0 && <div className="column-empty">No articles here</div>}
+    </section>)}</div>
+  </>;
+}
+
+function LeadsSection({ workspace }: { workspace: Workspace }) {
+  return <><PageHeader eyebrow="Forms and call activity" title="Leads" description="One inbox for website forms, calls and campaign activity. Notification failure never deletes a lead." action={<button className="secondary-button">Export</button>} />
+    <div className="lead-summary"><Metric label="New" value={String(workspace.leads.filter((lead) => lead.status === 'new').length)} detail="Needs attention" tone="gold"/><Metric label="Contacted" value={String(workspace.leads.filter((lead) => lead.status === 'contacted').length)} detail="In follow-up"/><Metric label="Qualified" value={String(workspace.leads.filter((lead) => lead.status === 'qualified').length)} detail="Good opportunity" tone="green"/><Metric label="Response time" value="18m" detail="Median today" tone="green"/></div>
+    <section className="panel"><div className="panel-heading"><div><h2>Recent leads</h2><p>Scoped to {workspace.business.name}</p></div><div className="search-box search-box--small">⌕ <input placeholder="Search leads" /></div></div>
+      <div className="table-wrap"><table><thead><tr><th>Contact</th><th>Source</th><th>Service</th><th>Status</th><th>Received</th><th /></tr></thead><tbody>{workspace.leads.map((lead) => <tr key={lead.id}><td><strong>{lead.name}</strong><span>Lead #{lead.id.split('-')[1]}</span></td><td>{lead.source}</td><td>{lead.service}</td><td><span className={`lead-status lead-status--${lead.status}`}>{lead.status}</span></td><td>{lead.createdAt}</td><td><button className="row-action">View <ChevronIcon /></button></td></tr>)}</tbody></table></div>
+    </section>
+  </>;
+}
+
+function SettingsSection({ workspace }: { workspace: Workspace }) {
+  const integrations = [
+    ['GitHub', 'Connected', 'Publishing and revision history'], ['Cloudflare', 'Connected', 'Workers, previews and deployment health'], ['Google Analytics', 'Connect', 'Traffic and conversion reporting'], ['Google Ads', 'Connect', 'Campaign and conversion attribution'], ['Email notifications', 'Configure', 'Lead delivery and test messages'], ['AI provider', 'Not connected', 'Encrypted API key and monthly limit'],
+  ];
+  return <><PageHeader eyebrow="Business-level configuration" title="Settings" description={`Connections and permissions for ${workspace.business.name}. Advanced platform controls stay hidden.`} />
+    <div className="settings-layout"><section className="panel"><div className="panel-heading"><div><h2>Connections</h2><p>Each account owns its own configuration.</p></div></div><div className="integration-list">{integrations.map(([name, state, detail], index) => <div className="integration-row" key={name}><div className={`integration-icon integration-icon--${index}`}>{name.slice(0, 2)}</div><div><strong>{name}</strong><span>{detail}</span></div><button className={state === 'Connected' ? 'connected-button' : 'secondary-button'}>{state === 'Connected' && <CheckIcon/>}{state}</button></div>)}</div></section>
+      <aside className="panel access-card"><div className="panel-heading"><div><h2>Account access</h2><p>Simple roles for the first release.</p></div></div>{[['Marvin Solis','WebXNI admin','MS'],['Business owner','Owner','BO'],['Content editor','Editor','CE']].map(([name, role, initials], index)=><div className="member-row" key={name}><span>{initials}</span><div><strong>{name}</strong><small>{role}</small></div><i className={index === 0 ? 'active' : ''}/></div>)}<button className="secondary-button full-button">＋ Invite user</button></aside>
+    </div>
+  </>;
+}
+
+function AgentPanel({ open, onClose, business }: { open: boolean; onClose: () => void; business?: Business }) {
+  const [prompt, setPrompt] = useState('');
+  const [result, setResult] = useState<{ summary: string; steps: string[] } | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
+    if (!business) return;
+    setSubmitting(true);
+    try { setResult(await api.agentPlan(business.id, prompt)); }
+    catch (cause) { setResult({ summary: cause instanceof Error ? cause.message : 'Unable to create proposal', steps: [] }); }
+    finally { setSubmitting(false); }
+  }
+
+  return <><button className={`agent-scrim ${open ? 'agent-scrim--open' : ''}`} onClick={onClose} aria-label="Close agent"/><aside className={`agent-panel ${open ? 'agent-panel--open' : ''}`} aria-hidden={!open}>
+    <header><div className="agent-mark"><SparkIcon /></div><div><strong>WebXNI Agent</strong><span>{business ? `${business.name} profile loaded` : 'Select a business'}</span></div><button className="icon-button" onClick={onClose} aria-label="Close agent"><CloseIcon /></button></header>
+    <div className="agent-context"><span>Account context</span><strong><i style={{ background: business?.accent }}/>{business?.industry ?? 'None selected'}</strong><p>The agent can only read and propose changes for this selected business.</p></div>
+    <div className="agent-body">
+      <div className="agent-message"><div className="agent-mark agent-mark--small"><SparkIcon /></div><div><p>What would you like to update?</p><span>I will prepare a proposal and preview. Nothing publishes automatically.</span></div></div>
+      <div className="suggestion-grid">{['Draft a useful blog article', 'Update a service section', 'Check pages for SEO gaps', 'Replace a website image'].map((suggestion)=><button key={suggestion} onClick={()=>setPrompt(suggestion)}>{suggestion}</button>)}</div>
+      {result && <div className="proposal"><span>Safe proposal</span><strong>{result.summary}</strong>{result.steps.map((step, index)=><p key={step}><b>{index+1}</b>{step}</p>)}</div>}
+    </div>
+    <form onSubmit={submit}><textarea value={prompt} onChange={(event)=>setPrompt(event.target.value)} placeholder="Describe the change…" maxLength={1000}/><div><span>{prompt.length}/1000</span><button disabled={submitting || prompt.trim().length < 5}>{submitting ? 'Planning…' : 'Create proposal'}<SparkIcon/></button></div></form>
+  </aside></>;
+}
+
+function Metric({ label, value, detail, tone = 'default' }: { label: string; value: string; detail: string; tone?: string }) {
+  return <article className={`metric metric--${tone}`}><span>{label}</span><strong>{value}</strong><small><i />{detail}</small></article>;
+}
+
+function LoadingState() { return <div className="loading-state"><div/><div/><div/><div/></div>; }
+
+export default App;
