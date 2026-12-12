@@ -52,10 +52,10 @@ WEBXNI_PREVIEW_URL=http://127.0.0.1:3000 npm run test:e2e:agent
 
 ## Cloudflare deployment status
 
-The isolated foundation preview is available at:
+The canonical preview is available at:
 
 ```text
-https://foundation-webxni-studio-preview.emarketwizdigit.workers.dev
+https://webxni-studio-preview.emarketwizdigit.workers.dev
 ```
 
 Cloudflare now has separate preview and production resources:
@@ -64,14 +64,14 @@ Cloudflare now has separate preview and production resources:
 - R2: `webxni-studio-media-preview` and `webxni-studio-media-production`.
 - Migrations `0001_initial.sql` through `0005_media_library.sql` are applied to both databases.
 - `0006_lead_operations.sql` is applied to preview only while the Leads workflow is validated; production has not changed.
-- `0007_reporting_integrations.sql` is validated locally only; it has not been applied to preview or production.
-- `0008_github_fixture_publication.sql` is validated locally only; it has not been applied to preview or production.
-- `0009_agent_fixture_tasks.sql` is validated locally only; it has not been applied to preview or production.
-- Settings role and mock OAuth flows are validated only in the local `settings-test` mode. No Settings code or test identity was deployed remotely.
+- Migrations `0007_reporting_integrations.sql` through `0009_agent_fixture_tasks.sql` are applied to preview only; production has not changed.
+- Settings and disconnected provider-reporting reads are live in preview. The mock OAuth simulator, publication fixture mutations and deterministic fixture agent remain unavailable because preview runs with `APP_ENV=development`; no test identity or credential was deployed.
 - Preview mode binds only the preview resources; production mode binds only the production resources.
 - Production is deployed at `studio.webxni.com` behind Cloudflare Access.
 - Cloudflare Access currently allows only the WebXNI administrator account and uses an eight-hour session.
 - The Worker also fails closed in production when Access identity headers or a D1 membership are missing.
+
+The canonical preview was promoted through commit `5b5753e` on December 12, 2026 and verified in Chromium against the deployed Worker. Website drafts and Blog drafts persisted in preview D1; Media, Leads and Settings loaded successfully; the synthetic audit records were removed immediately afterward. The former `foundation-webxni-studio-preview` hostname remains an older deployment and should not be used for current validation.
 
 GitHub App credentials, real Search Console/GA4 grants, verified SERP connections and application-level encryption still need to be implemented before publishing, external performance insights or secret-management features are enabled. The proposed Google scopes are read-only: `webmasters.readonly` and `analytics.readonly`.
 

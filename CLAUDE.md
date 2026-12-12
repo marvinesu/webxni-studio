@@ -23,7 +23,7 @@ Do not add a new primary navigation item when a feature belongs naturally inside
 ## Architecture
 
 - Production: `https://studio.webxni.com`.
-- Preview: `https://foundation-webxni-studio-preview.emarketwizdigit.workers.dev`.
+- Preview: `https://webxni-studio-preview.emarketwizdigit.workers.dev`.
 - Cloudflare Worker + Static Assets serves the UI and API.
 - Separate preview and production D1 databases and R2 buckets.
 - Cloudflare Access protects production before the Worker executes.
@@ -107,6 +107,7 @@ Use a GitHub App, not personal access tokens. Preserve base SHA checks so concur
 - Local private reporting preview supports explicit website-to-property mappings for Search Console and GA4, independent metric definitions, 7/28/90-day filters, freshness/error/revocation states and tenant-scoped read access. It uses fixture data only and never handles Google credentials.
 - Local private GitHub publication preview supports repository-targeted diffs, exact-revision approval, simulated publication failure/success, persisted release status and audited rollback to the prior good fixture release. It never contacts GitHub or a deployment provider.
 - Local private fixture agent supports per-business/website tasks, server-enforced local read/preview/draft-proposal tools, deterministic proposal digests, owner/admin review, denial, revocation and audit. Approval records review only and can never execute or publish.
+- Preview Worker was promoted through commit `5b5753e` on December 12, 2026. Migrations `0007`–`0009` are applied to preview only. Deployed Chromium checks confirmed persistent Website and Blog drafts plus readable Media, Leads, Settings and disconnected reporting; synthetic audit records were removed. Production was not changed.
 - `x-webxni-test-user-id`, fictitious businesses, the OAuth simulator, reporting fixture mutations, GitHub fixture adapter and fixture agent must remain reachable only when `APP_ENV=test`; never enable them in preview or production modes.
 - Repeatable Chromium UI checks cover Blog, Leads, Settings, reporting, fixture publication and fixture agent flows with fictitious data and business-isolation assertions.
 - Tests cover health, fail-closed production access, tenant isolation, unknown businesses, safe legacy agent proposals, unavailable blog/lead/reporting storage and fixture-adapter/agent denial outside test mode.
