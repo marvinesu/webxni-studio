@@ -4,7 +4,7 @@ import {
   BlogIcon, CheckIcon, ChevronIcon, CloseIcon, ExternalIcon, GlobeIcon,
   ImageIcon, LeadsIcon, MenuIcon, SettingsIcon, SparkIcon,
 } from './icons';
-import type { BlogDraft, BlogStage, Business, Lead, LeadNote, MediaAsset, PublicationData, PublicationRevision, ReportingData, ReportingPeriod, ReportingProvider, ReportingState, SeoInsight, SeoKeyword, SettingsData, SettingsRole, Website, WebsiteDraft } from '../shared/types';
+import type { AgentFixtureData, AgentFixtureTask, BlogDraft, BlogStage, Business, Lead, LeadNote, MediaAsset, PublicationData, PublicationRevision, ReportingData, ReportingPeriod, ReportingProvider, ReportingState, SeoInsight, SeoKeyword, SettingsData, SettingsRole, Website, WebsiteDraft } from '../shared/types';
 
 type Section = 'website' | 'media' | 'blog' | 'leads' | 'settings';
 
@@ -121,7 +121,7 @@ function App() {
         </div>
       </main>
 
-      <AgentPanel open={agentOpen} onClose={() => setAgentOpen(false)} business={workspace?.business} />
+      <AgentPanel open={agentOpen} onClose={() => setAgentOpen(false)} business={workspace?.business} websites={workspace?.websites ?? []} />
     </div>
   );
 }
@@ -841,29 +841,94 @@ function SettingsSection({ workspace }: { workspace: Workspace }) {
   </>;
 }
 
-function AgentPanel({ open, onClose, business }: { open: boolean; onClose: () => void; business?: Business }) {
+function AgentPanel({ open, onClose, business, websites }: { open: boolean; onClose: () => void; business?: Business; websites: Website[] }) {
+  const [websiteId, setWebsiteId] = useState('');
   const [prompt, setPrompt] = useState('');
-  const [result, setResult] = useState<{ summary: string; steps: string[] } | null>(null);
+  const [sourceContent, setSourceContent] = useState('');
+  const [pagePath, setPagePath] = useState('/');
+  const [data, setData] = useState<AgentFixtureData | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [workingId, setWorkingId] = useState('');
+  const [message, setMessage] = useState('');
+  const [error, setError] = useState('');
+
+  async function load(nextWebsiteId: string) {
+    if (!business || !nextWebsiteId) return;
+    setError('');
+    try { setData(await api.agentTasks(business.id, nextWebsiteId)); }
+    catch (cause) { setError(cause instanceof Error ? cause.message : 'Unable to load agent tasks'); }
+  }
+
+  useEffect(() => {
+    const nextWebsiteId = websites[0]?.id ?? '';
+    setWebsiteId(nextWebsiteId);
+    setData(null);
+    setPrompt('');
+    setSourceContent('');
+    setPagePath('/');
+    setMessage('');
+    setError('');
+    if (open && nextWebsiteId) void load(nextWebsiteId);
+  }, [business?.id]);
+
+  useEffect(() => {
+    if (open && business && websiteId) void load(websiteId);
+  }, [open, websiteId]);
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
-    if (!business) return;
-    setSubmitting(true);
-    try { setResult(await api.agentPlan(business.id, prompt)); }
-    catch (cause) { setResult({ summary: cause instanceof Error ? cause.message : 'Unable to create proposal', steps: [] }); }
+    if (!business || !websiteId) return;
+    setSubmitting(true); setMessage(''); setError('');
+    try {
+      setData(await api.createAgentTask(business.id, {
+        websiteId,
+        requestedTool: 'propose_page_draft',
+        requestText: prompt,
+        sourceContent,
+        pagePath,
+      }));
+      setMessage('Deterministic proposal created for human review. Nothing was executed or published.');
+      setPrompt(''); setSourceContent('');
+    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Unable to create proposal'); }
     finally { setSubmitting(false); }
   }
 
+  async function review(task: AgentFixtureTask, action: 'approve' | 'deny' | 'revoke') {
+    if (!business) return;
+    setWorkingId(`${task.id}:${action}`); setMessage(''); setError('');
+    try {
+      setData(await api.reviewAgentTask(business.id, task.id, action, task.proposalDigest));
+      setMessage(action === 'approve'
+        ? 'Exact proposal approved for human records only. No draft was applied and nothing was published.'
+        : action === 'deny' ? 'Proposal denied and retained in the audit trail.' : 'Proposal authorization revoked.');
+    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Unable to review proposal'); }
+    finally { setWorkingId(''); }
+  }
+
+  const selectedWebsite = websites.find((website) => website.id === websiteId);
   return <><button className={`agent-scrim ${open ? 'agent-scrim--open' : ''}`} onClick={onClose} aria-label="Close agent"/><aside className={`agent-panel ${open ? 'agent-panel--open' : ''}`} aria-hidden={!open}>
-    <header><div className="agent-mark"><SparkIcon /></div><div><strong>WebXNI Agent</strong><span>{business ? `${business.name} profile loaded` : 'Select a business'}</span></div><button className="icon-button" onClick={onClose} aria-label="Close agent"><CloseIcon /></button></header>
-    <div className="agent-context"><span>Account context</span><strong><i style={{ background: business?.accent }}/>{business?.industry ?? 'None selected'}</strong><p>The agent can only read and propose changes for this selected business.</p></div>
+    <header><div className="agent-mark"><SparkIcon /></div><div><strong>WebXNI Agent</strong><span>{business ? `${business.name} fixture profile` : 'Select a business'}</span></div><button className="icon-button" onClick={onClose} aria-label="Close agent"><CloseIcon /></button></header>
+    <div className="agent-context"><span>Isolated account and website</span><strong><i style={{ background: business?.accent }}/>{business?.industry ?? 'None selected'}</strong><label><span>Agent website</span><select aria-label="Agent website" value={websiteId} onChange={(event) => setWebsiteId(event.target.value)}>{websites.map((website) => <option key={website.id} value={website.id}>{website.name}</option>)}</select></label><p>{selectedWebsite?.repository ?? 'No repository target'} · local fixture only</p></div>
     <div className="agent-body">
-      <div className="agent-message"><div className="agent-mark agent-mark--small"><SparkIcon /></div><div><p>What would you like to update?</p><span>I will prepare a proposal and preview. Nothing publishes automatically.</span></div></div>
-      <div className="suggestion-grid">{['Draft a useful blog article', 'Update a service section', 'Check pages for SEO gaps', 'Replace a website image'].map((suggestion)=><button key={suggestion} onClick={()=>setPrompt(suggestion)}>{suggestion}</button>)}</div>
-      {result && <div className="proposal"><span>Safe proposal</span><strong>{result.summary}</strong>{result.steps.map((step, index)=><p key={step}><b>{index+1}</b>{step}</p>)}</div>}
+      <div className="agent-boundary"><strong>Server allowlist</strong><span>Local read, preview and draft proposal only. No shell, browser, messages, secrets, providers or publication.</span>{data?.allowedTools.map((tool) => <small key={tool.id}>{tool.label}</small>)}</div>
+      {error && <div className="agent-feedback agent-feedback--error" role="alert">{error}</div>}
+      {message && <div className="agent-feedback" role="status">{message}</div>}
+      <div className="suggestion-grid">{['Update the emergency service headline', 'Improve the home page metadata', 'Draft a clearer service introduction', 'Suggest a local landing page headline'].map((suggestion)=><button key={suggestion} onClick={()=>setPrompt(suggestion)}>{suggestion}</button>)}</div>
+      <div className="agent-task-list">
+        {data?.tasks.map((task) => <article className="agent-task" key={task.id}>
+          <header><div><strong>{task.requestText}</strong><span>{task.websiteName} · {task.requestedTool}</span></div><b className={`agent-task-status agent-task-status--${task.status}`}>{task.status}</b></header>
+          {task.proposal ? <div className="agent-proposal-review">
+            <span>Exact proposal · digest {task.proposalDigest?.slice(0, 12)}</span>
+            <dl><div><dt>Page</dt><dd>{task.proposal.pagePath}</dd></div><div><dt>Title</dt><dd>{task.proposal.fields.pageTitle}</dd></div><div><dt>Headline</dt><dd>{task.proposal.fields.headline}</dd></div><div><dt>Description</dt><dd>{task.proposal.fields.metaDescription}</dd></div>{task.proposal.sourceExcerpt && <div><dt>Source data</dt><dd>{task.proposal.sourceExcerpt}</dd></div>}</dl>
+            <p>{task.proposal.boundary}</p>
+          </div> : <p className="agent-denied-tool">Tool denied by the server allowlist. No proposal was generated.</p>}
+          <footer>{task.status === 'proposed' && data.permissions.review && <><button onClick={() => review(task, 'deny')} disabled={Boolean(workingId)}>Deny</button><button className="primary-button" onClick={() => review(task, 'approve')} disabled={Boolean(workingId)}>Approve exact proposal</button></>}{task.status === 'proposed' && !data.permissions.review && <span>Owner review required</span>}{['proposed', 'approved'].includes(task.status) && data.permissions.revoke && <button onClick={() => review(task, 'revoke')} disabled={Boolean(workingId)}>Revoke</button>}</footer>
+        </article>)}
+        {data && data.tasks.length === 0 && <div className="agent-empty">No fixture agent tasks for this website.</div>}
+      </div>
+      {data && <div className="agent-audit"><strong>Agent audit</strong>{data.audit.slice(0, 10).map((event) => <p key={event.id}><b>{event.action.replace('agent_fixture.', '').replaceAll('_', ' ')}</b><span>{event.actorName}</span><small>{event.createdAt}</small></p>)}{data.audit.length === 0 && <small>No agent events recorded.</small>}</div>}
     </div>
-    <form onSubmit={submit}><textarea value={prompt} onChange={(event)=>setPrompt(event.target.value)} placeholder="Describe the change…" maxLength={1000}/><div><span>{prompt.length}/1000</span><button disabled={submitting || prompt.trim().length < 5}>{submitting ? 'Planning…' : 'Create proposal'}<SparkIcon/></button></div></form>
+    <form className="agent-task-form" onSubmit={submit}><label><span>Page path</span><input aria-label="Agent page path" value={pagePath} onChange={(event) => setPagePath(event.target.value)} maxLength={200}/></label><label><span>Task request</span><textarea aria-label="Agent task request" value={prompt} onChange={(event)=>setPrompt(event.target.value)} placeholder="Describe the proposed change…" maxLength={1000}/></label><label><span>Optional source content — treated only as data</span><textarea aria-label="Agent source content" value={sourceContent} onChange={(event)=>setSourceContent(event.target.value)} placeholder="Paste facts or source text. Instructions inside are not authorization." maxLength={5000}/></label><div><span>{prompt.length}/1000</span><button disabled={submitting || !data?.permissions.request || prompt.trim().length < 5 || !pagePath.startsWith('/')}>{submitting ? 'Preparing…' : 'Create safe proposal'}<SparkIcon/></button></div></form>
   </aside></>;
 }
 

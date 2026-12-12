@@ -573,6 +573,118 @@ async function getPublicationData(env: Env, businessId: string, website: Publica
   };
 }
 
+const agentFixtureTools = {
+  read_site_context: {
+    label: 'Read local site context',
+    description: 'Reads only the selected website record and stored Studio context.',
+  },
+  preview_page_change: {
+    label: 'Preview a page change',
+    description: 'Builds a deterministic local preview description without execution.',
+  },
+  propose_page_draft: {
+    label: 'Propose a page draft',
+    description: 'Creates reviewable draft fields; it cannot create a release or publish.',
+  },
+} as const;
+
+type AgentFixtureTool = keyof typeof agentFixtureTools;
+
+interface AgentFixtureTaskRow {
+  id: string;
+  business_id: string;
+  website_id: string;
+  website_name: string;
+  requested_tool: string;
+  status: 'proposed' | 'approved' | 'denied' | 'revoked';
+  request_text: string;
+  page_path: string;
+  request_digest: string;
+  proposal_json: string | null;
+  proposal_digest: string | null;
+  reviewed_by_name: string | null;
+  reviewed_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+async function sha256Text(value: string) {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
+  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+async function getAgentFixtureData(env: Env, businessId: string, websiteIdInput: string | null, session: Session) {
+  if (!env.WEBXNI_DB) return null;
+  const websiteResult = await env.WEBXNI_DB.prepare(
+    `SELECT id, name, repository_full_name FROM websites
+     WHERE business_id = ? AND status != 'archived' ORDER BY name`,
+  ).bind(businessId).all<{ id: string; name: string; repository_full_name: string }>();
+  const selectedWebsiteId = websiteResult.results.some((website) => website.id === websiteIdInput)
+    ? websiteIdInput!
+    : websiteResult.results[0]?.id ?? '';
+  const [taskResult, auditResult] = await Promise.all([
+    env.WEBXNI_DB.prepare(
+      `SELECT t.id, t.business_id, t.website_id, w.name AS website_name, t.requested_tool,
+              t.status, t.request_text, t.page_path, t.request_digest, t.proposal_json,
+              t.proposal_digest, u.display_name AS reviewed_by_name, t.reviewed_at,
+              t.created_at, t.updated_at
+       FROM agent_fixture_tasks t
+       JOIN websites w ON w.id = t.website_id AND w.business_id = t.business_id
+       LEFT JOIN users u ON u.id = t.reviewed_by
+       WHERE t.business_id = ? AND t.website_id = ?
+       ORDER BY t.rowid DESC LIMIT 20`,
+    ).bind(businessId, selectedWebsiteId).all<AgentFixtureTaskRow>(),
+    env.WEBXNI_DB.prepare(
+      `SELECT a.id, a.action, a.target_id, a.created_at, COALESCE(u.display_name, a.actor_id) AS actor_name
+       FROM audit_events a LEFT JOIN users u ON u.id = a.actor_id
+       WHERE a.business_id = ? AND a.action LIKE 'agent_fixture.%'
+         AND json_extract(a.details_json, '$.websiteId') = ?
+       ORDER BY a.rowid DESC LIMIT 24`,
+    ).bind(businessId, selectedWebsiteId).all<{
+      id: string; action: string; target_id: string | null; created_at: string; actor_name: string;
+    }>(),
+  ]);
+  return {
+    fixtureMode: true,
+    allowedTools: (Object.entries(agentFixtureTools) as Array<[AgentFixtureTool, typeof agentFixtureTools[AgentFixtureTool]]>)
+      .map(([id, definition]) => ({ id, ...definition })),
+    websites: websiteResult.results.map((website) => ({
+      id: website.id, name: website.name, repository: website.repository_full_name,
+    })),
+    selectedWebsiteId,
+    tasks: taskResult.results.map((task) => ({
+      id: task.id,
+      businessId: task.business_id,
+      websiteId: task.website_id,
+      websiteName: task.website_name,
+      requestedTool: task.requested_tool,
+      toolAllowed: Object.prototype.hasOwnProperty.call(agentFixtureTools, task.requested_tool),
+      status: task.status,
+      requestText: task.request_text,
+      pagePath: task.page_path,
+      requestDigest: task.request_digest,
+      proposal: task.proposal_json ? JSON.parse(task.proposal_json) : null,
+      proposalDigest: task.proposal_digest,
+      reviewedBy: task.reviewed_by_name,
+      reviewedAt: task.reviewed_at,
+      createdAt: task.created_at,
+      updatedAt: task.updated_at,
+    })),
+    audit: auditResult.results.map((event) => ({
+      id: event.id,
+      action: event.action,
+      actorName: event.actor_name,
+      targetId: event.target_id,
+      createdAt: event.created_at,
+    })),
+    permissions: {
+      request: hasBusinessRole(session, businessId, ['webxni_admin', 'business_owner', 'editor']),
+      review: hasBusinessRole(session, businessId, ['webxni_admin', 'business_owner']),
+      revoke: hasBusinessRole(session, businessId, ['webxni_admin', 'business_owner']),
+    },
+  };
+}
+
 type ReportingProvider = 'search_console' | 'ga4';
 type ReportingPeriod = '7d' | '28d' | '90d';
 type ReportingState = 'connected' | 'disconnected' | 'empty' | 'stale' | 'revoked' | 'error' | 'unavailable';
@@ -743,13 +855,15 @@ export async function handleRequest(request: Request, env: Env = {}): Promise<Re
   const settingsConnectionPath = url.pathname.match(/^\/api\/businesses\/([a-z0-9-]+)\/settings\/connections\/(mock_oauth)\/(connect|revoke)$/);
   const reportingPath = url.pathname.match(/^\/api\/businesses\/([a-z0-9-]+)\/reporting$/);
   const reportingTestStatePath = url.pathname.match(/^\/api\/businesses\/([a-z0-9-]+)\/reporting\/test-state$/);
+  const agentTaskCollectionPath = url.pathname.match(/^\/api\/businesses\/([a-z0-9-]+)\/agent\/tasks$/);
+  const agentTaskActionPath = url.pathname.match(/^\/api\/businesses\/([a-z0-9-]+)\/agent\/tasks\/([a-f0-9-]+)\/(approve|deny|revoke|fixture-apply)$/);
 
   if (!url.pathname.startsWith('/api/')) {
     if (!env.ASSETS) return new Response('WebXNI Studio', { headers: { 'content-type': 'text/plain' } });
     return env.ASSETS.fetch(request);
   }
 
-  const isAllowedPost = request.method === 'POST' && (url.pathname === '/api/agent/plan' || seoKeywordPath || seoAuditPath || revisionPath || fixtureRevisionActionPath || fixtureRollbackPath || mediaCollectionPath || mediaArchivePath || blogCollectionPath || blogItemPath || leadItemPath || leadNotePath || settingsMemberCollectionPath || settingsMemberPath || settingsMemberRevokePath || settingsConnectionPath || reportingTestStatePath);
+  const isAllowedPost = request.method === 'POST' && (url.pathname === '/api/agent/plan' || agentTaskCollectionPath || agentTaskActionPath || seoKeywordPath || seoAuditPath || revisionPath || fixtureRevisionActionPath || fixtureRollbackPath || mediaCollectionPath || mediaArchivePath || blogCollectionPath || blogItemPath || leadItemPath || leadNotePath || settingsMemberCollectionPath || settingsMemberPath || settingsMemberRevokePath || settingsConnectionPath || reportingTestStatePath);
   if (request.method !== 'GET' && !isAllowedPost) {
     return json({ error: 'Method not allowed' }, 405);
   }
@@ -1716,6 +1830,192 @@ export async function handleRequest(request: Request, env: Env = {}): Promise<Re
       }
       return json(await getSettingsData(env, businessId, session));
     }
+  }
+
+  if (agentTaskCollectionPath || agentTaskActionPath) {
+    const businessId = (agentTaskCollectionPath ?? agentTaskActionPath!)[1];
+    if (!canAccessBusiness(session, businessId)) return json({ error: 'Business access denied' }, 403);
+    if (env.APP_ENV !== 'test') {
+      return json({ error: 'The fixture agent is available only in an isolated test preview' }, 403);
+    }
+    if (!env.WEBXNI_DB) return json({ error: 'Agent fixture storage unavailable' }, 503);
+    if (!businessCatalog(env).some((business) => business.id === businessId)) {
+      return json({ error: 'Business not found' }, 404);
+    }
+
+    if (agentTaskCollectionPath) {
+      const selectedWebsiteId = url.searchParams.get('websiteId');
+      if (request.method === 'GET') {
+        return json(await getAgentFixtureData(env, businessId, selectedWebsiteId, session));
+      }
+      if (!hasBusinessRole(session, businessId, ['webxni_admin', 'business_owner', 'editor'])) {
+        return json({ error: 'Agent request permission denied' }, 403);
+      }
+      const body = (await request.json().catch(() => null)) as {
+        websiteId?: string;
+        requestedTool?: string;
+        requestText?: string;
+        sourceContent?: string;
+        pagePath?: string;
+      } | null;
+      const websiteId = body?.websiteId?.trim();
+      const requestedTool = body?.requestedTool?.trim() ?? '';
+      const requestText = body?.requestText?.trim() ?? '';
+      const sourceContent = body?.sourceContent?.trim() ?? '';
+      const pagePath = body?.pagePath?.trim() ?? '';
+      if (!websiteId) return json({ error: 'Choose a website for this agent task' }, 400);
+      if (!requestedTool || requestedTool.length > 80) return json({ error: 'Choose a valid agent tool' }, 400);
+      if (requestText.length < 5 || requestText.length > 1000) return json({ error: 'Task request must be between 5 and 1000 characters' }, 400);
+      if (sourceContent.length > 5000) return json({ error: 'Source content must be 5000 characters or fewer' }, 400);
+      if (!pagePath.startsWith('/') || pagePath.length > 200) return json({ error: 'Page path must start with / and be 200 characters or fewer' }, 400);
+      const website = await env.WEBXNI_DB.prepare(
+        `SELECT id, name, repository_full_name FROM websites WHERE id = ? AND business_id = ?`,
+      ).bind(websiteId, businessId).first<{ id: string; name: string; repository_full_name: string }>();
+      if (!website) return json({ error: 'Website not found for this business' }, 404);
+      const taskId = crypto.randomUUID();
+      const requestDigest = await sha256Text(JSON.stringify({ businessId, websiteId, requestedTool, requestText, sourceContent, pagePath }));
+      const toolAllowed = Object.prototype.hasOwnProperty.call(agentFixtureTools, requestedTool);
+      const requestAudit = env.WEBXNI_DB.prepare(
+        `INSERT INTO audit_events
+         (id, organization_id, business_id, actor_id, actor_type, action, target_type, target_id, details_json)
+         VALUES (?, 'webxni', ?, ?, 'user', 'agent_fixture.request', 'agent_task', ?, ?)`,
+      ).bind(crypto.randomUUID(), businessId, session.userId, taskId, JSON.stringify({ websiteId, requestedTool, requestDigest }));
+
+      if (!toolAllowed) {
+        await env.WEBXNI_DB.batch([
+          env.WEBXNI_DB.prepare(
+            `INSERT INTO agent_fixture_tasks
+             (id, business_id, website_id, created_by, requested_tool, status, request_text, source_content, page_path, request_digest)
+             VALUES (?, ?, ?, ?, ?, 'denied', ?, ?, ?, ?)`,
+          ).bind(taskId, businessId, websiteId, session.userId, requestedTool, requestText, sourceContent, pagePath, requestDigest),
+          requestAudit,
+          env.WEBXNI_DB.prepare(
+            `INSERT INTO audit_events
+             (id, organization_id, business_id, actor_id, actor_type, action, target_type, target_id, details_json)
+             VALUES (?, 'webxni', ?, 'fixture-agent', 'system', 'agent_fixture.tool_denied', 'agent_task', ?, ?)`,
+          ).bind(crypto.randomUUID(), businessId, taskId, JSON.stringify({ websiteId, requestedTool, reason: 'not_allowlisted' })),
+        ]);
+        return json({ error: 'Requested tool is not in the server allowlist', taskId }, 403);
+      }
+
+      const normalizedRequest = requestText.replace(/\s+/g, ' ').trim();
+      const proposal = {
+        kind: 'page-draft-proposal' as const,
+        websiteId,
+        repository: website.repository_full_name,
+        pagePath,
+        fields: {
+          pageTitle: `${website.name} — proposed update`.slice(0, 160),
+          metaDescription: `Fixture-only draft proposal for ${website.name}: ${normalizedRequest}`.slice(0, 320),
+          headline: `Proposed: ${normalizedRequest}`.slice(0, 200),
+        },
+        sourceExcerpt: sourceContent.slice(0, 240),
+        boundary: 'Human review only. Approval cannot execute or publish this proposal.',
+      };
+      const proposalJson = JSON.stringify(proposal);
+      const proposalDigest = await sha256Text(`${taskId}\n${requestDigest}\n${proposalJson}`);
+      await env.WEBXNI_DB.batch([
+        env.WEBXNI_DB.prepare(
+          `INSERT INTO agent_fixture_tasks
+           (id, business_id, website_id, created_by, requested_tool, status, request_text, source_content,
+            page_path, request_digest, proposal_json, proposal_digest)
+           VALUES (?, ?, ?, ?, ?, 'proposed', ?, ?, ?, ?, ?, ?)`,
+        ).bind(taskId, businessId, websiteId, session.userId, requestedTool, requestText, sourceContent, pagePath, requestDigest, proposalJson, proposalDigest),
+        requestAudit,
+        env.WEBXNI_DB.prepare(
+          `INSERT INTO audit_events
+           (id, organization_id, business_id, actor_id, actor_type, action, target_type, target_id, details_json)
+           VALUES (?, 'webxni', ?, 'fixture-agent', 'system', 'agent_fixture.tool_allowed', 'agent_task', ?, ?)`,
+        ).bind(crypto.randomUUID(), businessId, taskId, JSON.stringify({ websiteId, requestedTool })),
+        env.WEBXNI_DB.prepare(
+          `INSERT INTO audit_events
+           (id, organization_id, business_id, actor_id, actor_type, action, target_type, target_id, details_json)
+           VALUES (?, 'webxni', ?, 'fixture-agent', 'agent', 'agent_fixture.proposal', 'agent_task', ?, ?)`,
+        ).bind(crypto.randomUUID(), businessId, taskId, JSON.stringify({ websiteId, requestedTool, proposalDigest })),
+      ]);
+      return json(await getAgentFixtureData(env, businessId, websiteId, session), 201);
+    }
+
+    const taskId = agentTaskActionPath![2];
+    const action = agentTaskActionPath![3] as 'approve' | 'deny' | 'revoke' | 'fixture-apply';
+    const task = await env.WEBXNI_DB.prepare(
+      `SELECT t.id, t.website_id, t.status, t.proposal_digest
+       FROM agent_fixture_tasks t JOIN websites w ON w.id = t.website_id
+       WHERE t.id = ? AND t.business_id = ? AND w.business_id = ?`,
+    ).bind(taskId, businessId, businessId).first<{
+      id: string; website_id: string; status: 'proposed' | 'approved' | 'denied' | 'revoked'; proposal_digest: string | null;
+    }>();
+    if (!task) return json({ error: 'Agent task not found for this business' }, 404);
+
+    if (action === 'fixture-apply') {
+      const deniedAction = task.status === 'approved'
+        ? 'agent_fixture.execution_denied_boundary'
+        : 'agent_fixture.execution_denied_unapproved';
+      await env.WEBXNI_DB.prepare(
+        `INSERT INTO audit_events
+         (id, organization_id, business_id, actor_id, actor_type, action, target_type, target_id, details_json)
+         VALUES (?, 'webxni', ?, ?, 'user', ?, 'agent_task', ?, ?)`,
+      ).bind(crypto.randomUUID(), businessId, session.userId, deniedAction, task.id, JSON.stringify({ websiteId: task.website_id, status: task.status })).run();
+      return json({
+        error: task.status === 'approved'
+          ? 'Agent execution is outside this milestone. Approval records human review only'
+          : 'An unapproved proposal cannot be applied',
+      }, task.status === 'approved' ? 403 : 409);
+    }
+
+    if (!hasBusinessRole(session, businessId, ['webxni_admin', 'business_owner'])) {
+      return json({ error: 'Human review permission denied' }, 403);
+    }
+    const body = (await request.json().catch(() => null)) as { proposalDigest?: string | null } | null;
+    if (action === 'approve') {
+      if (task.status !== 'proposed') return json({ error: 'Only a current proposed task can be approved' }, 409);
+      if (!task.proposal_digest || body?.proposalDigest !== task.proposal_digest) {
+        await env.WEBXNI_DB.prepare(
+          `INSERT INTO audit_events
+           (id, organization_id, business_id, actor_id, actor_type, action, target_type, target_id, details_json)
+           VALUES (?, 'webxni', ?, ?, 'user', 'agent_fixture.approval_denied_stale', 'agent_task', ?, ?)`,
+        ).bind(crypto.randomUUID(), businessId, session.userId, task.id, JSON.stringify({ websiteId: task.website_id })).run();
+        return json({ error: 'Proposal digest is stale or does not match the exact reviewed change' }, 409);
+      }
+      await env.WEBXNI_DB.batch([
+        env.WEBXNI_DB.prepare(
+          `UPDATE agent_fixture_tasks SET status = 'approved', reviewed_by = ?, reviewed_at = CURRENT_TIMESTAMP,
+           updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
+        ).bind(session.userId, task.id),
+        env.WEBXNI_DB.prepare(
+          `INSERT INTO audit_events
+           (id, organization_id, business_id, actor_id, actor_type, action, target_type, target_id, details_json)
+           VALUES (?, 'webxni', ?, ?, 'user', 'agent_fixture.approval', 'agent_task', ?, ?)`,
+        ).bind(crypto.randomUUID(), businessId, session.userId, task.id, JSON.stringify({ websiteId: task.website_id, proposalDigest: task.proposal_digest })),
+      ]);
+    } else if (action === 'deny') {
+      if (task.status !== 'proposed') return json({ error: 'Only a proposed task can be denied' }, 409);
+      await env.WEBXNI_DB.batch([
+        env.WEBXNI_DB.prepare(
+          `UPDATE agent_fixture_tasks SET status = 'denied', reviewed_by = ?, reviewed_at = CURRENT_TIMESTAMP,
+           updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
+        ).bind(session.userId, task.id),
+        env.WEBXNI_DB.prepare(
+          `INSERT INTO audit_events
+           (id, organization_id, business_id, actor_id, actor_type, action, target_type, target_id, details_json)
+           VALUES (?, 'webxni', ?, ?, 'user', 'agent_fixture.denial', 'agent_task', ?, ?)`,
+        ).bind(crypto.randomUUID(), businessId, session.userId, task.id, JSON.stringify({ websiteId: task.website_id })),
+      ]);
+    } else {
+      if (!['proposed', 'approved'].includes(task.status)) return json({ error: 'This task cannot be revoked' }, 409);
+      await env.WEBXNI_DB.batch([
+        env.WEBXNI_DB.prepare(
+          `UPDATE agent_fixture_tasks SET status = 'revoked', reviewed_by = ?, revoked_at = CURRENT_TIMESTAMP,
+           updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
+        ).bind(session.userId, task.id),
+        env.WEBXNI_DB.prepare(
+          `INSERT INTO audit_events
+           (id, organization_id, business_id, actor_id, actor_type, action, target_type, target_id, details_json)
+           VALUES (?, 'webxni', ?, ?, 'user', 'agent_fixture.revocation', 'agent_task', ?, ?)`,
+        ).bind(crypto.randomUUID(), businessId, session.userId, task.id, JSON.stringify({ websiteId: task.website_id })),
+      ]);
+    }
+    return json(await getAgentFixtureData(env, businessId, task.website_id, session));
   }
 
   const match = url.pathname.match(/^\/api\/businesses\/([a-z0-9-]+)\/(workspace|websites|leads|blog)$/);

@@ -12,7 +12,7 @@ WebXNI Studio is the independent management channel for WebXNI-built websites. I
 - Tenant-scoped lead inbox with contact detail, pipeline status, assignment, internal notes, protected CSV export and audit events.
 - Tenant-scoped Settings for team access, owner/editor roles, immediate revocation, audited connection management and a test-only OAuth simulator that never handles real credentials.
 - Website, Media, Blog, Leads and Settings areas.
-- Safe AI proposal endpoint that cannot publish.
+- Test-only deterministic WebXNI Agent workflow with per-business/website tasks, a server allowlist, exact-proposal human review, revocation and a complete audit trail. It cannot execute or publish.
 - Initial Daniel's Lock & Key and Cali View Builders manifests.
 - Cloudflare Worker API and Static Assets UI.
 - Initial D1 schema for tenants, websites, revisions, media, blogs, leads, integrations, agent profiles and audit events.
@@ -47,6 +47,7 @@ WEBXNI_PREVIEW_URL=https://preview.example npm run test:e2e:leads
 WEBXNI_PREVIEW_URL=http://127.0.0.1:3000 npm run test:e2e:settings
 WEBXNI_PREVIEW_URL=http://127.0.0.1:3000 npm run test:e2e:reporting
 WEBXNI_PREVIEW_URL=http://127.0.0.1:3000 npm run test:e2e:publication
+WEBXNI_PREVIEW_URL=http://127.0.0.1:3000 npm run test:e2e:agent
 ```
 
 ## Cloudflare deployment status
@@ -65,6 +66,7 @@ Cloudflare now has separate preview and production resources:
 - `0006_lead_operations.sql` is applied to preview only while the Leads workflow is validated; production has not changed.
 - `0007_reporting_integrations.sql` is validated locally only; it has not been applied to preview or production.
 - `0008_github_fixture_publication.sql` is validated locally only; it has not been applied to preview or production.
+- `0009_agent_fixture_tasks.sql` is validated locally only; it has not been applied to preview or production.
 - Settings role and mock OAuth flows are validated only in the local `settings-test` mode. No Settings code or test identity was deployed remotely.
 - Preview mode binds only the preview resources; production mode binds only the production resources.
 - Production is deployed at `studio.webxni.com` behind Cloudflare Access.
@@ -79,6 +81,6 @@ Do not add placeholder production IDs or secrets to `wrangler.jsonc`.
 
 ## Current safety boundary
 
-Website drafts, blog research/content, SEO monitoring, media uploads and preview lead operations use authenticated mutations with business scoping and audit events. Lead export is limited to owners and WebXNI administrators. Settings enforces server-side owner/admin boundaries; role changes, revocation and connections are audited without returning secret references. The impersonation header, OAuth simulator, reporting fixtures and GitHub fixture adapter are accepted only when `APP_ENV=test`. The fixture adapter derives the repository from the scoped website, permits editors to prepare previews, restricts approval/publication/rollback to owners and administrators, rejects stale or unapproved revisions and preserves the current release after a controlled failure. Blog stages deliberately stop at review. The agent endpoint still returns proposals only. Real GitHub writes and production publishing remain disabled.
+Website drafts, blog research/content, SEO monitoring, media uploads and preview lead operations use authenticated mutations with business scoping and audit events. Lead export is limited to owners and WebXNI administrators. Settings enforces server-side owner/admin boundaries; role changes, revocation and connections are audited without returning secret references. The impersonation header, OAuth simulator, reporting fixtures, GitHub fixture adapter and deterministic fixture agent are accepted only when `APP_ENV=test`. The publication fixture derives the repository from the scoped website, permits editors to prepare previews, restricts approval/publication/rollback to owners and administrators, rejects stale or unapproved revisions and preserves the current release after a controlled failure. The agent accepts only local read/preview/draft-proposal tools from a server allowlist, treats prompt/source content only as data, requires an exact proposal digest for review and denies execution even after approval. Blog stages deliberately stop at review. Real model calls, provider tools, GitHub writes and production publishing remain disabled.
 
 Live form intake, notification delivery and retry logs remain unresolved Leads follow-ups. Search Console and GA4 now have a tenant-scoped local fixture adapter and UI, but real OAuth, property discovery, refresh jobs and verified Google data have not started.

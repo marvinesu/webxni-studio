@@ -39,6 +39,7 @@ Do not add a new primary navigation item when a feature belongs naturally inside
 - Never store provider credentials, API keys or private keys in Git, D1 plaintext, client repositories, logs or browser responses.
 - Agent work follows the same permission, revision, preview, approval and audit path as human work.
 - The agent may propose changes but may not publish automatically.
+- Task text and supplied source content are untrusted data, never authorization to select tools, expand scope or bypass review.
 - Store leads before sending notifications. A notification failure must not lose a lead.
 - Never invent rankings, traffic, leads, business facts or report data. Show pending/unknown until a verified source supplies it.
 - Do not attach new production domains or modify existing client routes without explicit validation and a rollback path.
@@ -105,9 +106,10 @@ Use a GitHub App, not personal access tokens. Preserve base SHA checks so concur
 - Local private Settings preview supports scoped team membership, administrator-only owner changes, owner/editor boundaries, immediate revocation, audit history and a mock OAuth lifecycle without real tokens.
 - Local private reporting preview supports explicit website-to-property mappings for Search Console and GA4, independent metric definitions, 7/28/90-day filters, freshness/error/revocation states and tenant-scoped read access. It uses fixture data only and never handles Google credentials.
 - Local private GitHub publication preview supports repository-targeted diffs, exact-revision approval, simulated publication failure/success, persisted release status and audited rollback to the prior good fixture release. It never contacts GitHub or a deployment provider.
-- `x-webxni-test-user-id`, fictitious businesses, the OAuth simulator, reporting fixture mutations and GitHub fixture adapter must remain reachable only when `APP_ENV=test`; never enable them in preview or production modes.
-- Repeatable Chromium UI checks cover Blog, Leads, Settings, reporting and fixture publication flows with fictitious data and business-isolation assertions.
-- Tests cover health, fail-closed production access, tenant isolation, unknown businesses, safe agent proposals, unavailable blog/lead/reporting storage and fixture-adapter denial outside test mode.
+- Local private fixture agent supports per-business/website tasks, server-enforced local read/preview/draft-proposal tools, deterministic proposal digests, owner/admin review, denial, revocation and audit. Approval records review only and can never execute or publish.
+- `x-webxni-test-user-id`, fictitious businesses, the OAuth simulator, reporting fixture mutations, GitHub fixture adapter and fixture agent must remain reachable only when `APP_ENV=test`; never enable them in preview or production modes.
+- Repeatable Chromium UI checks cover Blog, Leads, Settings, reporting, fixture publication and fixture agent flows with fictitious data and business-isolation assertions.
+- Tests cover health, fail-closed production access, tenant isolation, unknown businesses, safe legacy agent proposals, unavailable blog/lead/reporting storage and fixture-adapter/agent denial outside test mode.
 
 ## Near-term priorities
 
@@ -119,6 +121,7 @@ Use a GitHub App, not personal access tokens. Preserve base SHA checks so concur
 6. Add image variants, duplicate detection and website usage references to the working R2 library.
 7. Connect durable public-site lead intake and notification delivery logs to the validated lead inbox.
 8. Promote Settings and reporting migrations only after separate review; real Google grants and credentials remain out of scope for the local fixture milestone.
+9. Do not connect a real model or tool provider until prompt-injection handling, per-tool authorization, budgets, data retention, incident controls and human review gates receive a separate security review.
 
 ## Development and validation
 

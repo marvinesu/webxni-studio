@@ -1,4 +1,4 @@
-import type { BlogDraft, BlogStage, Business, Lead, LeadAssignee, LeadNote, MediaAsset, PublicationData, ReportingData, ReportingPeriod, ReportingProvider, ReportingState, SeoInsight, SeoKeyword, SettingsData, SettingsMember, SettingsRole, Website, WebsiteDraft } from '../shared/types';
+import type { AgentFixtureData, AgentFixtureTool, BlogDraft, BlogStage, Business, Lead, LeadAssignee, LeadNote, MediaAsset, PublicationData, ReportingData, ReportingPeriod, ReportingProvider, ReportingState, SeoInsight, SeoKeyword, SettingsData, SettingsMember, SettingsRole, Website, WebsiteDraft } from '../shared/types';
 
 export type Workspace = {
   business: Business;
@@ -163,4 +163,23 @@ export const api = {
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ businessId, prompt }),
   }),
+  agentTasks: (businessId: string, websiteId: string) =>
+    request<AgentFixtureData>(`/api/businesses/${businessId}/agent/tasks?websiteId=${encodeURIComponent(websiteId)}`),
+  createAgentTask: (businessId: string, input: {
+    websiteId: string;
+    requestedTool: AgentFixtureTool | string;
+    requestText: string;
+    sourceContent: string;
+    pagePath: string;
+  }) => request<AgentFixtureData>(`/api/businesses/${businessId}/agent/tasks`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(input),
+  }),
+  reviewAgentTask: (businessId: string, taskId: string, action: 'approve' | 'deny' | 'revoke', proposalDigest: string | null) =>
+    request<AgentFixtureData>(`/api/businesses/${businessId}/agent/tasks/${taskId}/${action}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ proposalDigest }),
+    }),
 };

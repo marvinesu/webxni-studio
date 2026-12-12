@@ -14,6 +14,7 @@
     "test:e2e:settings": "node tests/settings-preview.e2e.mjs",
     "test:e2e:reporting": "node tests/reporting-preview.e2e.mjs",
     "test:e2e:publication": "node tests/publication-preview.e2e.mjs",
+    "test:e2e:agent": "node tests/agent-preview.e2e.mjs",
     "deploy": "npm run build && cf deploy"
   },
   "dependencies": {

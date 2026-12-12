@@ -257,6 +257,56 @@ export type PublicationData = {
   permissions: { preparePreview: boolean; approve: boolean; publish: boolean; rollback: boolean };
 };
 
+export type AgentFixtureTool = 'read_site_context' | 'preview_page_change' | 'propose_page_draft';
+export type AgentFixtureTaskStatus = 'proposed' | 'approved' | 'denied' | 'revoked';
+
+export type AgentFixtureProposal = {
+  kind: 'page-draft-proposal';
+  websiteId: string;
+  repository: string;
+  pagePath: string;
+  fields: { pageTitle: string; metaDescription: string; headline: string };
+  sourceExcerpt: string;
+  boundary: string;
+};
+
+export type AgentFixtureTask = {
+  id: string;
+  businessId: string;
+  websiteId: string;
+  websiteName: string;
+  requestedTool: string;
+  toolAllowed: boolean;
+  status: AgentFixtureTaskStatus;
+  requestText: string;
+  pagePath: string;
+  requestDigest: string;
+  proposal: AgentFixtureProposal | null;
+  proposalDigest: string | null;
+  reviewedBy: string | null;
+  reviewedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type AgentFixtureAuditEvent = {
+  id: string;
+  action: string;
+  actorName: string;
+  targetId: string | null;
+  createdAt: string;
+};
+
+export type AgentFixtureData = {
+  fixtureMode: boolean;
+  allowedTools: Array<{ id: AgentFixtureTool; label: string; description: string }>;
+  websites: Array<{ id: string; name: string; repository: string }>;
+  selectedWebsiteId: string;
+  tasks: AgentFixtureTask[];
+  audit: AgentFixtureAuditEvent[];
+  permissions: { request: boolean; review: boolean; revoke: boolean };
+};
+
 export type MediaAsset = {
   id: string;
   mediaType: 'image' | 'video' | 'document';

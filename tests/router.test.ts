@@ -42,6 +42,23 @@ describe('WebXNI Studio API', () => {
     await expect(response.json()).resolves.toMatchObject({ status: 'proposal', businessId: 'daniels' });
   });
 
+  it('fails closed for fixture agent tasks outside isolated test mode', async () => {
+    const read = await handleRequest(
+      new Request('https://studio.webxni.com/api/businesses/daniels/agent/tasks?websiteId=daniels-main'),
+      { APP_ENV: 'development' },
+    );
+    expect(read.status).toBe(403);
+    await expect(read.json()).resolves.toMatchObject({
+      error: 'The fixture agent is available only in an isolated test preview',
+    });
+
+    const apply = await handleRequest(
+      new Request('https://studio.webxni.com/api/businesses/daniels/agent/tasks/abc/fixture-apply', { method: 'POST' }),
+      { APP_ENV: 'development' },
+    );
+    expect(apply.status).toBe(403);
+  });
+
   it('does not accept SEO writes when persistent storage is unavailable', async () => {
     const response = await handleRequest(new Request('https://studio.webxni.com/api/businesses/daniels/seo/keywords', {
       method: 'POST',
