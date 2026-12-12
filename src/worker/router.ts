@@ -435,6 +435,144 @@ async function getSettingsData(env: Env, businessId: string, session: Session) {
   };
 }
 
+interface PublicationWebsiteRow {
+  id: string;
+  name: string;
+  canonical_domain: string;
+  repository_full_name: string;
+  production_branch: string;
+}
+
+interface PublicationRevisionRow {
+  id: string;
+  state: 'draft' | 'preview' | 'approved' | 'published' | 'failed' | 'rolled_back';
+  summary: string;
+  payload_json: string;
+  created_at: string;
+  fixture_commit_sha: string | null;
+  target_branch: string | null;
+  preview_digest: string | null;
+  diff_json: string | null;
+  preview_created_at: string | null;
+  approval_digest: string | null;
+  approved_by_name: string | null;
+  approval_created_at: string | null;
+}
+
+const publicationPermissions = (env: Env, session: Session, businessId: string) => ({
+  preparePreview: env.APP_ENV === 'test' && hasBusinessRole(session, businessId, ['webxni_admin', 'business_owner', 'editor']),
+  approve: env.APP_ENV === 'test' && hasBusinessRole(session, businessId, ['webxni_admin', 'business_owner']),
+  publish: env.APP_ENV === 'test' && hasBusinessRole(session, businessId, ['webxni_admin', 'business_owner']),
+  rollback: env.APP_ENV === 'test' && hasBusinessRole(session, businessId, ['webxni_admin', 'business_owner']),
+});
+
+async function revisionDigest(revisionId: string, repository: string, payloadJson: string) {
+  const input = new TextEncoder().encode(`${revisionId}\n${repository}\n${payloadJson}`);
+  const digest = await crypto.subtle.digest('SHA-256', input);
+  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+async function getPublicationData(env: Env, businessId: string, website: PublicationWebsiteRow, session: Session) {
+  if (!env.WEBXNI_DB) return null;
+  const [revisionResult, releaseResult, attemptResult, auditResult] = await Promise.all([
+    env.WEBXNI_DB.prepare(
+      `SELECT r.id, r.state, r.summary, r.payload_json, r.created_at,
+              p.fixture_commit_sha, p.target_branch, p.revision_digest AS preview_digest,
+              p.diff_json, p.created_at AS preview_created_at,
+              a.revision_digest AS approval_digest, u.display_name AS approved_by_name,
+              a.created_at AS approval_created_at
+       FROM revisions r
+       LEFT JOIN github_fixture_previews p ON p.revision_id = r.id
+       LEFT JOIN github_fixture_approvals a ON a.revision_id = r.id
+       LEFT JOIN users u ON u.id = a.approved_by
+       WHERE r.website_id = ?
+       ORDER BY r.rowid DESC LIMIT 20`,
+    ).bind(website.id).all<PublicationRevisionRow>(),
+    env.WEBXNI_DB.prepare(
+      `SELECT id, revision_id, repository_full_name, fixture_commit_sha, previous_release_id, status, created_at
+       FROM github_fixture_releases WHERE website_id = ? ORDER BY rowid DESC LIMIT 20`,
+    ).bind(website.id).all<{
+      id: string; revision_id: string | null; repository_full_name: string; fixture_commit_sha: string;
+      previous_release_id: string | null; status: 'active' | 'superseded' | 'rolled_back'; created_at: string;
+    }>(),
+    env.WEBXNI_DB.prepare(
+      `SELECT id, revision_id, action, status, error_message, created_at
+       FROM github_fixture_attempts WHERE website_id = ? ORDER BY rowid DESC LIMIT 12`,
+    ).bind(website.id).all<{
+      id: string; revision_id: string | null; action: 'publish' | 'rollback';
+      status: 'succeeded' | 'failed'; error_message: string | null; created_at: string;
+    }>(),
+    env.WEBXNI_DB.prepare(
+      `SELECT a.id, a.action, a.target_id, a.created_at, COALESCE(u.display_name, a.actor_id) AS actor_name
+       FROM audit_events a LEFT JOIN users u ON u.id = a.actor_id
+       WHERE a.business_id = ? AND a.action LIKE 'github_fixture.%'
+         AND json_extract(a.details_json, '$.websiteId') = ?
+       ORDER BY a.rowid DESC LIMIT 16`,
+    ).bind(businessId, website.id).all<{
+      id: string; action: string; target_id: string | null; created_at: string; actor_name: string;
+    }>(),
+  ]);
+
+  const releases = releaseResult.results.map((release) => ({
+    id: release.id,
+    revisionId: release.revision_id,
+    fixtureCommitSha: release.fixture_commit_sha,
+    repository: release.repository_full_name,
+    status: release.status,
+    previousReleaseId: release.previous_release_id,
+    createdAt: release.created_at,
+  }));
+  return {
+    fixtureMode: true,
+    adapterLabel: 'Local GitHub fixture — no remote operations',
+    website: {
+      id: website.id,
+      name: website.name,
+      domain: website.canonical_domain,
+      repository: website.repository_full_name,
+      productionBranch: website.production_branch,
+    },
+    revisions: revisionResult.results.map((revision) => ({
+      id: revision.id,
+      state: revision.state,
+      summary: revision.summary,
+      payload: JSON.parse(revision.payload_json),
+      repository: website.repository_full_name,
+      createdAt: revision.created_at,
+      preview: revision.preview_digest ? {
+        fixtureCommitSha: revision.fixture_commit_sha!,
+        targetBranch: revision.target_branch!,
+        revisionDigest: revision.preview_digest,
+        diff: revision.diff_json ? JSON.parse(revision.diff_json) : [],
+        createdAt: revision.preview_created_at!,
+      } : null,
+      approval: revision.approval_digest ? {
+        approvedBy: revision.approved_by_name ?? 'Unknown approver',
+        revisionDigest: revision.approval_digest,
+        createdAt: revision.approval_created_at!,
+      } : null,
+    })),
+    currentRelease: releases.find((release) => release.status === 'active') ?? null,
+    releases,
+    attempts: attemptResult.results.map((attempt) => ({
+      id: attempt.id,
+      action: attempt.action,
+      status: attempt.status,
+      revisionId: attempt.revision_id,
+      errorMessage: attempt.error_message,
+      createdAt: attempt.created_at,
+    })),
+    audit: auditResult.results.map((event) => ({
+      id: event.id,
+      action: event.action,
+      actorName: event.actor_name,
+      targetId: event.target_id,
+      createdAt: event.created_at,
+    })),
+    permissions: publicationPermissions(env, session, businessId),
+  };
+}
+
 type ReportingProvider = 'search_console' | 'ga4';
 type ReportingPeriod = '7d' | '28d' | '90d';
 type ReportingState = 'connected' | 'disconnected' | 'empty' | 'stale' | 'revoked' | 'error' | 'unavailable';
@@ -587,6 +725,9 @@ export async function handleRequest(request: Request, env: Env = {}): Promise<Re
   const seoKeywordPath = url.pathname.match(/^\/api\/businesses\/([a-z0-9-]+)\/seo\/keywords$/);
   const seoAuditPath = url.pathname.match(/^\/api\/businesses\/([a-z0-9-]+)\/seo\/audit$/);
   const revisionPath = url.pathname.match(/^\/api\/businesses\/([a-z0-9-]+)\/websites\/([a-z0-9-]+)\/revisions$/);
+  const publicationPath = url.pathname.match(/^\/api\/businesses\/([a-z0-9-]+)\/websites\/([a-z0-9-]+)\/publication$/);
+  const fixtureRevisionActionPath = url.pathname.match(/^\/api\/businesses\/([a-z0-9-]+)\/websites\/([a-z0-9-]+)\/revisions\/([a-f0-9-]+)\/fixture-(preview|approve|publish)$/);
+  const fixtureRollbackPath = url.pathname.match(/^\/api\/businesses\/([a-z0-9-]+)\/websites\/([a-z0-9-]+)\/releases\/([a-f0-9-]+)\/fixture-rollback$/);
   const mediaCollectionPath = url.pathname.match(/^\/api\/businesses\/([a-z0-9-]+)\/media$/);
   const mediaContentPath = url.pathname.match(/^\/api\/businesses\/([a-z0-9-]+)\/media\/([a-f0-9-]+)\/content$/);
   const mediaArchivePath = url.pathname.match(/^\/api\/businesses\/([a-z0-9-]+)\/media\/([a-f0-9-]+)\/archive$/);
@@ -608,7 +749,7 @@ export async function handleRequest(request: Request, env: Env = {}): Promise<Re
     return env.ASSETS.fetch(request);
   }
 
-  const isAllowedPost = request.method === 'POST' && (url.pathname === '/api/agent/plan' || seoKeywordPath || seoAuditPath || revisionPath || mediaCollectionPath || mediaArchivePath || blogCollectionPath || blogItemPath || leadItemPath || leadNotePath || settingsMemberCollectionPath || settingsMemberPath || settingsMemberRevokePath || settingsConnectionPath || reportingTestStatePath);
+  const isAllowedPost = request.method === 'POST' && (url.pathname === '/api/agent/plan' || seoKeywordPath || seoAuditPath || revisionPath || fixtureRevisionActionPath || fixtureRollbackPath || mediaCollectionPath || mediaArchivePath || blogCollectionPath || blogItemPath || leadItemPath || leadNotePath || settingsMemberCollectionPath || settingsMemberPath || settingsMemberRevokePath || settingsConnectionPath || reportingTestStatePath);
   if (request.method !== 'GET' && !isAllowedPost) {
     return json({ error: 'Method not allowed' }, 405);
   }
@@ -721,6 +862,207 @@ export async function handleRequest(request: Request, env: Env = {}): Promise<Re
     const run = await runSeoAudits(env, { businessId, runType: 'manual' });
     const insights = await getSeoInsights(env, businessId);
     return json({ run, insights });
+  }
+
+  if (publicationPath || fixtureRevisionActionPath || fixtureRollbackPath) {
+    const match = publicationPath ?? fixtureRevisionActionPath ?? fixtureRollbackPath!;
+    const [, businessId, websiteId] = match;
+    if (!canAccessBusiness(session, businessId)) return json({ error: 'Business access denied' }, 403);
+    if (env.APP_ENV !== 'test') {
+      return json({ error: 'The GitHub fixture adapter is available only in an isolated test preview' }, 403);
+    }
+    if (!env.WEBXNI_DB) return json({ error: 'Publication storage unavailable' }, 503);
+    const website = await env.WEBXNI_DB.prepare(
+      `SELECT id, name, canonical_domain, repository_full_name, production_branch
+       FROM websites WHERE id = ? AND business_id = ?`,
+    ).bind(websiteId, businessId).first<PublicationWebsiteRow>();
+    if (!website) return json({ error: 'Website not found for this business' }, 404);
+
+    if (publicationPath) {
+      const data = await getPublicationData(env, businessId, website, session);
+      return json(data);
+    }
+
+    if (fixtureRevisionActionPath) {
+      const revisionId = fixtureRevisionActionPath[3];
+      const action = fixtureRevisionActionPath[4] as 'preview' | 'approve' | 'publish';
+      if (action === 'preview' && !hasBusinessRole(session, businessId, ['webxni_admin', 'business_owner', 'editor'])) {
+        return json({ error: 'Preview permission denied' }, 403);
+      }
+      if (action !== 'preview' && !hasBusinessRole(session, businessId, ['webxni_admin', 'business_owner'])) {
+        return json({ error: action === 'approve' ? 'Approval permission denied' : 'Publication permission denied' }, 403);
+      }
+      const revision = await env.WEBXNI_DB.prepare(
+        `SELECT r.rowid AS revision_order, r.id, r.state, r.summary, r.payload_json,
+                p.revision_digest AS preview_digest, p.fixture_commit_sha,
+                a.revision_digest AS approval_digest
+         FROM revisions r
+         LEFT JOIN github_fixture_previews p ON p.revision_id = r.id
+         LEFT JOIN github_fixture_approvals a ON a.revision_id = r.id
+         WHERE r.id = ? AND r.website_id = ?`,
+      ).bind(revisionId, websiteId).first<{
+        revision_order: number; id: string; state: string; summary: string; payload_json: string;
+        preview_digest: string | null; fixture_commit_sha: string | null; approval_digest: string | null;
+      }>();
+      if (!revision) return json({ error: 'Revision not found for this website' }, 404);
+      const digest = await revisionDigest(revision.id, website.repository_full_name, revision.payload_json);
+
+      if (action === 'preview') {
+        if (['published', 'rolled_back'].includes(revision.state)) {
+          return json({ error: 'Published history cannot be rebuilt as a new fixture preview' }, 409);
+        }
+        const payload = parseJsonObject(revision.payload_json);
+        const fields = parseJsonObject(typeof payload.fields === 'object' ? JSON.stringify(payload.fields) : '{}');
+        const diff = [
+          { field: 'Page path', before: '(repository baseline)', after: typeof payload.pagePath === 'string' ? payload.pagePath : '' },
+          { field: 'Page title', before: '(repository baseline)', after: typeof fields.pageTitle === 'string' ? fields.pageTitle : '' },
+          { field: 'Meta description', before: '(repository baseline)', after: typeof fields.metaDescription === 'string' ? fields.metaDescription : '' },
+          { field: 'Primary headline', before: '(repository baseline)', after: typeof fields.headline === 'string' ? fields.headline : '' },
+        ].filter((item) => item.after);
+        const fixtureCommitSha = `fixture-${digest.slice(0, 12)}`;
+        await env.WEBXNI_DB.batch([
+          env.WEBXNI_DB.prepare('DELETE FROM github_fixture_approvals WHERE revision_id = ?').bind(revision.id),
+          env.WEBXNI_DB.prepare(
+            `INSERT INTO github_fixture_previews
+             (revision_id, repository_full_name, target_branch, revision_digest, fixture_commit_sha, diff_json, created_by)
+             VALUES (?, ?, ?, ?, ?, ?, ?)
+             ON CONFLICT(revision_id) DO UPDATE SET
+               repository_full_name = excluded.repository_full_name,
+               target_branch = excluded.target_branch,
+               revision_digest = excluded.revision_digest,
+               fixture_commit_sha = excluded.fixture_commit_sha,
+               diff_json = excluded.diff_json,
+               created_by = excluded.created_by,
+               created_at = CURRENT_TIMESTAMP`,
+          ).bind(revision.id, website.repository_full_name, website.production_branch, digest, fixtureCommitSha, JSON.stringify(diff), session.userId),
+          env.WEBXNI_DB.prepare("UPDATE revisions SET state = 'preview', preview_url = ?, commit_sha = ? WHERE id = ?")
+            .bind(`https://preview.invalid/${businessId}/${websiteId}/${revision.id}`, fixtureCommitSha, revision.id),
+          env.WEBXNI_DB.prepare(
+            `INSERT INTO audit_events
+             (id, organization_id, business_id, actor_id, actor_type, action, target_type, target_id, details_json)
+             VALUES (?, 'webxni', ?, ?, 'user', 'github_fixture.preview', 'revision', ?, ?)`,
+          ).bind(crypto.randomUUID(), businessId, session.userId, revision.id, JSON.stringify({ websiteId, repository: website.repository_full_name, digest })),
+        ]);
+        return json(await getPublicationData(env, businessId, website, session));
+      }
+
+      if (!revision.preview_digest || revision.preview_digest !== digest) {
+        return json({ error: 'Build a preview for this exact revision before approval' }, 409);
+      }
+
+      if (action === 'approve') {
+        await env.WEBXNI_DB.batch([
+          env.WEBXNI_DB.prepare(
+            `INSERT INTO github_fixture_approvals (id, revision_id, revision_digest, approved_by)
+             VALUES (?, ?, ?, ?)
+             ON CONFLICT(revision_id) DO UPDATE SET
+               revision_digest = excluded.revision_digest,
+               approved_by = excluded.approved_by,
+               created_at = CURRENT_TIMESTAMP`,
+          ).bind(crypto.randomUUID(), revision.id, digest, session.userId),
+          env.WEBXNI_DB.prepare("UPDATE revisions SET state = 'approved' WHERE id = ?").bind(revision.id),
+          env.WEBXNI_DB.prepare(
+            `INSERT INTO audit_events
+             (id, organization_id, business_id, actor_id, actor_type, action, target_type, target_id, details_json)
+             VALUES (?, 'webxni', ?, ?, 'user', 'github_fixture.approval', 'revision', ?, ?)`,
+          ).bind(crypto.randomUUID(), businessId, session.userId, revision.id, JSON.stringify({ websiteId, repository: website.repository_full_name, digest })),
+        ]);
+        return json(await getPublicationData(env, businessId, website, session));
+      }
+
+      if (!revision.approval_digest || revision.approval_digest !== digest || revision.state !== 'approved') {
+        return json({ error: 'Publication requires approval of this exact revision' }, 409);
+      }
+      const newerRevision = await env.WEBXNI_DB.prepare(
+        'SELECT id FROM revisions WHERE website_id = ? AND rowid > ? ORDER BY rowid DESC LIMIT 1',
+      ).bind(websiteId, revision.revision_order).first<{ id: string }>();
+      if (newerRevision) {
+        return json({ error: 'A newer draft exists. Preview and approve the latest revision before publication' }, 409);
+      }
+      const currentRelease = await env.WEBXNI_DB.prepare(
+        "SELECT id FROM github_fixture_releases WHERE website_id = ? AND status = 'active'",
+      ).bind(websiteId).first<{ id: string }>();
+      const body = (await request.json().catch(() => null)) as { simulateFailure?: boolean } | null;
+      if (body?.simulateFailure === true) {
+        const attemptId = crypto.randomUUID();
+        const errorMessage = 'Controlled fixture failure: remote publication was not attempted.';
+        await env.WEBXNI_DB.batch([
+          env.WEBXNI_DB.prepare(
+            `INSERT INTO github_fixture_attempts
+             (id, website_id, revision_id, action, status, from_release_id, actor_id, error_message)
+             VALUES (?, ?, ?, 'publish', 'failed', ?, ?, ?)`,
+          ).bind(attemptId, websiteId, revision.id, currentRelease?.id ?? null, session.userId, errorMessage),
+          env.WEBXNI_DB.prepare(
+            `INSERT INTO audit_events
+             (id, organization_id, business_id, actor_id, actor_type, action, target_type, target_id, details_json)
+             VALUES (?, 'webxni', ?, ?, 'user', 'github_fixture.publication_failed', 'revision', ?, ?)`,
+          ).bind(crypto.randomUUID(), businessId, session.userId, revision.id, JSON.stringify({ websiteId, repository: website.repository_full_name, preservedReleaseId: currentRelease?.id ?? null })),
+        ]);
+        return json({ ...(await getPublicationData(env, businessId, website, session))!, outcome: 'failed' });
+      }
+
+      const releaseId = crypto.randomUUID();
+      const attemptId = crypto.randomUUID();
+      const statements = [];
+      if (currentRelease) {
+        statements.push(env.WEBXNI_DB.prepare("UPDATE github_fixture_releases SET status = 'superseded' WHERE id = ?").bind(currentRelease.id));
+      }
+      statements.push(
+        env.WEBXNI_DB.prepare(
+          `INSERT INTO github_fixture_releases
+           (id, website_id, revision_id, repository_full_name, fixture_commit_sha, previous_release_id, status, created_by)
+           VALUES (?, ?, ?, ?, ?, ?, 'active', ?)`,
+        ).bind(releaseId, websiteId, revision.id, website.repository_full_name, revision.fixture_commit_sha!, currentRelease?.id ?? null, session.userId),
+        env.WEBXNI_DB.prepare(
+          `INSERT INTO github_fixture_attempts
+           (id, website_id, revision_id, action, status, from_release_id, to_release_id, actor_id)
+           VALUES (?, ?, ?, 'publish', 'succeeded', ?, ?, ?)`,
+        ).bind(attemptId, websiteId, revision.id, currentRelease?.id ?? null, releaseId, session.userId),
+        env.WEBXNI_DB.prepare("UPDATE revisions SET state = 'published', published_at = CURRENT_TIMESTAMP WHERE id = ?").bind(revision.id),
+        env.WEBXNI_DB.prepare(
+          `INSERT INTO audit_events
+           (id, organization_id, business_id, actor_id, actor_type, action, target_type, target_id, details_json)
+           VALUES (?, 'webxni', ?, ?, 'user', 'github_fixture.publication', 'release', ?, ?)`,
+        ).bind(crypto.randomUUID(), businessId, session.userId, releaseId, JSON.stringify({ websiteId, repository: website.repository_full_name, revisionId: revision.id, previousReleaseId: currentRelease?.id ?? null })),
+      );
+      await env.WEBXNI_DB.batch(statements);
+      return json({ ...(await getPublicationData(env, businessId, website, session))!, outcome: 'published' });
+    }
+
+    if (!hasBusinessRole(session, businessId, ['webxni_admin', 'business_owner'])) {
+      return json({ error: 'Rollback permission denied' }, 403);
+    }
+    const releaseId = fixtureRollbackPath![3];
+    const release = await env.WEBXNI_DB.prepare(
+      `SELECT id, revision_id, previous_release_id FROM github_fixture_releases
+       WHERE id = ? AND website_id = ? AND status = 'active'`,
+    ).bind(releaseId, websiteId).first<{ id: string; revision_id: string | null; previous_release_id: string | null }>();
+    if (!release) return json({ error: 'Active release not found for this website' }, 404);
+    if (!release.previous_release_id) return json({ error: 'No prior good fixture release is available for rollback' }, 409);
+    const priorRelease = await env.WEBXNI_DB.prepare(
+      'SELECT id FROM github_fixture_releases WHERE id = ? AND website_id = ?',
+    ).bind(release.previous_release_id, websiteId).first<{ id: string }>();
+    if (!priorRelease) return json({ error: 'Prior fixture release is unavailable' }, 409);
+    const attemptId = crypto.randomUUID();
+    const statements = [
+      env.WEBXNI_DB.prepare("UPDATE github_fixture_releases SET status = 'rolled_back', rolled_back_at = CURRENT_TIMESTAMP WHERE id = ?").bind(release.id),
+      env.WEBXNI_DB.prepare("UPDATE github_fixture_releases SET status = 'active' WHERE id = ?").bind(priorRelease.id),
+      env.WEBXNI_DB.prepare(
+        `INSERT INTO github_fixture_attempts
+         (id, website_id, revision_id, action, status, from_release_id, to_release_id, actor_id)
+         VALUES (?, ?, ?, 'rollback', 'succeeded', ?, ?, ?)`,
+      ).bind(attemptId, websiteId, release.revision_id, release.id, priorRelease.id, session.userId),
+      env.WEBXNI_DB.prepare(
+        `INSERT INTO audit_events
+         (id, organization_id, business_id, actor_id, actor_type, action, target_type, target_id, details_json)
+         VALUES (?, 'webxni', ?, ?, 'user', 'github_fixture.rollback', 'release', ?, ?)`,
+      ).bind(crypto.randomUUID(), businessId, session.userId, release.id, JSON.stringify({ websiteId, repository: website.repository_full_name, restoredReleaseId: priorRelease.id })),
+    ];
+    if (release.revision_id) {
+      statements.push(env.WEBXNI_DB.prepare("UPDATE revisions SET state = 'rolled_back' WHERE id = ?").bind(release.revision_id));
+    }
+    await env.WEBXNI_DB.batch(statements);
+    return json(await getPublicationData(env, businessId, website, session));
   }
 
   if (revisionPath) {

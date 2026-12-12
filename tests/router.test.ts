@@ -86,6 +86,27 @@ describe('WebXNI Studio API', () => {
     await expect(response.json()).resolves.toMatchObject({ error: 'Revision storage unavailable' });
   });
 
+  it('fails closed for the GitHub fixture adapter outside isolated test mode', async () => {
+    const read = await handleRequest(
+      new Request('https://studio.webxni.com/api/businesses/daniels/websites/daniels-main/publication'),
+      { APP_ENV: 'development' },
+    );
+    expect(read.status).toBe(403);
+    await expect(read.json()).resolves.toMatchObject({
+      error: 'The GitHub fixture adapter is available only in an isolated test preview',
+    });
+
+    const publish = await handleRequest(
+      new Request('https://studio.webxni.com/api/businesses/daniels/websites/daniels-main/revisions/abc/fixture-publish', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ simulateFailure: false }),
+      }),
+      { APP_ENV: 'development' },
+    );
+    expect(publish.status).toBe(403);
+  });
+
   it('fails safely when media storage is unavailable', async () => {
     const response = await handleRequest(
       new Request('https://studio.webxni.com/api/businesses/daniels/media'),

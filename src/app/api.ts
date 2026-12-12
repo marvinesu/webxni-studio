@@ -1,4 +1,4 @@
-import type { BlogDraft, BlogStage, Business, Lead, LeadAssignee, LeadNote, MediaAsset, ReportingData, ReportingPeriod, ReportingProvider, ReportingState, SeoInsight, SeoKeyword, SettingsData, SettingsMember, SettingsRole, Website, WebsiteDraft } from '../shared/types';
+import type { BlogDraft, BlogStage, Business, Lead, LeadAssignee, LeadNote, MediaAsset, PublicationData, ReportingData, ReportingPeriod, ReportingProvider, ReportingState, SeoInsight, SeoKeyword, SettingsData, SettingsMember, SettingsRole, Website, WebsiteDraft } from '../shared/types';
 
 export type Workspace = {
   business: Business;
@@ -129,6 +129,20 @@ export const api = {
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(input),
   }),
+  publication: (businessId: string, websiteId: string) =>
+    request<PublicationData>(`/api/businesses/${businessId}/websites/${websiteId}/publication`),
+  prepareFixturePreview: (businessId: string, websiteId: string, revisionId: string) =>
+    request<PublicationData>(`/api/businesses/${businessId}/websites/${websiteId}/revisions/${revisionId}/fixture-preview`, { method: 'POST' }),
+  approveFixtureRevision: (businessId: string, websiteId: string, revisionId: string) =>
+    request<PublicationData>(`/api/businesses/${businessId}/websites/${websiteId}/revisions/${revisionId}/fixture-approve`, { method: 'POST' }),
+  publishFixtureRevision: (businessId: string, websiteId: string, revisionId: string, simulateFailure = false) =>
+    request<PublicationData & { outcome?: 'failed' | 'published' }>(`/api/businesses/${businessId}/websites/${websiteId}/revisions/${revisionId}/fixture-publish`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ simulateFailure }),
+    }),
+  rollbackFixtureRelease: (businessId: string, websiteId: string, releaseId: string) =>
+    request<PublicationData>(`/api/businesses/${businessId}/websites/${websiteId}/releases/${releaseId}/fixture-rollback`, { method: 'POST' }),
   media: (businessId: string) => request<{ assets: MediaAsset[] }>(`/api/businesses/${businessId}/media`),
   uploadMedia: (businessId: string, file: File, altText: string) => {
     const body = new FormData();

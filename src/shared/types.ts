@@ -187,9 +187,11 @@ export type SeoInsight = {
   checkedAt: string;
 };
 
+export type WebsiteRevisionState = 'draft' | 'preview' | 'approved' | 'published' | 'failed' | 'rolled_back';
+
 export type WebsiteDraft = {
   id: string;
-  state: 'draft';
+  state: WebsiteRevisionState;
   summary: string;
   payload: {
     kind: 'page-content';
@@ -198,6 +200,61 @@ export type WebsiteDraft = {
     website: { id: string; domain: string; repository: string; adapter: string };
   };
   createdAt: string;
+};
+
+export type PublicationRevision = WebsiteDraft & {
+  repository: string;
+  preview: null | {
+    fixtureCommitSha: string;
+    targetBranch: string;
+    revisionDigest: string;
+    diff: Array<{ field: string; before: string; after: string }>;
+    createdAt: string;
+  };
+  approval: null | {
+    approvedBy: string;
+    revisionDigest: string;
+    createdAt: string;
+  };
+};
+
+export type PublicationRelease = {
+  id: string;
+  revisionId: string | null;
+  fixtureCommitSha: string;
+  repository: string;
+  status: 'active' | 'superseded' | 'rolled_back';
+  previousReleaseId: string | null;
+  createdAt: string;
+};
+
+export type PublicationAttempt = {
+  id: string;
+  action: 'publish' | 'rollback';
+  status: 'succeeded' | 'failed';
+  revisionId: string | null;
+  errorMessage: string | null;
+  createdAt: string;
+};
+
+export type PublicationAuditEvent = {
+  id: string;
+  action: string;
+  actorName: string;
+  targetId: string | null;
+  createdAt: string;
+};
+
+export type PublicationData = {
+  fixtureMode: boolean;
+  adapterLabel: string;
+  website: { id: string; name: string; domain: string; repository: string; productionBranch: string };
+  revisions: PublicationRevision[];
+  currentRelease: PublicationRelease | null;
+  releases: PublicationRelease[];
+  attempts: PublicationAttempt[];
+  audit: PublicationAuditEvent[];
+  permissions: { preparePreview: boolean; approve: boolean; publish: boolean; rollback: boolean };
 };
 
 export type MediaAsset = {

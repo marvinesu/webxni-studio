@@ -4,7 +4,7 @@ import {
   BlogIcon, CheckIcon, ChevronIcon, CloseIcon, ExternalIcon, GlobeIcon,
   ImageIcon, LeadsIcon, MenuIcon, SettingsIcon, SparkIcon,
 } from './icons';
-import type { BlogDraft, BlogStage, Business, Lead, LeadNote, MediaAsset, ReportingData, ReportingPeriod, ReportingProvider, ReportingState, SeoInsight, SeoKeyword, SettingsData, SettingsRole, Website, WebsiteDraft } from '../shared/types';
+import type { BlogDraft, BlogStage, Business, Lead, LeadNote, MediaAsset, PublicationData, PublicationRevision, ReportingData, ReportingPeriod, ReportingProvider, ReportingState, SeoInsight, SeoKeyword, SettingsData, SettingsRole, Website, WebsiteDraft } from '../shared/types';
 
 type Section = 'website' | 'media' | 'blog' | 'leads' | 'settings';
 
@@ -144,7 +144,7 @@ function WebsiteSection({ workspace }: { workspace: Workspace }) {
   return <>
     <PageHeader eyebrow="Independent websites" title="Website workspace" description="Edit safely, preview every change, and publish through GitHub when it is ready." action={<button className="primary-button" onClick={() => workspace.websites[0] && openEditor(workspace.websites[0].id)}><span>＋</span> New draft</button>} />
     <div className="metric-grid">
-      <Metric label="Websites" value={String(workspace.websites.length)} detail="Connected to GitHub" />
+      <Metric label="Websites" value={String(workspace.websites.length)} detail="Repository targets mapped" />
       <Metric label="Pending changes" value="0" detail="Everything is published" tone="green" />
       <Metric label="Last deployment" value="Healthy" detail="Production verified" tone="green" />
       <Metric label="Account profile" value="Ready" detail={`${workspace.business.industry} skills loaded`} tone="gold" />
@@ -213,7 +213,7 @@ function WebsiteEditor({ businessId, website, onClose }: { businessId: string; w
 
   return <section className="panel website-editor" id="website-editor">
     <div className="editor-heading"><div><span className="eyebrow">Safe draft editor</span><h2>{website.name}</h2><p>{website.domain} · {website.adapter.replace('-', ' ')} · {website.repository}</p></div><div><a className="secondary-button" href={`https://${website.domain}`} target="_blank" rel="noreferrer">View live site <ExternalIcon /></a><button className="icon-button" onClick={onClose} aria-label="Close editor"><CloseIcon /></button></div></div>
-    <div className="editor-notice"><strong>Draft only</strong><span>This saves a structured revision in Studio. It does not change GitHub or the live website until preview and approval are implemented.</span></div>
+    <div className="editor-notice"><strong>Safe revision</strong><span>This saves a structured revision in Studio. The local fixture workflow below can preview, approve, publish and roll back without contacting GitHub or the live website.</span></div>
     <form className="editor-form" onSubmit={saveDraft}>
       <label><span>Page path</span><input value={pagePath} onChange={(event) => setPagePath(event.target.value)} placeholder="/services/emergency-locksmith" required /></label>
       <label><span>Page title</span><input value={pageTitle} onChange={(event) => setPageTitle(event.target.value)} maxLength={160} required /><small>{pageTitle.length}/160</small></label>
@@ -224,7 +224,111 @@ function WebsiteEditor({ businessId, website, onClose }: { businessId: string; w
       {savedDraft && <div className="editor-success"><CheckIcon /><div><strong>Draft saved</strong><span>Revision {savedDraft.id.slice(0, 8)} is recorded with an audit event.</span></div></div>}
       <div className="editor-actions"><button type="button" className="secondary-button" onClick={onClose}>Close</button><button className="primary-button" disabled={saving || summary.trim().length < 5}>{saving ? 'Saving…' : 'Save draft'}</button></div>
     </form>
+    <PublicationWorkflow businessId={businessId} website={website} refreshKey={savedDraft?.id ?? ''} />
   </section>;
+}
+
+function PublicationWorkflow({ businessId, website, refreshKey }: { businessId: string; website: Website; refreshKey: string }) {
+  const [data, setData] = useState<PublicationData | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [workingId, setWorkingId] = useState('');
+  const [message, setMessage] = useState('');
+  const [error, setError] = useState('');
+  const [simulateFailure, setSimulateFailure] = useState(false);
+
+  async function load() {
+    setLoading(true);
+    setError('');
+    try {
+      setData(await api.publication(businessId, website.id));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Unable to load publication workflow');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => { void load(); }, [businessId, website.id, refreshKey]);
+
+  async function run(revision: PublicationRevision, action: 'preview' | 'approve' | 'publish') {
+    setWorkingId(`${revision.id}:${action}`);
+    setMessage('');
+    setError('');
+    try {
+      let result: PublicationData & { outcome?: 'failed' | 'published' };
+      if (action === 'preview') result = await api.prepareFixturePreview(businessId, website.id, revision.id);
+      else if (action === 'approve') result = await api.approveFixtureRevision(businessId, website.id, revision.id);
+      else result = await api.publishFixtureRevision(businessId, website.id, revision.id, simulateFailure);
+      setData(result);
+      if (action === 'preview') setMessage('Fixture preview and repository-targeted diff created. Nothing was sent to GitHub.');
+      else if (action === 'approve') setMessage('Exact revision approved and recorded in the audit log.');
+      else if (result.outcome === 'failed') setMessage('Controlled fixture failure recorded. The previous release remains active.');
+      else setMessage('Fixture publication recorded. No remote repository or live website changed.');
+      setSimulateFailure(false);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Publication workflow failed safely');
+      await load();
+    } finally {
+      setWorkingId('');
+    }
+  }
+
+  async function rollback() {
+    if (!data?.currentRelease) return;
+    setWorkingId(`${data.currentRelease.id}:rollback`);
+    setMessage('');
+    setError('');
+    try {
+      setData(await api.rollbackFixtureRelease(businessId, website.id, data.currentRelease.id));
+      setMessage('Rollback recorded. The prior good fixture release is active again.');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Rollback failed safely');
+    } finally {
+      setWorkingId('');
+    }
+  }
+
+  return <div className="publication-workflow">
+    <div className="publication-heading">
+      <div><span className="eyebrow">GitHub-safe workflow</span><h3>Repository preview & publication</h3><p>Every action is scoped to <strong>{website.repository}</strong>.</p></div>
+      <span className="fixture-badge">Local fixture — no remote operations</span>
+    </div>
+    {loading && <div className="publication-empty">Loading persisted revisions…</div>}
+    {error && <div className="editor-error publication-feedback">{error}</div>}
+    {message && <div className="editor-success publication-feedback"><CheckIcon /><div><strong>Workflow updated</strong><span>{message}</span></div></div>}
+    {!loading && data && <>
+      <div className="release-summary">
+        <div><span>Repository</span><strong>{data.website.repository}</strong><small>Branch: {data.website.productionBranch}</small></div>
+        <div><span>Current fixture release</span><strong>{data.currentRelease?.fixtureCommitSha ?? 'No release recorded'}</strong><small>{data.currentRelease ? `Release ${data.currentRelease.id.slice(0, 8)}` : 'A prior good release is required for rollback'}</small></div>
+        {data.currentRelease?.previousReleaseId && data.permissions.rollback && <button className="secondary-button" onClick={rollback} disabled={Boolean(workingId)}>Roll back to prior fixture release</button>}
+      </div>
+      <div className="publication-list">
+        {data.revisions.map((revision) => <article className="publication-revision" key={revision.id}>
+          <header><div><strong>{revision.summary}</strong><span>Revision {revision.id.slice(0, 8)} · {revision.repository}</span></div><b className={`publication-state publication-state--${revision.state}`}>{revision.state}</b></header>
+          {revision.preview ? <>
+            <div className="preview-meta"><span>Fixture commit <strong>{revision.preview.fixtureCommitSha}</strong></span><span>Digest <strong>{revision.preview.revisionDigest.slice(0, 12)}</strong></span>{revision.approval && <span>Approved by <strong>{revision.approval.approvedBy}</strong></span>}</div>
+            <div className="fixture-diff" aria-label={`Diff for revision ${revision.id.slice(0, 8)}`}>
+              {revision.preview.diff.map((item) => <div key={item.field}><strong>{item.field}</strong><del>{item.before}</del><ins>{item.after}</ins></div>)}
+            </div>
+          </> : <p className="publication-note">No preview exists for this revision.</p>}
+          <footer>
+            {!revision.preview && data.permissions.preparePreview && <button className="secondary-button" onClick={() => run(revision, 'preview')} disabled={Boolean(workingId)}>Build fixture preview</button>}
+            {revision.preview && !revision.approval && data.permissions.approve && <button className="secondary-button" onClick={() => run(revision, 'approve')} disabled={Boolean(workingId)}>Approve exact revision</button>}
+            {revision.preview && !revision.approval && !data.permissions.approve && <span>Owner approval required</span>}
+            {revision.state === 'approved' && data.permissions.publish && <>
+              <label className="failure-toggle"><input type="checkbox" checked={simulateFailure} onChange={(event) => setSimulateFailure(event.target.checked)} /> Simulate controlled failure</label>
+              <button className="primary-button" onClick={() => run(revision, 'publish')} disabled={Boolean(workingId)}>Publish fixture revision</button>
+            </>}
+          </footer>
+        </article>)}
+        {data.revisions.length === 0 && <div className="publication-empty">Save a draft above to begin the fixture workflow.</div>}
+      </div>
+      <div className="publication-history">
+        <div><h4>Attempts</h4>{data.attempts.slice(0, 5).map((attempt) => <p key={attempt.id}><b>{attempt.action}</b><span>{attempt.status}</span><small>{attempt.errorMessage ?? attempt.createdAt}</small></p>)}{data.attempts.length === 0 && <small>No publication attempts yet.</small>}</div>
+        <div><h4>Audit</h4>{data.audit.slice(0, 6).map((event) => <p key={event.id}><b>{event.action.replace('github_fixture.', '')}</b><span>{event.actorName}</span><small>{event.createdAt}</small></p>)}{data.audit.length === 0 && <small>No workflow audit events yet.</small>}</div>
+      </div>
+    </>}
+  </div>;
 }
 
 function SeoMonitor({ workspace }: { workspace: Workspace }) {

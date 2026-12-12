@@ -104,15 +104,16 @@ Use a GitHub App, not personal access tokens. Preserve base SHA checks so concur
 - Preview-only lead inbox supports detail, status, assignment, internal notes, owner/admin CSV export and audit events. Migration `0006` is not applied to production yet.
 - Local private Settings preview supports scoped team membership, administrator-only owner changes, owner/editor boundaries, immediate revocation, audit history and a mock OAuth lifecycle without real tokens.
 - Local private reporting preview supports explicit website-to-property mappings for Search Console and GA4, independent metric definitions, 7/28/90-day filters, freshness/error/revocation states and tenant-scoped read access. It uses fixture data only and never handles Google credentials.
-- `x-webxni-test-user-id`, fictitious businesses, the OAuth simulator and reporting fixture mutations must remain reachable only when `APP_ENV=test`; never enable them in preview or production modes.
-- Repeatable Chromium UI checks cover Blog, Leads, Settings and reporting flows with fictitious data and business-isolation assertions.
-- Tests cover health, fail-closed production access, tenant isolation, unknown businesses, safe agent proposals and unavailable blog, lead and reporting storage.
+- Local private GitHub publication preview supports repository-targeted diffs, exact-revision approval, simulated publication failure/success, persisted release status and audited rollback to the prior good fixture release. It never contacts GitHub or a deployment provider.
+- `x-webxni-test-user-id`, fictitious businesses, the OAuth simulator, reporting fixture mutations and GitHub fixture adapter must remain reachable only when `APP_ENV=test`; never enable them in preview or production modes.
+- Repeatable Chromium UI checks cover Blog, Leads, Settings, reporting and fixture publication flows with fictitious data and business-isolation assertions.
+- Tests cover health, fail-closed production access, tenant isolation, unknown businesses, safe agent proposals, unavailable blog/lead/reporting storage and fixture-adapter denial outside test mode.
 
 ## Near-term priorities
 
-1. Connect a WebXNI GitHub App and authorize pilot repositories.
+1. Replace the validated local fixture adapter with a WebXNI GitHub App only after repository authorization, base-SHA concurrency, preview deployment and rollback checks receive a separate review.
 2. Add `webxni.site.json` to Daniel's and Cali View Builders.
-3. Connect persisted page and blog drafts to repository previews before enabling any publication action.
+3. Extend the validated page-revision workflow to blog revisions; keep all real publication actions disabled until the GitHub App milestone is authorized.
 4. Replace the validated reporting fixture adapter with read-only Google OAuth, explicit property discovery and verified Search Console/GA4 snapshots.
 5. Add page-level crawling, internal-link analysis and Core Web Vitals to the optimizer.
 6. Add image variants, duplicate detection and website usage references to the working R2 library.

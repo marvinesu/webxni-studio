@@ -6,6 +6,7 @@ WebXNI Studio is the independent management channel for WebXNI-built websites. I
 
 - Business selector with isolated account context.
 - Website editor that stores structured, audited D1 revisions in draft state without touching the live site.
+- Test-only GitHub fixture workflow that turns an existing revision into a repository-targeted diff, requires exact-revision approval, records simulated publication status and can auditably restore the prior good fixture release.
 - Tenant-scoped media library with validated uploads to R2, D1 metadata, protected previews and recoverable archive.
 - Tenant-scoped blog workspace with persistent D1 ideas, research notes, source URLs, SEO briefs, article content and draft-stage transitions.
 - Tenant-scoped lead inbox with contact detail, pipeline status, assignment, internal notes, protected CSV export and audit events.
@@ -45,6 +46,7 @@ WEBXNI_PREVIEW_URL=https://preview.example npm run test:e2e:blog
 WEBXNI_PREVIEW_URL=https://preview.example npm run test:e2e:leads
 WEBXNI_PREVIEW_URL=http://127.0.0.1:3000 npm run test:e2e:settings
 WEBXNI_PREVIEW_URL=http://127.0.0.1:3000 npm run test:e2e:reporting
+WEBXNI_PREVIEW_URL=http://127.0.0.1:3000 npm run test:e2e:publication
 ```
 
 ## Cloudflare deployment status
@@ -62,6 +64,7 @@ Cloudflare now has separate preview and production resources:
 - Migrations `0001_initial.sql` through `0005_media_library.sql` are applied to both databases.
 - `0006_lead_operations.sql` is applied to preview only while the Leads workflow is validated; production has not changed.
 - `0007_reporting_integrations.sql` is validated locally only; it has not been applied to preview or production.
+- `0008_github_fixture_publication.sql` is validated locally only; it has not been applied to preview or production.
 - Settings role and mock OAuth flows are validated only in the local `settings-test` mode. No Settings code or test identity was deployed remotely.
 - Preview mode binds only the preview resources; production mode binds only the production resources.
 - Production is deployed at `studio.webxni.com` behind Cloudflare Access.
@@ -76,6 +79,6 @@ Do not add placeholder production IDs or secrets to `wrangler.jsonc`.
 
 ## Current safety boundary
 
-Website drafts, blog research/content, SEO monitoring, media uploads and preview lead operations use authenticated mutations with business scoping and audit events. Lead export is limited to owners and WebXNI administrators. Settings enforces server-side owner/admin boundaries; role changes, revocation and connections are audited without returning secret references. The impersonation header and OAuth simulator are accepted only when `APP_ENV=test`. Blog stages deliberately stop at review: there is no publish action. The agent endpoint still returns proposals only. GitHub writes and production publishing remain disabled until their permission, validation and rollback boundaries are implemented.
+Website drafts, blog research/content, SEO monitoring, media uploads and preview lead operations use authenticated mutations with business scoping and audit events. Lead export is limited to owners and WebXNI administrators. Settings enforces server-side owner/admin boundaries; role changes, revocation and connections are audited without returning secret references. The impersonation header, OAuth simulator, reporting fixtures and GitHub fixture adapter are accepted only when `APP_ENV=test`. The fixture adapter derives the repository from the scoped website, permits editors to prepare previews, restricts approval/publication/rollback to owners and administrators, rejects stale or unapproved revisions and preserves the current release after a controlled failure. Blog stages deliberately stop at review. The agent endpoint still returns proposals only. Real GitHub writes and production publishing remain disabled.
 
 Live form intake, notification delivery and retry logs remain unresolved Leads follow-ups. Search Console and GA4 now have a tenant-scoped local fixture adapter and UI, but real OAuth, property discovery, refresh jobs and verified Google data have not started.
