@@ -3,6 +3,7 @@ import { chromium } from 'playwright-core';
 
 const baseUrl = process.env.WEBXNI_PREVIEW_URL;
 if (!baseUrl) throw new Error('WEBXNI_PREVIEW_URL is required');
+const runKey = Date.now().toString(36);
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH ?? '/usr/bin/chromium', headless: true });
 
 async function selectBusiness(page, businessId) {
@@ -43,7 +44,7 @@ try {
   await admin.getByText('Local fixture — no remote operations', { exact: true }).waitFor();
   await admin.getByText('fixture-baseline-good', { exact: true }).waitFor();
 
-  const summaryA = 'Fixture revision A for exact approval';
+  const summaryA = `Fixture revision A for exact approval ${runKey}`;
   let cardA = await saveDraft(admin, summaryA, 'Fictitious Alpha A');
   await cardA.getByRole('button', { name: 'Build fixture preview' }).click();
   await cardA.getByText(/Fixture commit/).waitFor();
@@ -62,7 +63,7 @@ try {
   await cardA.getByRole('button', { name: 'Approve exact revision' }).click();
   await admin.getByText('Exact revision approved and recorded in the audit log.', { exact: true }).waitFor();
 
-  const summaryB = 'Fixture revision B supersedes approved draft';
+  const summaryB = `Fixture revision B supersedes approved draft ${runKey}`;
   let cardB = await saveDraft(admin, summaryB, 'Fictitious Alpha B');
   const staleApproval = await admin.request.post(
     `${baseUrl}/api/businesses/demo-alpha/websites/demo-alpha-main/revisions/${revisionA.id}/fixture-publish`,

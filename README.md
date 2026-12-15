@@ -44,6 +44,7 @@ Deployed preview UI checks use the system Chromium browser and require an explic
 ```sh
 WEBXNI_PREVIEW_URL=https://preview.example npm run test:e2e:blog
 WEBXNI_PREVIEW_URL=https://preview.example npm run test:e2e:leads
+WEBXNI_PREVIEW_URL=http://127.0.0.1:3000 npm run test:e2e:media
 WEBXNI_PREVIEW_URL=http://127.0.0.1:3000 npm run test:e2e:settings
 WEBXNI_PREVIEW_URL=http://127.0.0.1:3000 npm run test:e2e:reporting
 WEBXNI_PREVIEW_URL=http://127.0.0.1:3000 npm run test:e2e:publication

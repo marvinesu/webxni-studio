@@ -231,6 +231,66 @@ const byBusiness = <T extends { businessId: string }>(rows: T[], businessId: str
 const businessCatalog = (env: Env) => env.APP_ENV === 'test' ? [...businesses, ...settingsTestBusinesses] : businesses;
 const websiteCatalog = (env: Env) => env.APP_ENV === 'test' ? [...websites, ...settingsTestWebsites] : websites;
 
+async function ensureTestFixtures(env: Env) {
+  if (env.APP_ENV !== 'test' || !env.WEBXNI_DB) return;
+  await env.WEBXNI_DB.batch([
+    env.WEBXNI_DB.prepare(
+      "INSERT OR IGNORE INTO organizations (id, name, slug) VALUES ('webxni', 'WebXNI', 'webxni')",
+    ),
+    env.WEBXNI_DB.prepare(
+      "INSERT OR IGNORE INTO users (id, email, display_name, status) VALUES ('user-webxni-admin', 'admin@example.test', 'Fictitious WebXNI Admin', 'active')",
+    ),
+    env.WEBXNI_DB.prepare(
+      "INSERT OR IGNORE INTO memberships (id, user_id, business_id, organization_id, role) VALUES ('membership-webxni-admin', 'user-webxni-admin', NULL, 'webxni', 'webxni_admin')",
+    ),
+    env.WEBXNI_DB.prepare(
+      `INSERT OR IGNORE INTO businesses (id, organization_id, name, slug, industry, status) VALUES
+       ('demo-alpha', 'webxni', 'Fictitious Alpha Services', 'demo-alpha', 'Test Services', 'active'),
+       ('demo-beta', 'webxni', 'Fictitious Beta Works', 'demo-beta', 'Test Services', 'active')`,
+    ),
+    env.WEBXNI_DB.prepare(
+      `INSERT OR IGNORE INTO websites
+       (id, business_id, name, canonical_domain, repository_full_name, adapter, cloudflare_project, status) VALUES
+       ('demo-alpha-main', 'demo-alpha', 'Fictitious Alpha Site', 'alpha.example.test', 'example/fictitious-alpha', 'astro-structured', 'fixture-alpha', 'setup'),
+       ('demo-alpha-secondary', 'demo-alpha', 'Fictitious Alpha Local', 'local.alpha.example.test', 'example/fictitious-alpha-local', 'astro-structured', 'fixture-alpha-local', 'setup'),
+       ('demo-beta-main', 'demo-beta', 'Fictitious Beta Site', 'beta.example.test', 'example/fictitious-beta', 'astro-structured', 'fixture-beta', 'setup')`,
+    ),
+    ...[
+      ['fixture-report-editor', 'report-editor@example.test', 'Fictitious Report Editor'],
+      ['fixture-github-editor', 'github-editor@example.test', 'Fictitious GitHub Editor'],
+      ['fixture-github-owner', 'github-owner@example.test', 'Fictitious GitHub Owner'],
+      ['fixture-agent-editor', 'agent-editor@example.test', 'Fictitious Agent Editor'],
+      ['fixture-agent-owner', 'agent-owner@example.test', 'Fictitious Agent Owner'],
+      ['fixture-agent-revoked', 'agent-revoked@example.test', 'Fictitious Revoked Agent'],
+    ].map(([id, email, name]) => env.WEBXNI_DB!.prepare(
+      "INSERT OR IGNORE INTO users (id, email, display_name, status) VALUES (?, ?, ?, 'active')",
+    ).bind(id, email, name)),
+    ...[
+      ['membership-report-editor', 'fixture-report-editor', 'editor'],
+      ['membership-github-editor', 'fixture-github-editor', 'editor'],
+      ['membership-github-owner', 'fixture-github-owner', 'business_owner'],
+      ['membership-agent-editor', 'fixture-agent-editor', 'editor'],
+      ['membership-agent-owner', 'fixture-agent-owner', 'business_owner'],
+    ].map(([id, userId, role]) => env.WEBXNI_DB!.prepare(
+      `INSERT OR IGNORE INTO memberships (id, user_id, business_id, organization_id, role)
+       VALUES (?, ?, 'demo-alpha', 'webxni', ?)`,
+    ).bind(id, userId, role)),
+    env.WEBXNI_DB.prepare(
+      `INSERT OR IGNORE INTO leads
+       (id, business_id, website_id, status, source, name, email, service, message)
+       VALUES ('fixture-lead-daniels', 'daniels', 'daniels-main', 'new', 'Isolated test fixture',
+               'Fictitious Preview Lead', 'preview-lead@example.com', 'Synthetic verification',
+               'No customer submitted this record.')`,
+    ),
+    env.WEBXNI_DB.prepare(
+      `INSERT OR IGNORE INTO github_fixture_releases
+       (id, website_id, revision_id, repository_full_name, fixture_commit_sha, previous_release_id, status, created_by)
+       VALUES ('fixture-release-baseline-alpha', 'demo-alpha-main', NULL, 'example/fictitious-alpha',
+               'fixture-baseline-good', NULL, 'active', 'user-webxni-admin')`,
+    ),
+  ]);
+}
+
 const developmentSession: Session = {
   userId: 'user-webxni-admin',
   email: 'local@webxni.test',
@@ -879,6 +939,8 @@ export async function handleRequest(request: Request, env: Env = {}): Promise<Re
       },
     });
   }
+
+  await ensureTestFixtures(env);
 
   const session = await authenticate(request, env);
   if (session instanceof Response) return session;

@@ -4,10 +4,11 @@ import { chromium } from 'playwright-core';
 const baseUrl = process.env.WEBXNI_PREVIEW_URL;
 if (!baseUrl) throw new Error('WEBXNI_PREVIEW_URL is required');
 
-const ownerName = 'Fictitious Owner Candidate';
-const ownerEmail = 'owner-candidate@example.test';
-const editorName = 'Fictitious Scoped Editor';
-const editorEmail = 'scoped-editor@example.test';
+const runKey = Date.now().toString(36);
+const ownerName = `Fictitious Owner ${runKey}`;
+const ownerEmail = `owner-${runKey}@example.test`;
+const editorName = `Fictitious Editor ${runKey}`;
+const editorEmail = `editor-${runKey}@example.test`;
 const accountLabel = 'Fictitious OAuth Workspace';
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH ?? '/usr/bin/chromium', headless: true });
 
@@ -116,6 +117,10 @@ try {
   const revokedApi = await revokedPage.request.get(`${baseUrl}/api/businesses`);
   assert.equal(revokedApi.status(), 403);
   await revokedContext.close();
+
+  admin.once('dialog', (dialog) => dialog.accept());
+  await admin.getByRole('button', { name: `Revoke ${editorName}` }).click();
+  await admin.getByText('Business access revoked immediately.', { exact: true }).waitFor();
 
   process.stdout.write(JSON.stringify({
     ok: true, retainedRole: true, retainedConnection: true, revokedConnection: true,

@@ -6,7 +6,7 @@ const baseUrl = process.env.WEBXNI_PREVIEW_URL;
 if (!baseUrl) throw new Error('WEBXNI_PREVIEW_URL is required');
 
 const leadName = 'Fictitious Preview Lead';
-const noteText = 'Synthetic follow-up note added through the Leads interface.';
+const noteText = `Synthetic follow-up note ${Date.now().toString(36)} added through the Leads interface.`;
 const browser = await chromium.launch({ executablePath: '/usr/bin/chromium', headless: true });
 
 try {
@@ -28,6 +28,9 @@ try {
   await page.getByRole('heading', { name: leadName }).waitFor();
   await page.getByLabel('Lead status', { exact: true }).selectOption('contacted');
   await page.getByLabel('Assigned to').selectOption({ index: 1 });
+  const assignedOption = await page.getByLabel('Assigned to').locator('option:checked').textContent();
+  const assignedName = assignedOption?.split(' · ')[0] ?? '';
+  assert.ok(assignedName);
   await page.getByRole('button', { name: 'Save lead' }).click();
   await page.getByText('Lead status and assignment saved.').waitFor();
 
@@ -45,8 +48,8 @@ try {
   await page.waitForLoadState('networkidle');
   const updatedRow = page.getByRole('row').filter({ hasText: leadName });
   await updatedRow.getByText('contacted', { exact: true }).waitFor();
-  await updatedRow.getByText('WebXNI Administrator', { exact: true }).waitFor();
-  process.stdout.write(JSON.stringify({ ok: true, lead: leadName, status: 'contacted', note: true, csv: true, isolated: true }) + '\n');
+  await updatedRow.getByText(assignedName, { exact: true }).waitFor();
+  process.stdout.write(JSON.stringify({ ok: true, lead: leadName, status: 'contacted', assignedName, note: true, csv: true, isolated: true }) + '\n');
 } finally {
   await browser.close();
 }

@@ -110,6 +110,7 @@ Use a GitHub App, not personal access tokens. Preserve base SHA checks so concur
 - Preview Worker was promoted through commit `5b5753e` on December 12, 2026. Migrations `0007`–`0009` are applied to preview only. Deployed Chromium checks confirmed persistent Website and Blog drafts plus readable Media, Leads, Settings and disconnected reporting; synthetic audit records were removed. Production was not changed.
 - `x-webxni-test-user-id`, fictitious businesses, the OAuth simulator, reporting fixture mutations, GitHub fixture adapter and fixture agent must remain reachable only when `APP_ENV=test`; never enable them in preview or production modes.
 - Repeatable Chromium UI checks cover Blog, Leads, Settings, reporting, fixture publication and fixture agent flows with fictitious data and business-isolation assertions.
+- `APP_ENV=test` bootstraps only fictitious, idempotent D1 rows for local role, reporting, publication, agent, lead and media checks. The Media check rejects unsafe formats, requires image alt text, verifies protected delivery and cross-business denial, then archives its synthetic object. These fixtures must never be enabled in preview or production.
 - Tests cover health, fail-closed production access, tenant isolation, unknown businesses, safe legacy agent proposals, unavailable blog/lead/reporting storage and fixture-adapter/agent denial outside test mode.
 
 ## Near-term priorities

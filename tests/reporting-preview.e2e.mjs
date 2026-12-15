@@ -23,6 +23,14 @@ try {
   await admin.goto(baseUrl, { waitUntil: 'networkidle' });
   await selectBusiness(admin, 'demo-alpha');
   await admin.getByText('Fixture data — not verified Google reporting', { exact: true }).waitFor();
+  for (const provider of ['search_console', 'ga4']) {
+    const reset = await admin.request.post(`${baseUrl}/api/businesses/demo-alpha/reporting/test-state`, {
+      data: { provider, websiteId: 'demo-alpha-main', period: '28d', state: 'disconnected' },
+    });
+    assert.equal(reset.status(), 200);
+  }
+  await admin.reload({ waitUntil: 'networkidle' });
+  await selectBusiness(admin, 'demo-alpha');
 
   const reportingResponse = await admin.request.get(
     `${baseUrl}/api/businesses/demo-alpha/reporting?websiteId=demo-alpha-main&period=28d`,
@@ -83,6 +91,13 @@ try {
   const crossBusiness = await editor.request.get(`${baseUrl}/api/businesses/demo-beta/reporting?websiteId=demo-beta-main&period=28d`);
   assert.equal(crossBusiness.status(), 403);
   await editorContext.close();
+
+  for (const provider of ['search_console', 'ga4']) {
+    const reset = await admin.request.post(`${baseUrl}/api/businesses/demo-alpha/reporting/test-state`, {
+      data: { provider, websiteId: 'demo-alpha-main', period: '28d', state: 'disconnected' },
+    });
+    assert.equal(reset.status(), 200);
+  }
 
   process.stdout.write(JSON.stringify({
     ok: true, filtersPersisted: true, connected: true, stale: true, empty: true,
