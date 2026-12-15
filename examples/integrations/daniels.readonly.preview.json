@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 1,
+  "environment": "preview",
+  "businessId": "daniels",
+  "websiteId": "daniels-main",
+  "github": {
+    "installationOwner": "marvinesu",
+    "repository": "marvinesu/daniellock-key",
+    "repositorySelection": "only_selected_repositories",
+    "repositoryPermissions": {
+      "metadata": "read",
+      "contents": "read"
+    },
+    "accountPermissions": {},
+    "webhookActive": false,
+    "events": [],
+    "appIdSecretReference": "GITHUB_APP_ID_PREVIEW",
+    "privateKeySecretReference": "GITHUB_APP_PRIVATE_KEY_PREVIEW"
+  },
+  "google": {
+    "scopes": [
+      "https://www.googleapis.com/auth/webmasters.readonly",
+      "https://www.googleapis.com/auth/analytics.readonly"
+    ],
+    "searchConsoleProperty": null,
+    "ga4Property": null,
+    "clientIdSecretReference": "GOOGLE_OAUTH_CLIENT_ID_PREVIEW",
+    "clientSecretReference": "GOOGLE_OAUTH_CLIENT_SECRET_PREVIEW"
+  },
+  "agent": {
+    "mode": "proposal_only",
+    "provider": "mock",
+    "allowedTools": [
+      "read_public_site_health",
+      "read_reporting_summary",
+      "propose_recommendation"
+    ],
+    "externalActions": false
+  }
+}

@@ -111,6 +111,7 @@ Use a GitHub App, not personal access tokens. Preserve base SHA checks so concur
 - `x-webxni-test-user-id`, fictitious businesses, the OAuth simulator, reporting fixture mutations, GitHub fixture adapter and fixture agent must remain reachable only when `APP_ENV=test`; never enable them in preview or production modes.
 - Repeatable Chromium UI checks cover Blog, Leads, Settings, reporting, fixture publication and fixture agent flows with fictitious data and business-isolation assertions.
 - `APP_ENV=test` bootstraps only fictitious, idempotent D1 rows for local role, reporting, publication, agent, lead and media checks. The Media check rejects unsafe formats, requires image alt text, verifies protected delivery and cross-business denial, then archives its synthetic object. These fixtures must never be enabled in preview or production.
+- Daniel's integration-readiness contract permits only `metadata:read` and `contents:read` for `marvinesu/daniellock-key`, the `webmasters.readonly` and `analytics.readonly` Google scopes, and three local read/proposal agent tools. It is a tested mock contract only; no App installation, OAuth grant, credential or live provider connection exists.
 - Tests cover health, fail-closed production access, tenant isolation, unknown businesses, safe legacy agent proposals, unavailable blog/lead/reporting storage and fixture-adapter/agent denial outside test mode.
 
 ## Near-term priorities
