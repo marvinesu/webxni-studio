@@ -14,6 +14,7 @@ WebXNI Studio is the independent management channel for WebXNI-built websites. I
 - Website, Media, Blog, Leads and Settings areas.
 - Test-only deterministic WebXNI Agent workflow with per-business/website tasks, a server allowlist, exact-proposal human review, revocation and a complete audit trail. It cannot execute or publish.
 - Daniel's read-only integration contract and mock snapshot for a selected-repository GitHub App, minimum Search Console/GA4 scopes and a proposal-only monitoring agent. It contains no provider credentials and enables no live connection.
+- Isolated preview-only GitHub installation-token and Google OAuth callback cores with injected fixture providers, one-time nonce/state, PKCE S256, exact allowlists/scopes and AES-GCM refresh-token storage. They expose no route and contact no provider until real owner authorization and persistent secret/state adapters exist.
 - Initial Daniel's Lock & Key and Cali View Builders manifests.
 - Cloudflare Worker API and Static Assets UI.
 - Initial D1 schema for tenants, websites, revisions, media, blogs, leads, integrations, agent profiles and audit events.

@@ -53,7 +53,7 @@ Official references checked:
 
 Preview uses its own App/installation and secret references `GITHUB_APP_ID_PREVIEW` and `GITHUB_APP_PRIVATE_KEY_PREVIEW`. Production remains disabled and should later use a separate App/installation plus different secrets. Never reuse the preview private key in production.
 
-Current blocker: the server-side App JWT, installation-token exchange and encrypted/secret reference wiring are not implemented. Owner action stops at reviewing the requested scope.
+Current boundary: a preview-only installation-token exchange is implemented and tested only against injected fixture signer/provider responses. It enforces the installation owner, installation ID, repository ID/name, selected-repository mode, exact read permissions, one-time exchange nonce and a maximum one-hour token lifetime. No real signer, provider transport, secret binding or persistent replay store is wired. Owner action still stops at reviewing the requested scope.
 
 ## 2. Google Search Console and GA4 — reporting read only
 
@@ -105,7 +105,7 @@ Official references checked:
 - [GA4 runReport authorization scope](https://developers.google.com/analytics/devguides/reporting/data/v1/rest/v1beta/properties/runReport)
 - [OAuth 2.0 security best practices](https://developers.google.com/identity/protocols/oauth2/resources/best-practices)
 
-Current blockers: preview callback, state/PKCE validation where applicable, encrypted refresh-token storage, property discovery/mapping and revocation jobs are not implemented. The real Search Console and GA4 property IDs are unresolved owner selections.
+Current boundary: the callback core is implemented and tested only with `example.test` endpoints, fixture client values and an injected mock token response. It uses five-minute one-time state, PKCE S256, exact scope validation and AES-GCM encryption with context-bound authenticated data. Only encrypted records reach the injected store. No public callback route, real Google transport, Cloudflare secret binding, persistent atomic state/token store, property discovery/mapping or revocation job is wired. The real Search Console and GA4 property IDs remain unresolved owner selections.
 
 ## 3. Monitoring agent — read and propose only
 
@@ -132,10 +132,11 @@ Current owner decisions: provider, model, monthly budget and whether provider re
 ## 4. Local evidence prepared
 
 - Contract: `src/worker/integration-readiness.ts`
+- Preview-only exchange/callback core: `src/worker/integration-security.ts`
 - Safe configuration template: `examples/integrations/daniels.readonly.preview.json`
-- Tests: `tests/integration-readiness.test.ts`
+- Tests: `tests/integration-readiness.test.ts` and `tests/integration-security.test.ts`
 
-The tests allow only Daniel's GitHub metadata/content reads, the two Google reporting scopes and three proposal-only agent tools. They deny GitHub writes, deployments, other repositories, Google credential access, other websites, secret access and every external/action tool. The mock snapshot contains no credentials or personal data.
+The tests allow only Daniel's GitHub metadata/content reads, the two Google reporting scopes and three proposal-only agent tools. They deny GitHub writes, deployments, other repositories, all-repository installations, elevated permissions, excessive token lifetimes, Google credential access, other websites, extra scopes, real/production endpoints, expired or replayed state and every external/action tool. They also verify ciphertext tamper detection and that serialized results contain neither installation nor OAuth tokens. The mock snapshot contains no credentials or personal data.
 
 ## Morning decisions required from Marvin
 
