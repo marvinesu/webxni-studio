@@ -163,7 +163,7 @@ export function LiveStudio(){
     <header><Brand/>{data&&<Account session={data.session}/>}</header>
     <main>
       {where.site&&data&&!site&&<div className="wx wx-feedback error">This website does not exist or you lack access.</div>}
-      {data?<Portfolio {...data} open={s=>route({site:s.id,tab:'pages'})} refresh={refresh}/>:
+      {data?<Portfolio {...data} open={s=>route({site:s.id,tab:s.enabled?'pages':'settings'})} refresh={refresh}/>:
         <div className="wx wx-empty" role="status">{error?<><strong>Unable to open your account</strong><p>{error}</p>
         <button className="wx-btn" onClick={()=>location.reload()}>Refresh session</button></>:<strong>Checking access…</strong>}</div>}
     </main>
