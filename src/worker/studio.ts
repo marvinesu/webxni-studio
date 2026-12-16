@@ -1,3 +1,5 @@
+import {automation} from './gateway';
+import {latestAudit} from './audit-site';
 import {content} from './content';
 import { connections } from './connections';
 import { measurementRoute } from './measurements';
@@ -18,7 +20,9 @@ export async function studio(request:Request,env:Env,session:Session,match:RegEx
   if(request.method==='POST')await rate(c.db,'studio:'+c.user+':'+c.id,90);
   if(action==='operations')return operations(c);
   if(action==='connections')return connections(c);
+  if(action==='agent' && c.site.state!=='deleted') return automation(c);
   active(c.site);
+  if(action==='audit'&&request.method==='GET')return respond({audit:await latestAudit(c.db,c.id,c.url.searchParams.get('id')??undefined)});
   if(action==='discovery'&&request.method==='GET'){
     const row=await c.db.prepare('SELECT report FROM discovery_reports WHERE website_id=? ORDER BY rowid DESC LIMIT 1').bind(c.id).first<string>('report');
     return respond({discovery:row?JSON.parse(row):null});

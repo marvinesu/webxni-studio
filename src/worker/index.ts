@@ -1,3 +1,4 @@
+import {runScheduled} from './jobs';
 import { handleRequest, type Env } from './router';
 import { runSeoAudits } from './seo-auditor';
 
@@ -6,6 +7,7 @@ export default {
     return handleRequest(request, env);
   },
   scheduled(_controller: ScheduledController, env: Env, context: ExecutionContext) {
+    if(_controller.cron!=='17 12 * * *')return context.waitUntil(runScheduled(env));
     context.waitUntil(runSeoAudits(env, { runType: 'scheduled' }).then(() => undefined));
   },
 } satisfies ExportedHandler<Env>;

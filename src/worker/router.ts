@@ -1,3 +1,4 @@
+import {gateway} from './gateway';
 import {googleFinish,googleCallback} from './google';
 import {githubFinish,githubCallback} from './github-app';
 import { studio, studioRoute } from './studio';
@@ -955,6 +956,7 @@ async function route(request: Request, env: Env): Promise<Response> {
     return env.ASSETS.fetch(request);
   }
 
+  if(url.pathname.startsWith('/api/v1/'))return gateway(request,env);
   const studioPath=url.pathname.match(studioRoute);
   const isAllowedPost = request.method === 'POST' && (studioPath || url.pathname === '/api/agent/plan' || agentTaskCollectionPath || agentTaskActionPath || seoKeywordPath || seoAuditPath || revisionPath || fixtureRevisionActionPath || fixtureRollbackPath || mediaCollectionPath || mediaArchivePath || blogCollectionPath || blogItemPath || leadItemPath || leadNotePath || settingsMemberCollectionPath || settingsMemberPath || settingsMemberRevokePath || settingsConnectionPath || reportingTestStatePath || onboardingMediaImportPath || onboardingCollectionPath || onboardingActionPath);
   if (request.method !== 'GET' && !isAllowedPost) {

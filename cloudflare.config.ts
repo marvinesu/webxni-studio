@@ -10,7 +10,10 @@ export default defineConfig((context) => ({
     domains: context.mode === 'production' ? ['studio.webxni.com'] : [],
     workersDev: context.mode !== 'production',
     previewUrls: false,
-    triggers: context.mode === 'production' ? [triggers.scheduled({ schedule: '17 12 * * *' })] : [],
+    triggers: [
+      ...(['production','preview'].includes(context.mode ?? '') ? [triggers.scheduled({ schedule: '*/5 * * * *' })] : []),
+      ...(context.mode === 'production' ? [triggers.scheduled({ schedule: '17 12 * * *' })] : []),
+    ],
     observability: { enabled: true },
     assets: {
       notFoundHandling: 'single-page-application',

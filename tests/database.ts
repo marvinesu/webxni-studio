@@ -19,7 +19,7 @@ export function database() {
         return field ? row?.[field] ?? null : row ?? null;
       },
       all: async () => ({ results: statement.all(...args), success:true }),
-      run: async () => ({ meta: statement.run(...args), success:true }),
+      run: () => ({ meta: statement.run(...args), success:true }),
     };
   };
   const db = {
@@ -28,7 +28,7 @@ export function database() {
       sqlite.exec('BEGIN');
       try {
         const result = [];
-        for (const s of statements) result.push(await s.run());
+        for (const s of statements) result.push(s.run());
         sqlite.exec('COMMIT');
         return result;
       } catch(error) {
