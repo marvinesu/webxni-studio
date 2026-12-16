@@ -291,3 +291,30 @@
   .wx :is(input:not([type=checkbox],[type=radio],[type=range],[type=file]),select,textarea){font-size:16px}
 }
 @media(prefers-reduced-motion:reduce){.wx *{transition:none!important;scroll-behavior:auto!important}}
+
+/* The inbox keeps search and contact information accessible at phone widths. */
+.wx-shell .inbox-list .search-box{display:flex;min-height:38px}
+.wx-shell .inbox-list .lead-tools select,.wx-shell .lead-update-form select,.wx-shell .lead-notes textarea,
+.wx-shell .inbox-list input,.wx-shell .lead-message p,.wx-shell .lead-contact-grid strong,.wx-shell .lead-notes article p{font-size:13px}
+.wx-shell .lead-contact-grid strong{white-space:normal;overflow-wrap:anywhere}
+.wx-shell .lead-message p{white-space:pre-wrap;overflow-wrap:anywhere}
+.wx-shell .inbox-list table,.wx-shell .inbox-list .row-action{font-size:13px}
+.wx-shell .inbox-list td span:not(.lead-status){display:block;color:#526770;font-size:12px}
+.wx-shell .inbox-list th,.wx-shell .inbox-list .lead-status,.wx-shell .lead-detail span,.wx-shell .lead-notes article span{font-size:11px}
+@media(max-width:800px){
+  .wx-shell .lead-summary{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  .wx-shell .inbox-list .panel-heading{flex-direction:column;align-items:stretch;gap:12px}
+  .wx-shell .inbox-list .lead-tools{display:grid;grid-template-columns:1fr auto;gap:8px}
+  .wx-shell .inbox-list .lead-tools select{height:auto}
+  .wx-shell .inbox-list .search-box,.wx-shell .inbox-list input{min-width:0}
+  .wx-shell .inbox-list .table-wrap{overflow-x:visible}
+  .wx-shell .inbox-list table,.wx-shell .inbox-list tbody{display:block;width:100%;min-width:0}
+  .wx-shell .inbox-list thead{position:absolute;left:-10000px}
+  .wx-shell .inbox-list tr{position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px 12px;align-items:start;padding:15px 0;border-top:1px solid #e3ebed}
+  .wx-shell .inbox-list td{overflow-wrap:anywhere;border:0;padding:0;grid-column:1}
+  .wx-shell .inbox-list td:nth-child(4){grid-column:2;grid-row:1;justify-self:end}
+  .wx-shell .inbox-list td:nth-child(5):before{content:'Owner · '}
+  .wx-shell .inbox-list td:nth-child(6){color:#6b8085;font-size:11px}
+  .wx-shell .inbox-list td:last-child{grid-column:2;grid-row:4/6;justify-self:end;align-self:end}
+  .wx-shell .inbox-list .row-action{padding:9px 12px;border:1px solid #cfdee3;border-radius:8px;color:#08665c}
+}

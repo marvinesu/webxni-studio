@@ -1,6 +1,7 @@
 import {useEffect,useState} from 'react';
 import {api,type Workspace,type SessionInfo} from './api';
 import {call,within,errorMessage,type SiteRow} from './live';
+import {InboxSettings} from './InboxSettings';
 import {BlogSection,LeadsSection} from './App';
 import {Portfolio,SiteSettings,Team,canOwn} from './Portfolio';
 import {Connections} from './Connections';
@@ -16,7 +17,7 @@ import type {Directory,EditorState} from '../shared/documents';
 const navigation=[['Website','pages',GlobeIcon],['Media','media',ImageIcon],['Blog','blog',BlogIcon],
   ['Leads','leads',LeadsIcon],['Settings','settings',SettingsIcon]] as const;
 const websiteTabs=[['pages','Pages'],['discovery','Discovery'],['insights','SEO & insights'],['agent','Assistant'],['releases','Releases']];
-const preferences=[['settings','Site & renewal'],['connections','Connections'],['team','Team & activity']];
+const preferences=[['settings','Site & renewal'],['connections','Connections'],['inbox','Forms & alerts'],['team','Team & activity']];
 type Destination={site:string;tab:string;doc?:string;revision?:string;audit?:string};
 type Go=(tab:string,params?:Partial<Omit<Destination,'site'|'tab'>>)=>void;
 function readLocation():Destination{
@@ -65,7 +66,7 @@ function SiteWorkspace({site,session,where,go,back,refresh}:{site:SiteRow;sessio
     let mounted=true;
     setError('');setLoading(true);
     if(inactive){setLoading(false);return;}
-    Promise.all([api.workspace(site.businessId),within<Directory>(site,'editor')]).then(([w,d])=>{
+    Promise.all([api.workspace(site.businessId,site.id),within<Directory>(site,'editor')]).then(([w,d])=>{
       if(!mounted)return;
       setWorkspace(narrow(w,site.id));setDirectory(d);
     }).catch(e=>{if(mounted)setError(errorMessage(e));}).finally(()=>{if(mounted)setLoading(false);});
@@ -91,6 +92,7 @@ function SiteWorkspace({site,session,where,go,back,refresh}:{site:SiteRow;sessio
   function content(){
     if(tab==='settings')return <SiteSettings site={site} owner={owner} admin={admin} refresh={refresh}/>;
     if(tab==='connections')return owner?<Connections site={site} onUpdate={()=>{refresh();bump(n=>n+1);}}/>:noAccess;
+    if(tab==='inbox')return owner?<InboxSettings site={site}/>:noAccess;
     if(tab==='team')return owner?<Team site={site}/>:noAccess;
     if(!workspace||!directory||loading)return !error&&<p className="wx wx-note" role="status">Opening {site.domain}…</p>;
     if(tab==='media')return <MediaLibrary site={site} edit={edit}/>;

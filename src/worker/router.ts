@@ -1,3 +1,4 @@
+import {intake,intakeRoute} from './intake';
 import {onboardingDraft,transitionOnboarding} from './registration';
 import { publicDomain } from './public-site';
 import {gateway} from './gateway';
@@ -76,6 +77,7 @@ interface LeadRow {
   assigned_to: string | null;
   assigned_name: string | null;
   note_count: number;
+  entry_path?:string|null;campaign?:string|null;call_status?:string|null;seconds?:number|null;notification?:string|null;
   created_at: string;
   updated_at: string;
 }
@@ -97,6 +99,7 @@ const mapLead = (row: LeadRow) => ({
   assignedTo: row.assigned_to,
   assignedName: row.assigned_name,
   noteCount: row.note_count,
+  path:row.entry_path,campaign:row.campaign,callStatus:row.call_status,durationSeconds:row.seconds,notification:row.notification,
   createdAt: row.created_at,
   updatedAt: row.updated_at,
 });
@@ -420,8 +423,10 @@ async function getSeoKeywords(env: Env, businessId: string) {
 const leadSelect = `SELECT l.id, l.business_id, l.website_id, w.name AS website_name, l.name, l.phone,
   l.email, l.source, l.service, l.message, l.status, l.assigned_to, u.display_name AS assigned_name,
   (SELECT COUNT(*) FROM lead_notes n WHERE n.lead_id = l.id) AS note_count,
-  l.created_at, l.updated_at
+  l.created_at, l.updated_at,r.path AS entry_path,r.campaign,r.call_status,r.duration_seconds seconds,d.status notification
   FROM leads l
+  LEFT JOIN lead_receipts r ON r.lead_id=l.id AND r.website_id=l.website_id
+  LEFT JOIN lead_deliveries d ON d.lead_id=l.id AND d.website_id=l.website_id
   JOIN websites w ON w.id = l.website_id AND w.status!='archived'
   LEFT JOIN users u ON u.id = l.assigned_to`;
 
@@ -433,14 +438,15 @@ async function getLeads(env: Env, businessId: string) {
   return result.results.map(mapLead);
 }
 
-async function getLeadAssignees(env: Env, businessId: string) {
+async function getLeadAssignees(env: Env, businessId: string,siteId:string|null) {
   if (!env.WEBXNI_DB) return [];
   const result = await env.WEBXNI_DB.prepare(
     `SELECT DISTINCT u.id, u.display_name AS name, m.role
-     FROM users u JOIN memberships m ON m.user_id = u.id
-     WHERE u.status = 'active' AND (m.business_id = ? OR m.role = 'webxni_admin')
+     FROM users u JOIN studio_memberships m ON m.user_id=u.id
+     WHERE u.status='active' AND m.role!='reviewer' AND (m.business_id=? OR m.role='webxni_admin')
+       AND (m.website_id IS NULL OR m.website_id=?) AND NOT EXISTS(SELECT 1 FROM service_identities s WHERE s.user_id=u.id)
      ORDER BY u.display_name`,
-  ).bind(businessId).all<{ id: string; name: string; role: string }>();
+  ).bind(businessId,siteId).all<{ id: string; name: string; role: string }>();
   return result.results;
 }
 
@@ -909,7 +915,7 @@ function fixtureReportingValues(provider: ReportingProvider, period: ReportingPe
 
 const csvCell = (value: string | null) => {
   let safe = value ?? '';
-  if (/^[=+\-@]/.test(safe)) safe = `'${safe}`;
+  if (/^[\s\u0000-\u001f]*[=+\-@]/.test(safe)) safe = `'${safe}`;
   return `"${safe.replace(/"/g, '""')}"`;
 };
 
@@ -958,6 +964,8 @@ async function route(request: Request, env: Env): Promise<Response> {
     return env.ASSETS.fetch(request);
   }
 
+  const incoming=intakeRoute.exec(url.pathname);
+  if(incoming)return intake(request,env,incoming[1]);
   if(url.pathname.startsWith('/api/v1/'))return gateway(request,env);
   const studioPath=url.pathname.match(studioRoute);
   const isAllowedPost = request.method === 'POST' && (studioPath || url.pathname==='/api/portfolio' || url.pathname === '/api/agent/plan' || agentTaskCollectionPath || agentTaskActionPath || seoKeywordPath || seoAuditPath || revisionPath || fixtureRevisionActionPath || fixtureRollbackPath || mediaCollectionPath || mediaArchivePath || blogCollectionPath || blogItemPath || leadItemPath || leadNotePath || settingsMemberCollectionPath || settingsMemberPath || settingsMemberRevokePath || settingsConnectionPath || reportingTestStatePath || onboardingMediaImportPath || onboardingCollectionPath || onboardingActionPath);
@@ -1669,9 +1677,10 @@ async function route(request: Request, env: Env): Promise<Response> {
     let assignedName: string | null = null;
     if (body.assignedTo) {
       const assignee = await env.WEBXNI_DB.prepare(
-        `SELECT DISTINCT u.id, u.display_name FROM users u JOIN memberships m ON m.user_id = u.id
-         WHERE u.id = ? AND u.status = 'active' AND (m.business_id = ? OR m.role = 'webxni_admin')`,
-      ).bind(body.assignedTo, businessId).first<{ id: string; display_name: string }>();
+        `SELECT DISTINCT u.id, u.display_name FROM users u JOIN studio_memberships m ON m.user_id=u.id
+         WHERE u.id=? AND u.status='active' AND m.role!='reviewer' AND (m.business_id=? OR m.role='webxni_admin')
+           AND (m.website_id IS NULL OR m.website_id=?) AND NOT EXISTS(SELECT 1 FROM service_identities s WHERE s.user_id=u.id)`,
+      ).bind(body.assignedTo, businessId,row.website_id).first<{ id: string; display_name: string }>();
       if (!assignee) return json({ error: 'Assignee does not have access to this business' }, 400);
       assignedName = assignee.display_name;
     }
@@ -2142,11 +2151,12 @@ async function route(request: Request, env: Env): Promise<Response> {
     const business = (await businessCatalog(env)).find((item) => item.id === businessId);
     if (!business) return json({ error: 'Business not found' }, 404);
 
-    const scopedWebsites = (await getBusinessWebsites(env, businessId)).filter(w => canSite(session, businessId, w.id))
+    const scopedWebsites = (await getBusinessWebsites(env, businessId)).filter(w => (!explicitSite||explicitSite===w.id)&&canSite(session, businessId, w.id))
       .map(w => ({ ...w, canEdit: canSite(session, businessId, w.id, 'edit'), canReview: canSite(session, businessId, w.id, 'review') }));
     business.siteCount = scopedWebsites.length;
-    const scopedLeads = scoped(session, businessId, await getLeads(env, businessId), 'leads');
-    const scopedBlog = scoped(session, businessId, await getBlogPosts(env, businessId));
+    const selected=(row:{websiteId:string})=>!explicitSite||row.websiteId===explicitSite;
+    const scopedLeads = scoped(session, businessId, await getLeads(env, businessId), 'leads').filter(selected);
+    const scopedBlog = scoped(session, businessId, await getBlogPosts(env, businessId)).filter(selected);
 
     if (resource === 'websites') return json({ websites: scopedWebsites });
     if (resource === 'leads') return json({ leads: scopedLeads });
@@ -2154,12 +2164,12 @@ async function route(request: Request, env: Env): Promise<Response> {
     const [seoKeywords, seoInsights, leadAssignees] = await Promise.all([
       getSeoKeywords(env, businessId),
       getSeoInsights(env, businessId),
-      getLeadAssignees(env, businessId),
+      getLeadAssignees(env, businessId,explicitSite||null),
     ]);
     return json({
       business, websites: scopedWebsites, leads: scopedLeads, drafts: scopedBlog,
-      seoKeywords: scoped(session, businessId, seoKeywords), seoInsights: scoped(session, businessId, seoInsights),
-      leadAssignees: businessWide(session,businessId) ? leadAssignees : [],
+      seoKeywords: scoped(session, businessId, seoKeywords).filter(selected), seoInsights: scoped(session, businessId, seoInsights).filter(selected),
+      leadAssignees: businessWide(session,businessId)||explicitSite&&canSite(session,businessId,explicitSite,'leads') ? leadAssignees : [],
       fixtureMode: env.APP_ENV === 'test',
       permissions: {
         owner: isOwner(session, businessId), admin: isAdmin(session), businessWide: businessWide(session, businessId),

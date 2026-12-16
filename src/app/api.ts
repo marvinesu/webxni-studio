@@ -31,7 +31,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 export const api = {
   session: () => request<{ session: SessionInfo }>('/api/session'),
   businesses: () => request<{ businesses: Business[] }>('/api/businesses'),
-  workspace: (businessId: string) => request<Workspace>(`/api/businesses/${businessId}/workspace`),
+  workspace: (businessId: string,websiteId?:string) => request<Workspace>(`/api/businesses/${businessId}/workspace`+(websiteId?'?websiteId='+encodeURIComponent(websiteId):'')),
   discoverWebsite: (businessId: string, websiteId: string) =>
     request<{ discovery: SiteOnboardingDiscovery }>(`/api/businesses/${businessId}/websites/${websiteId}/onboarding/discovery`),
   importDiscoveredMedia: (businessId: string, websiteId: string, sourceUrl: string, altText: string) =>

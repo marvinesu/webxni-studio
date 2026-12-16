@@ -81,6 +81,7 @@ export type Lead = {
   assignedTo: string | null;
   assignedName: string | null;
   noteCount: number;
+  path?:string|null;campaign?:string|null;callStatus?:string|null;durationSeconds?:number|null;notification?:string|null;
   createdAt: string;
   updatedAt: string;
 };

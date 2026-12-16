@@ -1,3 +1,4 @@
+import {intakeSettings} from './intake';
 import {releases} from './release';
 import {buildFile} from './build-package';
 import {z} from 'zod';
@@ -40,6 +41,7 @@ export async function studio(request:Request,env:Env,session:Session,match:RegEx
     const row=await c.db.prepare('SELECT report FROM discovery_reports WHERE website_id=? ORDER BY rowid DESC LIMIT 1').bind(c.id).first<string>('report');
     return respond({discovery:row?JSON.parse(row):null});
   }
+  if(action==='inbox')return intakeSettings(c);
   if(action==='release')return releases(c);
   if(action.startsWith('build/')&&request.method==='GET')return buildFile(c,action);
   if(action==='editor') return content(c);
