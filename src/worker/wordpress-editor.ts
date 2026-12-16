@@ -42,8 +42,11 @@ export function wpFrom(post:WPRecord,type:'pages'|'posts'){
     intro:'',hero:null,navigation:[],sources:[],sections:spans.map(s=>({type:'original',id:s.id,body:'',heading:'',[s.field]:s.content}))});
   return {origin,page,source};
 }
-export const wpHash=(post:WPRecord)=>digest(JSON.stringify([post.id,post.modified_gmt,post.content?.raw,post.title.raw,post.excerpt?.raw,post.slug,post.status]));
+export const wpHash=(post:WPRecord)=>digest(JSON.stringify([post.id,post.modified_gmt,post.content?.raw,post.title.raw,post.excerpt?.raw,post.slug,post.status,
+  post.link,post.template,post.featured_media,post.type,post.permalink_template,post.generated_slug]));
 export function wpMarkup(source:string,page:PageData){
+  if(/[<>\[\]]/.test(page.title+page.description)||/[\[\]]/.test(page.intro)||page.sources.some(x=>/[\[\]]/.test(x)))
+    fail(422,'Use plain text and URLs without shortcodes for WordPress.');
   if(page.hero||page.navigation.length||page.title!==page.headline)fail(422,'This WordPress layout supports page title, excerpt and content only.');
   const spans=fields(source);
   const original=page.sections.filter(s=>s.type==='original');

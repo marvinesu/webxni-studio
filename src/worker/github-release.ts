@@ -2,7 +2,7 @@ import {z} from 'zod';
 import {readPage,renderPage,resolveAssets} from '../shared/astro';
 import type {BuildCheck} from '../shared/releases';
 import {assetName,renderer} from './documents';
-import {accepted,event,finish,identity,invalidate,lock,mapped,owner,release,reserve,sameReview,
+import {accepted,event,finish,identity,invalidate,lock,mapped,owner,release,reserve,sameReview,stillPreparing,stopPreparation,
   type Confirm,type Release,type Reviewed} from './release-core';
 import {archiveFromGitHub,buildKey,buildMarker,unpack} from './build-package';
 import {installation} from './github-app';
@@ -92,15 +92,6 @@ export async function verifyTarget(c:SiteContext){
     repository_verified_at=CURRENT_TIMESTAMP,deployment_verified_at=CURRENT_TIMESTAMP,
     deployed_version=CASE WHEN verified_sha=? THEN deployed_version ELSE NULL END,verified_sha=?,checked_at=CURRENT_TIMESTAMP WHERE website_id=?`)
     .bind(base,base,c.id),event(c,'mapping',c.id,{base,installation:api.installId})]);
-}
-async function stillPreparing(c:SiteContext,id:string){
-  if(!await c.db.prepare(`SELECT 1 FROM site_releases r JOIN operational_sites w ON w.id=r.website_id
-    WHERE r.id=? AND r.website_id=? AND r.state='preparing'`).bind(id,c.id).first())fail(409,'The site or revision changed during preparation.');
-}
-export async function stopPreparation(c:SiteContext,id:string,reason:string){
-  await c.db.batch([
-    c.db.prepare("UPDATE site_releases SET state='failed',error=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND website_id=? AND state='preparing'")
-      .bind(reason,id,c.id),event(c,'prepare.failed',id,{reason})]);
 }
 export async function createPR(c:SiteContext,op:Reviewed&{confirmDomain:string}){
   owner(c,op.confirmDomain);

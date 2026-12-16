@@ -18,7 +18,7 @@ function walk(parent:Parent,nodes:Element[]=[],depth=0){
   }
   return nodes;
 }
-function content(parent?:Parent,depth=0):string {
+export function content(parent?:Parent,depth=0):string {
   if(!parent||depth>90)return '';
   return parent.childNodes.map(n=>'tagName'in n?['style','script','svg','template','noscript'].includes(n.tagName)||has(n,'hidden')?'':content(n,depth+1):'value'in n?n.value:'').join(' ').replace(/\s+/g,' ').trim();
 }

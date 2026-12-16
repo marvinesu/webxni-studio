@@ -32,7 +32,7 @@ export async function document(c:SiteContext,id:string){
   if(doc.adapter!==await adapterFor(c))fail(409,'Reconnect the verified site adapter first.');
   return doc;
 }
-async function getPage(c:SiteContext,path:string,expectNew=false){
+export async function getPage(c:SiteContext,path:string,expectNew=false){
   network(c.site);
   await rate(c.db,'capture:'+c.id,36);
   const host=c.site.canonical_domain, fetcher=c.env.SITE_FETCH??fetch;
@@ -78,7 +78,7 @@ export async function inspect(c:SiteContext,path:string,wp?:WPSelector):Promise<
 const reserved=/^\/(?:services|contact-us|vehicle-lockout|keys-locked-in-car|emergency-vehicle-entry|hollywood)\//;
 export async function createSource(c:SiteContext,path:string,title:string,kind:'new'|'article',sources:string[],blogId?:string):Promise<Capture>{
   requireAccess(c.edit);network(c.site);
-  if(path==='/'||reserved.test(path))fail(409,'That route is reserved');
+  if(path==='/'||pilot(c.site)&&reserved.test(path))fail(409,'That route is reserved');
   const adapter=await adapterFor(c);
   if(!adapter)fail(409,'Connect an editor adapter first');
   await getPage(c,path,true);

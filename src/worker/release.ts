@@ -1,3 +1,4 @@
+import {checkWP,previewWP,publishWP,stageWordPress,verifyWP} from './wordpress-release';
 import {z} from 'zod';
 import {digest,fail,rate,readBody,respond} from './policy';
 import {nonce} from './vault';
@@ -12,6 +13,7 @@ const create={doc:uuid,revision:uuid,hash,confirmDomain:z.string().max(253),shar
 const actions=z.discriminatedUnion('action',[
   z.object({action:z.literal('verify-target')}).strict(),
   z.object({action:z.literal('adapter')}).strict(),
+  z.object({action:z.literal('wordpress'),...create,publicMedia:z.boolean()}).strict(),
   z.object({action:z.literal('prepare'),...create}).strict(),
   z.object({action:z.literal('refresh'),release:uuid}).strict(),
   z.object({action:z.literal('preview'),release:uuid}).strict(),
@@ -24,8 +26,8 @@ const actions=z.discriminatedUnion('action',[
 async function view(c:SiteContext,r:Release,record=false){
   if(!visibleStates.includes(r.state)||!r.artifact_digest||!r.head_sha)fail(409,'Wait for a verified build before previewing.');
   const index=JSON.parse(r.manifest_json) as PackageIndex;
-  if(index.digest!==r.artifact_digest)fail(409,'Build integrity check failed.');
-  const html=await previewBuild(c,r.id,index);
+  if(r.kind!=='wordpress'&&index.digest!==r.artifact_digest)fail(409,'Build integrity check failed.');
+  const html=r.kind==='wordpress'?await previewWP(r):await previewBuild(c,r.id,index);
   const version={html,head:r.head_sha,digest:r.artifact_digest};
   if(!record||r.state!=='ready')return respond(version);
   owner(c);
@@ -46,7 +48,8 @@ async function approve(c:SiteContext,r:Release,op:Confirm&{proof:string}){
     AND head_sha=? AND artifact_digest=? AND expires_at>unixepoch()`)
     .bind(proof,c.user,r.id,op.sha,op.digest).first();
   if(!valid)fail(409,'View the exact current build in your own account before approving.');
-  await checkPR(c,r,await target(c,false),true);
+  if(r.kind==='wordpress')await checkWP(c,r);
+  else await checkPR(c,r,await target(c,false),true);
   const changed=await c.db.prepare(`UPDATE site_releases SET state='approved',approved_at=CURRENT_TIMESTAMP,approved_by=?,
     approved_sha=?,approved_digest=?,updated_at=CURRENT_TIMESTAMP
     WHERE id=? AND website_id=? AND state='ready' AND head_sha=? AND artifact_digest=?
@@ -67,14 +70,16 @@ export async function releases(c:SiteContext){
   const op=actions.parse(await readBody(c.request,8000));
   if(op.action==='adapter')return respond({id:await bindAdapterReview(c)},201);
   if(op.action==='verify-target'){await verifyTarget(c);return listReleases(c);}
+  if(op.action==='wordpress')return respond({id:await stageWordPress(c,op)},201);
   if(op.action==='prepare')return respond({id:await createPR(c,op)},201);
   const row=await release(c,op.release);
+  const wp=row.kind==='wordpress';
   switch(op.action){
     case 'preview':return view(c,row,true);
-    case 'refresh':await loadBuild(c,row);break;
+    case 'refresh':if(wp)await checkWP(c,row);else await loadBuild(c,row);break;
     case 'approve':await approve(c,row,op);break;
-    case 'publish':await mergePR(c,row,op);break;
-    case 'verify':await verifyDeployment(c,row);break;
+    case 'publish':if(wp)await publishWP(c,row,op);else await mergePR(c,row,op);break;
+    case 'verify':if(wp)await verifyWP(c,row);else await verifyDeployment(c,row);break;
     case 'withdraw':{
       owner(c,op.confirmDomain);
       if(!['ready','opened','approved','preparing'].includes(row.state))fail(409,'Release cannot be withdrawn.');

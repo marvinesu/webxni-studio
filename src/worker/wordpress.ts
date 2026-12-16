@@ -48,12 +48,12 @@ const text=z.object({raw:z.string().optional(),rendered:z.string().optional()});
 export const wpRecord=z.object({
   id:z.number().int().positive(),slug:z.string(),status:z.string(),modified_gmt:z.string(),title:text,
   link:z.string(),content:text.optional(),excerpt:text.optional(),featured_media:z.number().optional(),
-  template:z.string().optional(),type:z.string().optional(),password:z.string().optional(),
+  template:z.string().optional(),permalink_template:z.string().optional(),generated_slug:z.string().optional(),type:z.string().optional(),password:z.string().optional(),
 });
 export type WPRecord=z.infer<typeof wpRecord>;
 export async function wpRights(c:SiteContext,type:'pages'|'posts',publish=false){
   const record=await connection<WPRights>(c.db,c.id,'wordpress');
-  if(!record||!record.config[type])fail(403,'This WordPress account cannot edit '+type);
+  if(record?.state!=='connected'||!record.config[type])fail(403,'This WordPress account cannot edit '+type);
   if(publish)requireAccess(c.owner&&(type==='pages'?record.config.canPublishPages:record.config.canPublishPosts),'WordPress publication permission required');
 }
 export async function wpList(c:SiteContext){
@@ -68,8 +68,9 @@ export async function wpList(c:SiteContext){
 }
 export async function wpPage(c:SiteContext,type:'pages'|'posts',postId:number){
   await wpRights(c,type);
-  const post=wpRecord.parse(await wp(c,type+'/'+postId+'?context=edit&_fields=id,link,slug,status,modified_gmt,title,content,excerpt,template,featured_media,type,password'));
-  if(!['draft','publish'].includes(post.status)||post.password||!inScope(new URL(post.link),c.site.canonical_domain)||post.id!==postId||post.content?.raw===undefined)
+  const post=wpRecord.parse(await wp(c,type+'/'+postId+'?context=edit&_fields=id,link,slug,status,modified_gmt,title,content,excerpt,template,featured_media,type,password,permalink_template,generated_slug'));
+  if(!['draft','publish'].includes(post.status)||post.password||!inScope(new URL(post.link),c.site.canonical_domain)||post.id!==postId||post.content?.raw===undefined||post.title.raw===undefined||post.excerpt?.raw===undefined||
+     post.type!==type.slice(0,-1))
     fail(409,'Only unprotected site posts and pages with readable source can be imported.');
   return post;
 }

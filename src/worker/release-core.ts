@@ -21,12 +21,17 @@ export type Reviewed={doc:string;revision:string;hash:string};
 export type Confirm={release:string;sha:string;digest:string;confirmDomain:string};
 export const visibleStates=['ready','approved','merging','deploying','live'];
 export const canPublish=(env:Env)=>env.APP_ENV==='production'||env.APP_ENV==='test';
+function wordPressInfo(r:Release):ReleaseInfo['wordpress']{
+  if(r.kind!=='wordpress'||r.manifest_json==='{}')return undefined;
+  const {draft,target,type,preview,reason}=JSON.parse(r.manifest_json);
+  return {draft,target,type,preview,canPublish:!reason,reason};
+}
 export const toRelease=(r:Release):ReleaseInfo=>({
   id:r.id,kind:r.kind,state:r.state,doc:r.document_id,revision:r.revision_id,hash:r.content_hash,path:r.path,
   repository:r.repository,branch:r.branch,base:r.base_sha,head:r.head_sha,pr:r.pr_number,run:r.run_id,
   digest:r.artifact_digest,htmlHash:r.html_hash,merge:r.merge_sha,checks:JSON.parse(r.checks_json),error:r.error,
   created:r.created_at,author:r.created_by,approvedBy:r.approved_by,approvedAt:r.approved_at,submittedBy:r.requested_by,
-  publishedAt:r.published_at,previous:r.previous_revision,canPreview:visibleStates.includes(r.state)&&r.manifest_json!=='{}'
+  publishedAt:r.published_at,previous:r.previous_revision,wordpress:wordPressInfo(r),canPreview:visibleStates.includes(r.state)&&r.manifest_json!=='{}'
 });
 export async function release(c:SiteContext,id:string){
   const row=await c.db.prepare('SELECT * FROM site_releases WHERE id=? AND website_id=?').bind(id,c.id).first<Release>();
@@ -49,7 +54,7 @@ export async function mapped(c:SiteContext){
 export async function listReleases(c:SiteContext) {
   const {results}=await c.db.prepare(`SELECT id,kind,state,document_id,revision_id,content_hash,path,repository,branch,
    base_sha,head_sha,pr_number,run_id,artifact_digest,html_hash,merge_sha,checks_json,error,created_at,created_by,
-   approved_by,approved_at,requested_by,published_at,previous_revision,CASE WHEN manifest_json='{}' THEN '{}' ELSE '1' END manifest_json
+   approved_by,approved_at,requested_by,published_at,previous_revision,CASE WHEN kind='wordpress' OR manifest_json='{}' THEN manifest_json ELSE '1' END manifest_json
    FROM site_releases WHERE website_id=? ORDER BY rowid DESC LIMIT 50`).bind(c.id).all<Release>();
   const app=!!await c.db.prepare("SELECT 1 FROM site_credentials WHERE scope=? AND provider='github'").bind(appScope).first();
   const adapter=await adapterFor(c);
@@ -128,8 +133,19 @@ export async function finish(c:SiteContext,r:Release,commit:string){
     c.db.prepare(`UPDATE site_releases SET state='live',published_at=CURRENT_TIMESTAMP,merge_sha=?,updated_at=CURRENT_TIMESTAMP,
        error=NULL,baseline_id=? WHERE id=? AND website_id=? AND state IN ('merging','deploying')`).bind(commit,baseline,r.id,c.id),
     event(c,'verify',r.id,{publishedBy:r.requested_by,commit,approved:r.approved_sha,baseline})];
-  if(r.kind!=='wordpress')items.push(c.db.prepare(`UPDATE site_inventory SET verified_sha=?,repository_verified_at=CURRENT_TIMESTAMP,
+  if(r.kind==='wordpress')items.push(c.db.prepare(`UPDATE wordpress_exports SET approved_by=?,published_by=?,published_at=CURRENT_TIMESTAMP
+    WHERE revision_id=? AND content_hash=?`).bind(r.approved_by,r.requested_by,r.revision_id,r.artifact_digest));
+  else items.push(c.db.prepare(`UPDATE site_inventory SET verified_sha=?,repository_verified_at=CURRENT_TIMESTAMP,
     deployment_verified_at=CURRENT_TIMESTAMP,adapter_verified_at=CURRENT_TIMESTAMP,deployed_version=NULL,checked_at=CURRENT_TIMESTAMP WHERE website_id=?`)
     .bind(commit,c.id));
   await c.db.batch(items);
+}
+export async function stillPreparing(c:SiteContext,id:string){
+  if(!await c.db.prepare(`SELECT 1 FROM site_releases r JOIN operational_sites w ON w.id=r.website_id
+    WHERE r.id=? AND r.website_id=? AND r.state='preparing'`).bind(id,c.id).first())fail(409,'The site or revision changed during preparation.');
+}
+export async function stopPreparation(c:SiteContext,id:string,reason:string){
+  await c.db.batch([
+    c.db.prepare("UPDATE site_releases SET state='failed',error=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND website_id=? AND state='preparing'")
+      .bind(reason,id,c.id),event(c,'prepare.failed',id,{reason})]);
 }
