@@ -1,0 +1,167 @@
+import {useEffect,useState} from 'react';
+import type {SiteAudit,Finding} from '../shared/audits';
+import type {WorkProps} from './Assistant';
+import type {Job} from '../shared/tasks';
+import {within,errorMessage,time,type Summary} from './live';
+
+type Count=Record<string,number>;
+type Channel={provider:string;property:string;days:number;starts:string;ends:string;syncTime:string;totals:Count;segments:Record<string,number|string>[]};
+type WindowData={channels:Channel[];leads:Count;days:number};
+type Readings=WindowData&{baselines:{id:string;title:string;dueOn:string;createdAt:string;measuredAt:string|null;before:WindowData;after:WindowData|null}[]};
+const sourceNames:Record<string,string>={gsc:'Search Console',ga4:'Google Analytics 4',clarity:'Microsoft Clarity'};
+const pretty=(field:string)=>field==='ctr'?'CTR':(field[0].toUpperCase()+field.slice(1)).replace(/([a-z])([A-Z])/g,'$1 $2').replaceAll('_',' ');
+function show(key:string,n:number|string){
+  if(typeof n==='string')return n;
+  return key==='ctr'?n.toLocaleString(undefined,{style:'percent',maximumFractionDigits:2}):n.toLocaleString(undefined,{maximumFractionDigits:2});
+}
+function Totals({data}:{data:Count}){
+  return <div className="wx-actions">{Object.entries(data).map(([key,n])=><span className="wx-tag" key={key}>{pretty(key)} · {show(key,n)}</span>)}</div>;
+}
+function Comparison({before,after}:{before:WindowData;after:WindowData|null}){
+  const group=(x:WindowData)=>[...x.channels,{provider:'leads',totals:x.leads}];
+  return <div className="wx-stack">{group(before).map(item=>{
+    const next=after&&group(after).find(x=>x.provider===item.provider);
+    return <div className="wx-inset" key={item.provider}><strong>{sourceNames[item.provider]||'Studio leads'}</strong>
+      {Object.entries(item.totals).map(([k,n])=><div className="wx-line" key={k}><span>{pretty(k)}</span>
+        <span>{show(k,n)} → {next?.totals[k]!==undefined?show(k,next.totals[k]):'Pending'}</span></div>)}</div>;
+  })}</div>;
+}
+function Observations({report}:{report:SiteAudit}){
+  const p=report.page;
+  return <section className="wx-card wx-stack"><div className="wx-line"><div><h3>{p.title||p.headline||p.url}</h3>
+    <a href={p.url} target="_blank" rel="noreferrer">{p.url}</a></div><small>{time(p.checkedAt)}</small></div>
+    <div className="wx-stats">
+      <div><small>Response</small><strong>{p.status}</strong><small>{p.redirects} redirects</small></div>
+      <div><small>Time to headers</small><strong>{p.responseMs} ms</strong><small>Worker fetch</small></div>
+      <div><small>Text in HTML</small><strong>{p.words}</strong><small>{p.headings} main headings</small></div>
+      <div><small>Images without alt</small><strong>{p.missingAlt} / {p.images}</strong><small>HTML sample</small></div>
+    </div>
+    <details className="wx-inset wx-expand"><summary>Inspect public HTML and crawl signals</summary>
+      <div className="wx-stack">
+        <p>These observations come from server responses. Search indexing, AI citations, rendered layout and real visitor performance need separate evidence.</p>
+        <div className="wx-facts">{Object.entries({
+          'Canonical':p.canonical||'Missing','Description':p.description||'Missing','Main heading':p.headline||'Missing',
+          'Robots file':p.robots.status,'Noindex':p.noindex?'Yes':'No','Sitemap':p.sitemap?p.sitemap.locations+' entries · '+p.sitemap.url:'Unavailable',
+          'HTML bytes':p.htmlBytes,'Internal links':p.internalLinks,'Structured types':p.structuredTypes.join(', ')||'No types detected',
+          'Invalid JSON-LD':p.invalidStructured,'Missing labels':p.unlabeledControls,Language:p.language||'Not declared',
+          'Links detected':[['Service',p.serviceLink],['Contact',p.contactLink],['Location',p.locationLink]].filter(x=>x[1]).map(x=>x[0]).join(', ')||'Unconfirmed',
+        }).map(([name,v])=><div key={name}><small>{name}</small><strong>{v}</strong></div>)}</div>
+        <strong>Robots policy for this page</strong>
+        <div className="wx-actions">{Object.entries(p.robots.agents).map(([key,allowed])=><span className={'wx-tag '+(allowed?'good':'warn')} key={key}>
+          {key} · {allowed?'Allowed':'Blocked'}</span>)}</div>
+        {!!p.linkSample.length&&<strong>Internal link sample</strong>}
+        {p.linkSample.map((x,i)=><div key={i} className="wx-line"><span>{x.path} · {x.heading}</span><span className="wx-tag">{x.status||'Unknown'}</span></div>)}
+      </div>
+    </details>
+  </section>;
+}
+export function Insights({site,directory,edit,owner,go,view,auditId}:WorkProps&{auditId?:string}){
+  const [days,setDays]=useState(28),[hours,setHours]=useState(3);
+  const [report,setReport]=useState<SiteAudit|null>();
+  const [metrics,setMetrics]=useState<Readings>(),[config,setConfig]=useState<Summary>();
+  const [path,setPath]=useState('/'),[title,setTitle]=useState('');
+  const [status,setStatus]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false);
+  const [seq,bump]=useState(0);
+  useEffect(()=>{
+    let mounted=true;
+    setMetrics(undefined);
+    void within<Readings>(site,'measurements?days='+days).then(x=>{if(mounted)setMetrics(x);}).catch(e=>{if(mounted)setError(errorMessage(e));});
+    if(owner)void within<Summary>(site,'connections').then(x=>{if(mounted)setConfig(x);}).catch(e=>{if(mounted)setError(errorMessage(e));});
+    return ()=>{mounted=false;};
+  },[days,owner,seq,site.id]);
+  useEffect(()=>{
+    let mounted=true;
+    within<{audit:SiteAudit|null}>(site,'audit'+(auditId?'?id='+encodeURIComponent(auditId):'')).then(x=>{
+      if(mounted){setReport(x.audit);if(x.audit)setPath(new URL(x.audit.page.url).pathname);}
+    }).catch(e=>{if(mounted)setError(errorMessage(e));});
+    return ()=>{mounted=false;};
+  },[site.id,auditId]);
+  async function run(action:()=>Promise<void>){
+    setBusy(true);setError('');setStatus('');
+    try{await action();}catch(e){setError(errorMessage(e));}
+    finally{setBusy(false);bump(n=>n+1);}
+  }
+  async function task(payload:object){
+    const job=await within<Job>(site,'agent',{action:'run',task:payload});
+    if(job.error)throw new Error(job.error);
+    const result=job.result;
+    if(result?.doc)return view(result.doc,result.revision);
+    if(result?.auditId&&job.kind==='audit'){
+      const {audit}=await within<{audit:SiteAudit}>(site,'audit?id='+result.auditId);setReport(audit);
+      go('insights',{audit:audit.id});
+    }
+    setStatus(result?.summary||'Task recorded. Check run history in Assistant.');
+  }
+  function finding(f:Finding){
+    const doc=directory.documents.find(x=>x.path===new URL(f.url).pathname);
+    const draft=doc&&f.value&&f.field&&(doc.adapter==='astro'||f.field==='title');
+    return <article className="wx-card wx-stack" key={f.code}>
+      <div className="wx-line"><div className="wx-actions"><span className={'wx-tag '+(f.priority==='high'?'bad':f.priority==='medium'?'warn':'')}>{f.priority}</span>
+        <small>{f.area} · {f.source}</small></div>{f.reference&&<a href={f.reference} target="_blank" rel="noreferrer">Google guidance</a>}</div>
+      <h3>{f.title}</h3><p>{f.change}</p>
+      <div className="wx-inset"><strong>Evidence</strong><p>{f.evidence}</p><a href={f.url} target="_blank" rel="noreferrer">{f.url}</a></div>
+      <p>Measure <strong>{f.metric}</strong></p>
+      {edit&&<div className="wx-actions">
+        {draft&&<button className="wx-btn primary" onClick={()=>run(()=>task({kind:'suggest',code:f.code,auditId:report!.id,doc:doc.id,parent:doc.head}))}>Prepare a draft</button>}
+        {doc?<button className="wx-btn" onClick={()=>view(doc.id)}>Open page</button>:directory.adapter&&<button className="wx-btn" onClick={()=>go('discovery')}>Review import</button>}
+        {owner&&<button className="wx-btn" onClick={()=>{setTitle((f.title+' · '+new URL(f.url).pathname).slice(0,140));document.getElementById('wx-track')?.scrollIntoView();}}>Measure impact</button>}
+      </div>}
+    </article>;
+  }
+  return <div className="wx wx-stack">
+    <div className="wx-line"><div><h2>SEO & insights</h2><p>Check a page, evaluate the evidence and follow up on changes.</p></div>
+      <div className="wx-actions"><button className="wx-btn" onClick={()=>go('agent')}>Run history</button>
+        {owner&&<button className="wx-btn" onClick={()=>go('connections')}>Connect data</button>}</div></div>
+    <div role="status" className={'wx-feedback '+(error?'error':'')}>{busy?'Working…':error||status}</div>
+    <fieldset disabled={busy} className="wx-stack">
+      <section className="wx-card wx-stack"><div className="wx-line"><h3>Site metrics</h3>
+        <div className="wx-actions"><select aria-label="Reporting period" value={days} onChange={e=>setDays(+e.target.value)}>
+          {[7,28,90].map(n=><option key={n} value={n}>{n} days</option>)}</select></div></div>
+        {!!metrics&&<div className="wx-row"><div className="wx-grow"><strong>Studio leads</strong><small>Last {days} days · excluding spam</small></div>
+          <Totals data={metrics.leads}/></div>}
+        {Object.entries(sourceNames).map(([k,name])=>{
+          const item=metrics?.channels.find(x=>x.provider===k);
+          const conn=config?.connections.find(x=>x.provider===k&&x.state!=='disconnected');
+          return <div className="wx-stack" key={k}>
+            <div className="wx-row"><div className="wx-grow"><strong>{name}</strong>
+              {item?<small>{item.property} · {item.starts} to {item.ends} · Synced {time(item.syncTime)}</small>:
+                <small>{!metrics?'Loading…':conn?'No snapshot for this period':owner&&!config?'Checking connection…':owner?'Connection required':'No data for this period'}</small>}
+              {conn?.lastError&&<p className="wx-error">{conn.lastError}</p>}</div>
+              {conn&&owner&&<div className="wx-actions">
+                {k==='clarity'&&<select aria-label="Clarity export period" value={hours} onChange={e=>setHours(+e.target.value)}>
+                  {[1,2,3].map(n=><option key={n} value={n}>{n*24} hours</option>)}</select>}
+                <button className="wx-btn" onClick={()=>run(async()=>{await within(site,'measurements',{action:'sync',provider:k,days:k==='clarity'?hours:days});setStatus(name+' updated.');})}>Sync {name}</button>
+              </div>}
+            </div>
+            {item&&<><Totals data={item.totals}/>
+              {item.segments.length?<details className="wx-inset"><summary>{item.segments.length} segments</summary>
+                {k==='clarity'&&<p>Clarity uses a separate {item.days*24}-hour window. Sessions may appear on several pages.</p>}
+                <div className="wx-scroll">{item.segments.map((seg,i)=><div className="wx-line" key={i}>
+                  {Object.entries(seg).map(([key,v])=><small key={key}>{pretty(key)} <strong>{show(key,v)}</strong></small>)}</div>)}
+                </div></details>:<p>No rows returned for this property.</p>}</>}
+          </div>;
+        })}
+      </section>
+      <div className="wx-card wx-stack">
+        <h3>Page audit</h3>
+        {edit&&site.authorized?<form className="wx-filters" onSubmit={e=>{e.preventDefault();void run(()=>task({kind:'audit',path}));}}>
+          <input required aria-label="Path to audit" value={path} list="wx-audit-paths" pattern="/.*" onChange={e=>setPath(e.target.value)}/>
+          <datalist id="wx-audit-paths">{directory.documents.map(d=><option key={d.id} value={d.path}/>)}</datalist>
+          <button className="wx-btn primary">Run audit</button></form>:edit?<p>Verify the domain in Settings before auditing.</p>:null}
+        {report===null&&<p>No audit recorded for this selection.</p>}
+      </div>
+      {report&&<><Observations report={report}/>
+        <h2>Recommendations ({report.findings.length})</h2>{report.findings.map(finding)}</>}
+      <section id="wx-track" className="wx-card wx-stack">
+        <h3>Impact tracking</h3>
+        <p>Compare leads and available metrics over matching periods. Studio waits three additional days for Search Console reporting. Changes can also reflect seasonality and campaign activity.</p>
+        {owner&&<form className="wx-filters" onSubmit={e=>{e.preventDefault();void run(async()=>{
+          await within(site,'measurements',{action:'baseline',title,days});setTitle('');setStatus('Baseline saved.');
+        });}}><input required aria-label="Change to measure" minLength={2} maxLength={140} value={title} placeholder="Name the change" onChange={e=>setTitle(e.target.value)}/>
+          <button className="wx-btn">Start {days}-day comparison</button></form>}
+        {metrics?.baselines.map(r=><details key={r.id} className="wx-inset wx-expand"><summary>{r.title} · {r.measuredAt?'Measured '+time(r.measuredAt):'Review after '+r.dueOn}</summary>
+          <p>Started {time(r.createdAt)} · {r.before.days} days</p><Comparison before={r.before} after={r.after}/></details>)}
+      </section>
+    </fieldset>
+  </div>;
+}

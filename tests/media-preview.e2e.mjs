@@ -7,12 +7,19 @@ if (!baseUrl) throw new Error('WEBXNI_PREVIEW_URL is required');
 const runKey = Date.now().toString(36);
 const filename = `fixture-media-${runKey}.png`;
 const altText = 'Fictitious one pixel image for isolated media verification';
-const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M/wHwAF/gL+3pPqWQAAAABJRU5ErkJggg==', 'base64');
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH ?? '/usr/bin/chromium', headless: true });
 
 try {
   const page = await browser.newPage({ viewport: { width: 1440, height: 1100 } });
-  await page.goto(baseUrl, { waitUntil: 'networkidle' });
+  const png=Buffer.from(await page.evaluate(()=>{
+    const canvas=document.createElement('canvas');
+    canvas.width=canvas.height=1;
+    const ctx=canvas.getContext('2d');
+    ctx.fillStyle='rgb('+[...crypto.getRandomValues(new Uint8Array(3))].join(',')+')';
+    ctx.fillRect(0,0,1,1);
+    return canvas.toDataURL().split(',')[1];
+  }),'base64');
+  await page.goto(new URL('/?legacy=1',baseUrl).href, { waitUntil: 'networkidle' });
   await page.getByRole('button', { name: 'Media' }).click();
   await page.getByRole('heading', { name: 'Media library' }).waitFor();
 

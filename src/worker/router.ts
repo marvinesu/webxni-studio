@@ -1,3 +1,4 @@
+import { publicDomain } from './public-site';
 import {gateway} from './gateway';
 import {googleFinish,googleCallback} from './google';
 import {githubFinish,githubCallback} from './github-app';
@@ -958,7 +959,7 @@ async function route(request: Request, env: Env): Promise<Response> {
 
   if(url.pathname.startsWith('/api/v1/'))return gateway(request,env);
   const studioPath=url.pathname.match(studioRoute);
-  const isAllowedPost = request.method === 'POST' && (studioPath || url.pathname === '/api/agent/plan' || agentTaskCollectionPath || agentTaskActionPath || seoKeywordPath || seoAuditPath || revisionPath || fixtureRevisionActionPath || fixtureRollbackPath || mediaCollectionPath || mediaArchivePath || blogCollectionPath || blogItemPath || leadItemPath || leadNotePath || settingsMemberCollectionPath || settingsMemberPath || settingsMemberRevokePath || settingsConnectionPath || reportingTestStatePath || onboardingMediaImportPath || onboardingCollectionPath || onboardingActionPath);
+  const isAllowedPost = request.method === 'POST' && (studioPath || url.pathname==='/api/portfolio' || url.pathname === '/api/agent/plan' || agentTaskCollectionPath || agentTaskActionPath || seoKeywordPath || seoAuditPath || revisionPath || fixtureRevisionActionPath || fixtureRollbackPath || mediaCollectionPath || mediaArchivePath || blogCollectionPath || blogItemPath || leadItemPath || leadNotePath || settingsMemberCollectionPath || settingsMemberPath || settingsMemberRevokePath || settingsConnectionPath || reportingTestStatePath || onboardingMediaImportPath || onboardingCollectionPath || onboardingActionPath);
   if (request.method !== 'GET' && !isAllowedPost) {
     return json({ error: 'Method not allowed' }, 405);
   }
@@ -1077,9 +1078,9 @@ async function route(request: Request, env: Env): Promise<Response> {
       const productionBranch = body?.productionBranch?.trim() || 'main';
       const adapters = ['astro-structured', 'static-html', 'node-astro', 'custom'] as const;
       if (name.length < 2 || name.length > 100) return json({ error: 'Website name must be between 2 and 100 characters' }, 400);
-      if (!/^[a-z0-9.-]+$/.test(canonicalDomain) || !canonicalDomain.includes('.') || canonicalDomain.length > 253) return json({ error: 'Enter a valid canonical domain' }, 400);
+      if ((!publicDomain(canonicalDomain) && !canonicalDomain.endsWith('.example.test'))|| !/^[a-z0-9.-]+$/.test(canonicalDomain) || !canonicalDomain.includes('.') || canonicalDomain.length > 253) return json({ error: 'Enter a valid canonical domain' }, 400);
       if (repository && !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repository)) return json({ error: 'Repository must use owner/name format' }, 400);
-      if (!/^[A-Za-z0-9._/-]{1,100}$/.test(productionBranch)) return json({ error: 'Enter a valid production branch' }, 400);
+      if (!/^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$/.test(productionBranch)||productionBranch.includes('..')||productionBranch.endsWith('/')||productionBranch.includes('//')) return json({ error: 'Enter a valid production branch' }, 400);
       if (!body?.adapter || !adapters.includes(body.adapter)) return json({ error: 'Choose a supported website adapter' }, 400);
       const draftId = crypto.randomUUID();
       try {
@@ -1953,6 +1954,7 @@ async function route(request: Request, env: Env): Promise<Response> {
     }
 
     if (settingsConnectionPath) {
+      if(env.APP_ENV!=='test')return json({ error:'Fixture unavailable' },404);
       if (!permissions.manageConnections) return json({ error: 'Connection management access denied' }, 403);
       const action = settingsConnectionPath[3];
       const existing = await env.WEBXNI_DB.prepare(

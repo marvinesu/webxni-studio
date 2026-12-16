@@ -1,3 +1,5 @@
+import {z} from 'zod';
+import {audit,isAdmin,readBody,requireAccess} from './policy';
 import {automation} from './gateway';
 import {latestAudit} from './audit-site';
 import {content} from './content';
@@ -12,7 +14,16 @@ export const studioRoute=/^\/api\/businesses\/([a-z0-9-]+)\/websites\/([a-z0-9-]
 
 export async function studio(request:Request,env:Env,session:Session,match:RegExpMatchArray|null) {
   if(!match) {
-    if(request.method!=='GET')fail(405,'Use GET');
+    if(request.method==='POST'){
+      requireAccess(isAdmin(session));
+      const db=env.WEBXNI_DB;
+      if(!db)fail(503,'Database unavailable');
+      const details=z.object({name:z.string().trim().min(2).max(100),industry:z.string().trim().min(2).max(80)}).strict().parse(await readBody(request));
+      const business='business-'+crypto.randomUUID().slice(0,12);
+      await db.batch([db.prepare("INSERT INTO businesses(id,organization_id,name,slug,industry,status) VALUES(?,'webxni',?,?,?,'setup')")
+        .bind(business,details.name,business,details.industry), audit(db,business,session.userId,'business.create','business',business)]);
+      return respond({business},201);
+    }
     return portfolio(env,session);
   }
   const [,business,website,action]=match;

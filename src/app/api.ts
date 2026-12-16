@@ -16,7 +16,7 @@ export type SessionInfo = {
   userId: string;
   email: string;
   displayName: string;
-  memberships: Array<{ role: SettingsRole; businessId: string | null }>;
+  memberships: Array<{ role: SettingsRole; businessId: string | null; websiteId?:string|null }>;
 };
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -161,8 +161,9 @@ export const api = {
   rollbackFixtureRelease: (businessId: string, websiteId: string, releaseId: string) =>
     request<PublicationData>(`/api/businesses/${businessId}/websites/${websiteId}/releases/${releaseId}/fixture-rollback`, { method: 'POST' }),
   media: (businessId: string) => request<{ assets: MediaAsset[] }>(`/api/businesses/${businessId}/media`),
-  uploadMedia: (businessId: string, file: File, altText: string) => {
+  uploadMedia: (businessId: string, file: File, altText: string, websiteId:string) => {
     const body = new FormData();
+    body.set('websiteId',websiteId);
     body.set('file', file);
     body.set('altText', altText);
     return request<{ asset: MediaAsset }>(`/api/businesses/${businessId}/media`, { method: 'POST', body });

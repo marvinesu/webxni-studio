@@ -14,7 +14,7 @@ async function selectBusiness(page, businessId) {
 async function openEditor(page, websiteName) {
   const row = page.locator('.website-row').filter({ hasText: websiteName });
   await row.getByRole('button', { name: 'Open editor' }).click();
-  await page.getByRole('heading', { name: websiteName, exact: true }).waitFor();
+  await page.getByRole('heading', { name: websiteName, exact: true, level: 2 }).waitFor();
   await page.getByRole('heading', { name: 'Repository preview & publication' }).waitFor();
 }
 
@@ -38,7 +38,7 @@ async function publicationData(page, businessId = 'demo-alpha', websiteId = 'dem
 
 try {
   const admin = await browser.newPage({ viewport: { width: 1440, height: 1400 } });
-  await admin.goto(baseUrl, { waitUntil: 'networkidle' });
+  await admin.goto(new URL('/?legacy=1',baseUrl).href, { waitUntil: 'networkidle' });
   await selectBusiness(admin, 'demo-alpha');
   await openEditor(admin, 'Fictitious Alpha Site');
   await admin.getByText('Local fixture — no remote operations', { exact: true }).waitFor();
@@ -102,7 +102,7 @@ try {
 
   const editorContext = await browser.newContext({ extraHTTPHeaders: { 'x-webxni-test-user-id': 'fixture-github-editor' } });
   const editor = await editorContext.newPage({ viewport: { width: 1280, height: 900 } });
-  await editor.goto(baseUrl, { waitUntil: 'networkidle' });
+  await editor.goto(new URL('/?legacy=1',baseUrl).href, { waitUntil: 'networkidle' });
   await openEditor(editor, 'Fictitious Alpha Site');
   assert.equal(await editor.getByRole('button', { name: 'Approve exact revision' }).count(), 0);
   assert.equal(await editor.getByRole('button', { name: 'Publish fixture revision' }).count(), 0);

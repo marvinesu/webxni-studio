@@ -112,7 +112,7 @@ function App() {
           {!loading && !error && workspace && (
             <>
               {section === 'website' && <WebsiteSection workspace={workspace} />}
-              {section === 'media' && <MediaSection business={workspace.business} />}
+              {section === 'media' && <MediaSection key={workspace.business.id} business={workspace.business} websites={workspace.websites} />}
               {section === 'blog' && <BlogSection workspace={workspace} />}
               {section === 'leads' && <LeadsSection workspace={workspace} />}
               {section === 'settings' && <SettingsSection workspace={workspace} />}
@@ -643,7 +643,8 @@ function ReportingPanel({ workspace }: { workspace: Workspace }) {
   </section>;
 }
 
-function MediaSection({ business }: { business: Business }) {
+function MediaSection({ business, websites }: { business: Business; websites: Workspace['websites'] }) {
+  const [website,setWebsite]=useState(websites[0]?.id||'');
   const [assets, setAssets] = useState<MediaAsset[]>([]);
   const [search, setSearch] = useState('');
   const [type, setType] = useState<'all' | MediaAsset['mediaType']>('all');
@@ -674,7 +675,7 @@ function MediaSection({ business }: { business: Business }) {
     setSubmitting(true);
     setMessage('');
     try {
-      const result = await api.uploadMedia(business.id, file, altText);
+      const result = await api.uploadMedia(business.id, file, altText, website);
       setAssets((current) => [result.asset, ...current]);
       setFile(null);
       setAltText('');
@@ -699,7 +700,7 @@ function MediaSection({ business }: { business: Business }) {
   }
 
   return <><PageHeader eyebrow="Cloudflare R2" title="Media library" description={`Images, videos and documents for ${business.name}, isolated from every other account.`} action={<button className="primary-button" onClick={() => setShowUpload((open) => !open)}><span>↑</span>{showUpload ? 'Close upload' : 'Upload media'}</button>} />
-    {showUpload && <form className="panel media-upload" onSubmit={upload}><label><span>File</span><input aria-label="Media file" type="file" accept="image/jpeg,image/png,image/webp,image/avif,image/gif,video/mp4,video/webm,application/pdf" onChange={(event) => { setFile(event.target.files?.[0] ?? null); setMessage(''); }} required /></label><label><span>Alt text</span><input aria-label="Media alt text" value={altText} onChange={(event) => setAltText(event.target.value)} maxLength={240} placeholder="Required for images; describe what is visible" /></label><div><small>Maximum 20 MB. SVG and executable formats are blocked.</small><button className="primary-button" disabled={submitting || !file}>{submitting ? 'Uploading…' : 'Upload to R2'}</button></div></form>}
+    {showUpload && <form className="panel media-upload" onSubmit={upload}><label><span>Website</span><select required value={website} onChange={e=>setWebsite(e.target.value)}>{websites.map(x=><option key={x.id} value={x.id}>{x.name}</option>)}</select></label><label><span>File</span><input aria-label="Media file" type="file" accept="image/jpeg,image/png,image/webp,image/avif,image/gif,video/mp4,video/webm,application/pdf" onChange={(event) => { setFile(event.target.files?.[0] ?? null); setMessage(''); }} required /></label><label><span>Alt text</span><input aria-label="Media alt text" value={altText} onChange={(event) => setAltText(event.target.value)} maxLength={240} placeholder="Required for images; describe what is visible" /></label><div><small>Maximum 20 MB. SVG and executable formats are blocked.</small><button className="primary-button" disabled={submitting || !file}>{submitting ? 'Uploading…' : 'Upload to R2'}</button></div></form>}
     {message && <div className="seo-message" role="status">{message}</div>}
     <div className="media-toolbar"><div className="search-box">⌕ <input aria-label="Search media" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search media" /></div><select aria-label="Filter media type" className="filter-button" value={type} onChange={(event) => setType(event.target.value as typeof type)}><option value="all">All types</option><option value="image">Images</option><option value="video">Videos</option><option value="document">Documents</option></select></div>
     {loading ? <LoadingState /> : visibleAssets.length === 0 ? <div className="panel media-empty"><ImageIcon/><strong>No matching media</strong><span>Upload the first asset or change the active filters.</span></div> : <div className="media-grid">{visibleAssets.map((asset) => <article className="media-card" key={asset.id}><div className={`media-preview media-preview--${asset.mediaType}`}>{asset.mediaType === 'image' ? <img src={asset.contentUrl} alt={asset.altText ?? ''} loading="lazy" /> : asset.mediaType === 'video' ? <video src={asset.contentUrl} controls preload="metadata" /> : <ImageIcon />}</div><div><strong title={asset.filename}>{asset.filename}</strong><span>{asset.mediaType} · {(asset.bytes / 1024 / 1024).toFixed(2)} MB</span>{asset.altText && <small>{asset.altText}</small>}</div><button onClick={() => archive(asset)} aria-label={`Archive ${asset.filename}`}>Archive</button></article>)}</div>}
@@ -707,7 +708,7 @@ function MediaSection({ business }: { business: Business }) {
   </>;
 }
 
-function BlogSection({ workspace }: { workspace: Workspace }) {
+export function BlogSection({ workspace, prepare, readOnly=false }: { workspace: Workspace; readOnly?:boolean; prepare?:(id:string)=>void }) {
   const stages: BlogStage[] = ['idea', 'research', 'draft', 'review'];
   const blank = () => ({
     websiteId: workspace.websites[0]?.id ?? '', title: '', slug: '', stage: 'idea' as BlogStage,
@@ -785,14 +786,18 @@ function BlogSection({ workspace }: { workspace: Workspace }) {
     }
   }
 
-  return <><PageHeader eyebrow="Research to publication" title="Blog workspace" description="Turn real customer questions into useful, verified content without inventing business claims." action={<button className="primary-button" onClick={openNew}><SparkIcon /> Research a topic</button>} />
+  return <><PageHeader eyebrow="Research to publication" title="Blog workspace" description="Turn real customer questions into useful, verified content without inventing business claims." action={!readOnly&&<button className="primary-button" onClick={openNew}><SparkIcon /> Research a topic</button>} />
     <div className="blog-board">{stages.map((stage) => <section className="blog-column" key={stage}><header><span>{stage}</span><small>{posts.filter((draft) => draft.stage === stage).length}</small></header>
-      {posts.filter((draft) => draft.stage === stage).map((draft) => <article className="draft-card" key={draft.id}><span className="draft-type">{draft.websiteName}</span><strong>{draft.title}</strong><p>{draft.brief.primaryKeyword || 'SEO brief ready to complete'} · {draft.research.sources.length} sources</p><footer><span>{draft.updatedAt}</span><button onClick={() => openPost(draft)}>Open <ChevronIcon /></button></footer></article>)}
+      {posts.filter((draft) => draft.stage === stage).map((draft) => <article className="draft-card" key={draft.id}><span className="draft-type">{draft.websiteName}</span><strong>{draft.title}</strong><p>{draft.brief.primaryKeyword || 'SEO brief ready to complete'} · {draft.research.sources.length} sources</p><footer><span>{draft.updatedAt}</span><button onClick={() => openPost(draft)}>Open <ChevronIcon /></button></footer>{stage==='review'&&prepare&&<button className="wx-btn" onClick={()=>prepare(draft.id)}>Prepare page for review</button>}</article>)}
       {posts.filter((draft) => draft.stage === stage).length === 0 && <div className="column-empty">No articles here</div>}
     </section>)}</div>
-    {editingId && <section className="panel website-editor blog-editor" id="blog-editor">
+    {readOnly&&editingId&&<section className="wx wx-card wx-stack" id="blog-editor">
+      <div className="wx-line"><h2>{form.title}</h2><button className="wx-btn" onClick={()=>setEditingId(null)}>Close</button></div>
+      <p>{form.intent}</p><div style={{whiteSpace:'pre-wrap'}}>{form.body||form.outline}</div>
+      <h3>Sources</h3><p style={{whiteSpace:'pre-wrap'}}>{form.sources||'No sources saved'}</p></section>}
+    {!readOnly&&editingId && <section className="panel website-editor blog-editor" id="blog-editor">
       <div className="editor-heading"><div><h2>{editingId === 'new' ? 'Research a new topic' : 'Edit blog draft'}</h2><p>Research, SEO brief and article content stay isolated to {workspace.business.name}.</p></div><button className="secondary-button" type="button" onClick={() => setEditingId(null)}>Close</button></div>
-      <div className="editor-notice"><strong>Draft only</strong><span>This workflow cannot publish. GitHub preview and approval must be connected before publication is enabled.</span></div>
+      <div className="editor-notice"><strong>Draft only</strong><span>{prepare?'Add HTTPS sources and move the article to Review. Save it, then prepare a page from its review card.':'Save the research and copy here. Connect the website adapter to prepare a reviewed release.'}</span></div>
       <form className="editor-form blog-form" onSubmit={save}>
         <label><span>Website</span><select value={form.websiteId} onChange={(event) => update('websiteId', event.target.value)} required>{workspace.websites.map((site) => <option key={site.id} value={site.id}>{site.name}</option>)}</select></label>
         <label><span>Stage</span><select value={form.stage} onChange={(event) => update('stage', event.target.value as BlogStage)}>{stages.map((stage) => <option key={stage} value={stage}>{stage}</option>)}</select></label>
@@ -815,7 +820,7 @@ function BlogSection({ workspace }: { workspace: Workspace }) {
   </>;
 }
 
-function LeadsSection({ workspace }: { workspace: Workspace }) {
+export function LeadsSection({ workspace, site }: { workspace: Workspace; site?:string }) {
   const statuses: Lead['status'][] = ['new', 'assigned', 'contacted', 'qualified', 'estimate', 'won', 'lost', 'spam'];
   const [leads, setLeads] = useState(workspace.leads);
   const [search, setSearch] = useState('');
@@ -902,7 +907,7 @@ function LeadsSection({ workspace }: { workspace: Workspace }) {
     }
   }
 
-  return <><PageHeader eyebrow="Forms and call activity" title="Leads" description="One inbox for website forms, calls and campaign activity. Notification failure never deletes a lead." action={workspace.permissions.leadExport ? <a className="secondary-button export-link" href={api.leadExportUrl(workspace.business.id)} download>Export CSV</a> : <button className="secondary-button" disabled title="Owner or WebXNI administrator access required">Export unavailable</button>} />
+  return <><PageHeader eyebrow="Forms and call activity" title="Leads" description="One inbox for website forms, calls and campaign activity. Notification failure never deletes a lead." action={workspace.permissions.leadExport ? <a className="secondary-button export-link" href={api.leadExportUrl(workspace.business.id)+(site?"?websiteId="+site:"")} download>Export CSV</a> : <button className="secondary-button" disabled title="Owner or WebXNI administrator access required">Export unavailable</button>} />
     <div className="lead-summary"><Metric label="New" value={String(leads.filter((lead) => lead.status === 'new').length)} detail="Needs attention" tone="gold"/><Metric label="Contacted" value={String(leads.filter((lead) => lead.status === 'contacted').length)} detail="In follow-up"/><Metric label="Qualified" value={String(leads.filter((lead) => lead.status === 'qualified').length)} detail="Good opportunity" tone="green"/><Metric label="Won" value={String(leads.filter((lead) => lead.status === 'won').length)} detail="Closed successfully" tone="green"/></div>
     <section className="panel"><div className="panel-heading"><div><h2>Recent leads</h2><p>Scoped to {workspace.business.name}</p></div><div className="lead-tools"><div className="search-box search-box--small">⌕ <input aria-label="Search leads" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search leads" /></div><select aria-label="Filter lead status" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value as typeof statusFilter)}><option value="all">All statuses</option>{statuses.map((item) => <option key={item} value={item}>{item}</option>)}</select></div></div>
       {error && !detail && <div className="editor-error lead-list-message" role="alert">{error}</div>}

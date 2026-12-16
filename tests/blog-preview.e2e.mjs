@@ -10,7 +10,7 @@ const browser = await chromium.launch({ executablePath: '/usr/bin/chromium', hea
 
 try {
   const page = await browser.newPage({ viewport: { width: 1440, height: 1100 } });
-  await page.goto(baseUrl, { waitUntil: 'networkidle' });
+  await page.goto(new URL('/?legacy=1',baseUrl).href, { waitUntil: 'networkidle' });
   await page.getByRole('button', { name: 'Blog' }).click();
   await page.getByRole('button', { name: 'Research a topic' }).click();
 
