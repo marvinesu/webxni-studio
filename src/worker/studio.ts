@@ -1,3 +1,4 @@
+import {coverage} from './coverage';
 import {importDigests} from './digests';
 import {lab} from './lab';
 import {runtime} from './runtime';
@@ -30,6 +31,7 @@ export async function studio(request:Request,env:Env,session:Session,match:RegEx
         .bind(business,details.name,business,details.industry), audit(db,business,session.userId,'business.create','business',business)]);
       return respond({business},201);
     }
+    if(new URL(request.url).searchParams.get('view')==='coverage')return coverage(env,session);
     return portfolio(env,session);
   }
   const [,business,website,action]=match;

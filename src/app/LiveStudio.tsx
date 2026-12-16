@@ -1,6 +1,7 @@
 import {useEffect,useState} from 'react';
 import {api,type Workspace,type SessionInfo} from './api';
 import {call,within,errorMessage,type SiteRow} from './live';
+import {CoverageView} from './Coverage';
 import {Runtime} from './Runtime';
 import {InboxSettings} from './InboxSettings';
 import {BlogSection,LeadsSection} from './App';
@@ -163,12 +164,13 @@ export function LiveStudio(){
   const refresh=()=>bump(n=>n+1);
   if(data&&site)return <SiteWorkspace key={site.id} site={site} session={data.session} where={where} refresh={refresh}
     go={(tab,params)=>route({site:site.id,tab,...params},!!where.doc)}
-    back={()=>{document.title='WebXNI Studio';route({site:'',tab:'pages'});}}/>;
+    back={()=>{document.title='WebXNI Studio';refresh();route({site:'',tab:'pages'});}}/>;
   return <div className="wx-portfolio">
     <header><Brand/>{data&&<Account session={data.session}/>}</header>
     <main>
       {where.site&&data&&!site&&<div className="wx wx-feedback error">This website does not exist or you lack access.</div>}
-      {data?<Portfolio {...data} open={s=>route({site:s.id,tab:s.enabled?'pages':'settings'})} refresh={refresh}/>:
+      {data&&!where.site&&where.tab==='coverage'?<CoverageView sites={data.sites} back={()=>route({site:'',tab:'pages'})}
+        open={(s,tab)=>route({site:s.id,tab})}/>:data?<Portfolio {...data} coverage={()=>route({site:'',tab:'coverage'})} open={s=>route({site:s.id,tab:s.enabled?'pages':'settings'})} refresh={refresh}/>:
         <div className="wx wx-empty" role="status">{error?<><strong>Unable to open your account</strong><p>{error}</p>
         <button className="wx-btn" onClick={()=>location.reload()}>Refresh session</button></>:<strong>Checking access…</strong>}</div>}
     </main>

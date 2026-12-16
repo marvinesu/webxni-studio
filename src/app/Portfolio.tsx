@@ -63,7 +63,7 @@ function AddSite({session,close,refresh,initial}:{session:SessionInfo;close:()=>
   </section></div>;
 }
 
-export function Portfolio({sites,session,open,refresh}:{sites:SiteRow[];session:SessionInfo;open:(x:SiteRow)=>void;refresh:()=>void}){
+export function Portfolio({sites,session,open,refresh,coverage}:{coverage:()=>void;sites:SiteRow[];session:SessionInfo;open:(x:SiteRow)=>void;refresh:()=>void}){
   const [filter,setFilter]=useState('all'),[search,setSearch]=useState(''),[add,setAdd]=useState(false);
   const current=sites.filter(s=>s.state!=='deleted');
   const count=current.filter(s=>s.platform!=='parked'&&s.platform!=='preview');
@@ -73,7 +73,7 @@ export function Portfolio({sites,session,open,refresh}:{sites:SiteRow[];session:
   const owner=session.memberships.some(m=>m.role==='business_owner'||m.role==='webxni_admin');
   return <div className="wx wx-stack">
     <div className="wx-line wx-pagehead"><div><h1>Websites</h1><p>Find a business, review its connections and open the site workspace.</p></div>
-      {owner&&<button className="wx-btn primary" onClick={()=>setAdd(true)}>＋ Add website</button>}</div>
+      {owner&&<div className="wx-actions"><button className="wx-btn" onClick={coverage}>Connections by website</button><button className="wx-btn primary" onClick={()=>setAdd(true)}>＋ Add website</button></div>}</div>
     <div className="wx-stats">
       <div><small>Sites on file</small><strong>{count.length}</strong><small>{current.length-count.length} parked or preview</small></div>
       <div><small>WordPress</small><strong>{current.filter(x=>x.platform==='wordpress').length}</strong><small>REST detected or confirmed</small></div>
