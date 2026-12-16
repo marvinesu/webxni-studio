@@ -1,3 +1,4 @@
+import {runtime} from './runtime';
 import {intakeSettings} from './intake';
 import {releases} from './release';
 import {buildFile} from './build-package';
@@ -33,6 +34,7 @@ export async function studio(request:Request,env:Env,session:Session,match:RegEx
   const c=await context(request,env,session,business,website);
   if(request.method==='POST')await rate(c.db,'studio:'+c.user+':'+c.id,90);
   if(action==='operations')return operations(c);
+  if(action==='runtime')return runtime(c);
   if(action==='connections')return connections(c);
   if(action==='agent' && c.site.state!=='deleted') return automation(c);
   active(c.site);

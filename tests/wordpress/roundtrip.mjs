@@ -1,4 +1,5 @@
 import {site,host,fixture}from'./transport.mjs';
+import {policyProof} from './policy.mjs';
 import assert from'node:assert/strict';
 import {createHash}from'node:crypto';
 import fs from'node:fs';
@@ -65,5 +66,6 @@ const article=await editor({action:'create',kind:'article',title:'Fictional arti
 article.page.sections.push({type:'text',id:'article',heading:'Sample section',body:'Fictional copy for research review.'});
 await publish(await editor({action:'save',doc:article.doc.id,parent:null,page:article.page,summary:'Fictional article with source'}));
 assert.equal(proof.stages.at(-1).path,'/post-'+run+'/');
+proof.connector=await policyProof(request,process.env.WX_QA_LINK);
 fs.mkdirSync('artifacts',{recursive:true});
 fs.writeFileSync('artifacts/wordpress-local.json',JSON.stringify(proof,null,2));

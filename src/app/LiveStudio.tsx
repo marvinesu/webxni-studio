@@ -1,6 +1,7 @@
 import {useEffect,useState} from 'react';
 import {api,type Workspace,type SessionInfo} from './api';
 import {call,within,errorMessage,type SiteRow} from './live';
+import {Runtime} from './Runtime';
 import {InboxSettings} from './InboxSettings';
 import {BlogSection,LeadsSection} from './App';
 import {Portfolio,SiteSettings,Team,canOwn} from './Portfolio';
@@ -17,7 +18,7 @@ import type {Directory,EditorState} from '../shared/documents';
 const navigation=[['Website','pages',GlobeIcon],['Media','media',ImageIcon],['Blog','blog',BlogIcon],
   ['Leads','leads',LeadsIcon],['Settings','settings',SettingsIcon]] as const;
 const websiteTabs=[['pages','Pages'],['discovery','Discovery'],['insights','SEO & insights'],['agent','Assistant'],['releases','Releases']];
-const preferences=[['settings','Site & renewal'],['connections','Connections'],['inbox','Forms & alerts'],['team','Team & activity']];
+const preferences=[['settings','Site & renewal'],['runtime','Live site'],['connections','Connections'],['inbox','Forms & alerts'],['team','Team & activity']];
 type Destination={site:string;tab:string;doc?:string;revision?:string;audit?:string};
 type Go=(tab:string,params?:Partial<Omit<Destination,'site'|'tab'>>)=>void;
 function readLocation():Destination{
@@ -56,12 +57,13 @@ function SiteWorkspace({site,session,where,go,back,refresh}:{site:SiteRow;sessio
   const owner=canOwn(session,site.businessId);
   const admin=session.memberships.some(m=>m.role==='webxni_admin');
   const inactive=site.state!=='active'||!site.enabled;
-  const tab=inactive?'settings':where.tab;
+  const runtime=owner&&site.state!=='deleted';
+  const tab=inactive&&!(runtime&&where.tab==='runtime')?'settings':where.tab;
   const details=workspace?.websites[0];
   const edit=!!details?.canEdit&&!inactive;
   const review=!!details?.canReview&&!inactive;
   const main=preferences.some(([id])=>id===tab)?'settings':navigation.some(([,id])=>id===tab)?tab:'pages';
-  const tabs=main==='settings'?(owner&&!inactive?preferences:preferences.slice(0,1)):main==='pages'?websiteTabs:[];
+  const tabs=main==='settings'?(owner&&!inactive?preferences:preferences.slice(0,runtime?2:1)):main==='pages'?websiteTabs:[];
   useEffect(()=>{
     let mounted=true;
     setError('');setLoading(true);
@@ -91,6 +93,7 @@ function SiteWorkspace({site,session,where,go,back,refresh}:{site:SiteRow;sessio
   }
   function content(){
     if(tab==='settings')return <SiteSettings site={site} owner={owner} admin={admin} refresh={refresh}/>;
+    if(tab==='runtime')return runtime?<Runtime site={site} refresh={refresh}/>:noAccess;
     if(tab==='connections')return owner?<Connections site={site} onUpdate={()=>{refresh();bump(n=>n+1);}}/>:noAccess;
     if(tab==='inbox')return owner?<InboxSettings site={site}/>:noAccess;
     if(tab==='team')return owner?<Team site={site}/>:noAccess;

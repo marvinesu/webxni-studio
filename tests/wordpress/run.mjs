@@ -21,8 +21,13 @@ try{
   wp('rewrite','structure','/%postname%/','--hard');
   wp('user','create','studio-qa','qa-editor@example.invalid','--role=editor','--porcelain');
   const password=wp('user','application-password','create','studio-qa','Studio QA','--porcelain','--user=qa-owner');
+  const link='wx1.wp-qa.'+randomBytes(32).toString('base64url');
+  compose('cp','public/connectors/webxni-studio-link.zip','site:/var/www/html/webxni-studio-link.zip');
+  compose('exec','-T','site','chmod','0644','/var/www/html/webxni-studio-link.zip');
+  wp('plugin','install','/var/www/html/webxni-studio-link.zip','--activate');
+  wp('option','update','webxni_studio_pairing',link,'--autoload=no');
   const site=compose('ps','-q','site');
-  execFileSync(process.execPath,[outfile],{env:{...process.env,WX_QA_SITE:site,WX_QA_APP_PASSWORD:password},stdio:'inherit'});
+  execFileSync(process.execPath,[outfile],{env:{...process.env,WX_QA_SITE:site,WX_QA_APP_PASSWORD:password,WX_QA_LINK:link},stdio:'inherit'});
 }finally{
   compose('down','--volumes');
 }

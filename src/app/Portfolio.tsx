@@ -68,7 +68,7 @@ export function Portfolio({sites,session,open,refresh}:{sites:SiteRow[];session:
   const current=sites.filter(s=>s.state!=='deleted');
   const count=current.filter(s=>s.platform!=='parked'&&s.platform!=='preview');
   const visible=sites.filter(s=>(filter==='deleted'?s.state==='deleted':s.state!=='deleted')&&
-    (['all','deleted'].includes(filter)||filter===s.platform||filter===s.state||filter==='attention'&&!verified(s)||filter==='renew'&&due(s)<=30)
+    (['all','deleted'].includes(filter)||filter===s.platform||filter===s.state||filter==='maintenance'&&!!(s.livePaused||s.livePauseOn)||filter==='attention'&&!verified(s)||filter==='renew'&&due(s)<=30)
     &&[s.name,s.business,s.domain,s.repository,...s.aliases].join(' ').toLowerCase().includes(search.toLowerCase()));
   const owner=session.memberships.some(m=>m.role==='business_owner'||m.role==='webxni_admin');
   return <div className="wx wx-stack">
@@ -85,13 +85,13 @@ export function Portfolio({sites,session,open,refresh}:{sites:SiteRow[];session:
         <input type="search" aria-label="Find website" placeholder="Search websites, domains or repositories" value={search} onChange={e=>setSearch(e.target.value)}/>
         <select aria-label="Website filter" value={filter} onChange={e=>setFilter(e.target.value)}>
           <option value="all">All websites</option><option value="repository">Repository sites</option><option value="wordpress">WordPress</option>
-          <option value="renew">Due in 30 days</option><option value="attention">Needs verification</option><option value="paused">Paused</option>
+          <option value="renew">Due in 30 days</option><option value="attention">Needs verification</option><option value="paused">Paused in Studio</option><option value="maintenance">Public pause or schedule</option>
           <option value="preview">Previews</option><option value="parked">Parked</option>{owner&&<option value="deleted">Trash</option>}
         </select>
       </div>
       <div className="wx-dir-head"><span>Website</span><span>Platform</span><span>Annual renewal</span><span>Studio status</span><span/></div>
       {visible.map(s=><button key={s.id} onClick={()=>open(s)} className="wx-dir-row"><div className="wx-actions">
-        <span className="wx-emblem">{s.name[0]}</span><span className="wx-grow"><strong>{s.name}</strong><small>{s.domain}</small></span></div>
+        <span className="wx-emblem">{s.name[0]}</span><span className="wx-grow"><strong>{s.name}</strong><small>{s.domain}</small>{(!!s.livePaused||!!s.livePauseOn)&&<small className="wx-error">{s.livePaused?'Maintenance enabled':'Public pause · '+s.livePauseOn}</small>}</span></div>
         <span>{adapterName(s)}</span><span className={due(s)<=30?'wx-error':''}>{s.renewOn||'No date'}</span>
         <span className={'wx-tag '+(s.enabled&&verified(s)?'good':'warn')}>{s.state!=='active'?s.state:!s.enabled?'Paused':verified(s)?'Registered':'Check setup'}</span>
         <ChevronIcon/></button>)}
@@ -137,6 +137,7 @@ export function SiteSettings({site,owner,admin,refresh}:{site:SiteRow;owner:bool
       {!removed&&<div className="wx-card wx-stack">
         <h2>Annual subscription</h2>
         <p>Use the domain expiration date or set an independent yearly renewal. All dates use UTC. Studio does not charge a card or renew your domain.</p>
+        {site.livePauseOn&&<div className="wx-note">Public pause approved for {site.livePauseOn} UTC. Changing dates here leaves this schedule in place. Review it in Live site.</div>}
         {hostDate&&<button className="wx-btn" onClick={()=>setDns(hostDate)}>Use Hostinger expiration · {hostDate}</button>}
         <div className="wx-cols"><label className="wx-field">Domain renewal date<input type="date" value={dns} onChange={e=>setDns(e.target.value)}/></label>
           <label className="wx-field">Subscription renewal date<input type="date" disabled={align} value={align?dns:renew} onChange={e=>setRenew(e.target.value)}/></label></div>
@@ -152,7 +153,7 @@ export function SiteSettings({site,owner,admin,refresh}:{site:SiteRow;owner:bool
       </div>}
       <div className="wx-card wx-stack">
         <h2>{removed?'Restore website':'Website controls'}</h2>
-        <p>Pausing stops edits, releases, jobs and agent access in Studio. The public website and DNS stay live. A restored website starts paused.</p>
+        <p>Pausing stops edits, releases, jobs and agent access in Studio. Public maintenance is managed separately in Live site. Deletion moves this record to Trash and clears integration secrets. Restoration starts paused.</p>
         {site.reason&&<p>{site.reason}</p>}
         <div className="wx-actions">{(removed?['restore']:status==='paused'?['resume','delete']:['pause','delete']).map(action=>
           <button key={action} className={'wx-btn '+(action==='delete'?'danger':'')} onClick={()=>{setDialog(action);setConfirm('');setError('');}}>

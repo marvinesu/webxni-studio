@@ -53,12 +53,13 @@ const inventoryQuery = `SELECT w.id,w.name,w.canonical_domain domain,w.business_
  COALESCE(o.pause_on_expiry,0) pauseOnExpiry,o.reason,coalesce(o.state,'active') state,
  w.id IN (SELECT id FROM operational_sites) enabled,
  p.website_id IS NOT NULL AND p.authorized_host=w.canonical_domain AS authorized,
- i.platform,i.aliases,i.observed,i.checked_at checkedAt,i.domain_verified_at domainVerifiedAt,
+ r.public_status liveStatus,r.visible liveVisible,r.checked_at liveChecked,json_extract(r.policy,'$.pauseOn') livePauseOn,
+ json_extract(r.policy,'$.paused') livePaused,i.platform,i.aliases,i.observed,i.checked_at checkedAt,i.domain_verified_at domainVerifiedAt,
  i.repository_verified_at repositoryVerifiedAt,i.deployment_verified_at deploymentVerifiedAt,
  i.adapter_verified_at adapterVerifiedAt,i.verified_sha verifiedSha,i.deployed_version deployedVersion,i.notes
  FROM websites w JOIN businesses b ON b.id=w.business_id
  LEFT JOIN site_operations o ON o.website_id=w.id LEFT JOIN site_inventory i ON i.website_id=w.id
- LEFT JOIN site_permissions p ON p.website_id=w.id WHERE b.organization_id='webxni' AND b.status!='archived'`;
+ LEFT JOIN runtime_links r ON r.website_id=w.id LEFT JOIN site_permissions p ON p.website_id=w.id WHERE b.organization_id='webxni' AND b.status!='archived'`;
 type InventoryRow={id:string;businessId:string;status:string;aliases:string|null;observed:string|null;domain:string;authorized:number};
 const inventoryMap=(row:InventoryRow)=>({...row,aliases:JSON.parse(row.aliases||'[]'),observed:JSON.parse(row.observed||'{}')});
 export async function portfolio(env:Env, session:Session) {
@@ -110,6 +111,8 @@ export async function operations(c:SiteContext) {
       await expireSubscriptions(db,id);
     } else {
       const op=input.action;
+      if(op==='delete'&&await db.prepare('SELECT 1 FROM runtime_links WHERE website_id=?').bind(id).first())
+        fail(409,'Disconnect the Live site in Settings before moving this website to the trash.');
       if(input.confirmDomain.trim().toLowerCase()!==site.canonical_domain)fail(409,'Type the canonical domain to confirm');
       if((op==='delete'&&site.state==='deleted')||(op==='restore'&&site.state!=='deleted')||
         (op==='pause'&&site.state!=='active')||(op==='resume'&&site.state!=='paused'))fail(409,'Website state has changed. Reload the directory.');
