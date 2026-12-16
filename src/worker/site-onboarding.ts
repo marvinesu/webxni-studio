@@ -1,26 +1,16 @@
+import { boundedText, hostKey as normalizedHost, inScope, publicDomain as isSafeRegisteredDomain, publicGet, robotsFor } from './public-site';
 import type { DiscoveredMedia, DiscoveredPage, SiteOnboardingDiscovery, Website } from '../shared/types';
 
 export type SiteFetcher = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 
-const maxTextBytes = 1_000_000;
 const maxPages = 100;
 const maxSamplePages = 5;
 const maxMedia = 50;
 const maxImportBytes = 20 * 1024 * 1024;
 
-function normalizedHost(hostname: string) {
-  return hostname.toLowerCase().replace(/^www\./, '');
-}
-
-function isSafeRegisteredDomain(domain: string) {
-  const value = domain.trim().toLowerCase();
-  if (!/^[a-z0-9.-]+$/.test(value) || !value.includes('.') || value.length > 253) return false;
-  if (/^(?:localhost|0\.0\.0\.0|127\.|10\.|192\.168\.|169\.254\.|172\.(?:1[6-9]|2\d|3[01])\.)/.test(value)) return false;
-  return !value.endsWith('.local') && !value.endsWith('.internal') && !value.endsWith('.test')
-    && !value.endsWith('.example') && !value.endsWith('.invalid');
-}
-
-export async function fetchImportableImage(input: {
+export async function fetchImportableAsset(input: {
+  kind?: "image" | "video";
+  allowPath?: (path: string) => boolean;
   website: Pick<Website, 'domain'>;
   sourceUrl: string;
   fetcher: SiteFetcher;
@@ -29,22 +19,17 @@ export async function fetchImportableImage(input: {
   const canonicalHost = normalizedHost(input.website.domain);
   let source: URL;
   try { source = new URL(input.sourceUrl); } catch { throw new Error('Choose a valid source image URL'); }
-  if (source.protocol !== 'https:' || normalizedHost(source.hostname) !== canonicalHost) {
-    throw new Error('Image imports must use HTTPS on the registered website domain');
-  }
-  const response = await input.fetcher(source, {
-    method: 'GET', redirect: 'follow',
-    headers: { accept: 'image/jpeg,image/png,image/webp,image/avif,image/gif', 'user-agent': 'WebXNI-Studio-Media-Import/1.0' },
-  });
-  const finalUrl = new URL(response.url || source.toString());
-  if (normalizedHost(finalUrl.hostname) !== canonicalHost) throw new Error('Cross-domain image redirect blocked');
+  if (!inScope(source, canonicalHost)) throw new Error('Image imports must use HTTPS on the registered website domain');
+  const video = input.kind === 'video';
+  const { response, finalUrl } = await publicGet(input.fetcher, source, canonicalHost,
+    video ? 'video/mp4,video/webm' : 'image/jpeg,image/png,image/webp,image/avif,image/gif', 'image', input.allowPath);
   if (!response.ok) throw new Error(`Image source returned ${response.status}`);
-  const allowedTypes = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/avif', 'image/gif']);
+  const allowedTypes = video ? new Set(['video/mp4','video/webm']) : new Set(['image/jpeg', 'image/png', 'image/webp', 'image/avif', 'image/gif']);
   const mimeType = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase() ?? '';
-  if (!allowedTypes.has(mimeType)) throw new Error('Source is not a supported image');
+  if (!allowedTypes.has(mimeType)) throw new Error(video ? 'Source is not a supported video' : 'Source is not a supported image');
   const declared = Number(response.headers.get('content-length') ?? 0);
-  if (declared > maxImportBytes) throw new Error('Source image exceeds the 20 MB import limit');
-  if (!response.body) throw new Error('Source image has no body');
+  if (declared > maxImportBytes) throw new Error('Source file exceeds the 20 MB import limit');
+  if (!response.body) throw new Error('Source file has no body');
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
   let bytes = 0;
@@ -52,40 +37,21 @@ export async function fetchImportableImage(input: {
     const { done, value } = await reader.read();
     if (done) break;
     bytes += value.byteLength;
-    if (bytes > maxImportBytes) { await reader.cancel(); throw new Error('Source image exceeds the 20 MB import limit'); }
+    if (bytes > maxImportBytes) { await reader.cancel(); throw new Error('Source file exceeds the 20 MB import limit'); }
     chunks.push(value);
   }
-  if (bytes === 0) throw new Error('Source image is empty');
+  if (bytes === 0) throw new Error('Source file is empty');
   const body = new Uint8Array(bytes);
   let offset = 0;
   for (const chunk of chunks) { body.set(chunk, offset); offset += chunk.byteLength; }
-  const fallbackExtension: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/avif': 'avif', 'image/gif': 'gif' };
+  const fallbackExtension: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/avif': 'avif', 'image/gif': 'gif', 'video/webm': 'webm', 'video/mp4': 'mp4' };
   const pathName = decodeURIComponent(finalUrl.pathname.split('/').pop() || 'imported-image');
   const filename = pathName.includes('.') ? pathName : `${pathName}.${fallbackExtension[mimeType]}`;
   return { body, bytes, mimeType, filename, finalUrl: finalUrl.toString() };
 }
 
-async function readLimitedText(response: Response) {
-  const declared = Number(response.headers.get('content-length') ?? 0);
-  if (declared > maxTextBytes) throw new Error('Response exceeded the 1 MB discovery limit');
-  if (!response.body) return '';
-  const reader = response.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    total += value.byteLength;
-    if (total > maxTextBytes) {
-      await reader.cancel();
-      throw new Error('Response exceeded the 1 MB discovery limit');
-    }
-    chunks.push(value);
-  }
-  const body = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) { body.set(chunk, offset); offset += chunk.byteLength; }
-  return new TextDecoder().decode(body);
+export function fetchImportableImage(input: Parameters<typeof fetchImportableAsset>[0]) {
+  return fetchImportableAsset({ ...input, kind: 'image' });
 }
 
 function decodeHtml(value: string) {
@@ -97,7 +63,7 @@ function decodeHtml(value: string) {
     .replace(/&#39;|&apos;/gi, "'")
     .replace(/&lt;/gi, '<')
     .replace(/&gt;/gi, '>')
-    .replace(/&#(\d+);/g, (_, code: string) => String.fromCodePoint(Number(code)))
+    .replace(/&#(\d+);/g, (_, code: string) => Number(code) <= 0x10ffff ? String.fromCodePoint(Number(code)) : '')
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -121,8 +87,9 @@ function metaDescription(html: string) {
 
 function resolveHttpUrl(value: string, baseUrl: string) {
   try {
+    if (!value || value.length > 2048) return null;
     const url = new URL(value, baseUrl);
-    return url.protocol === 'https:' || url.protocol === 'http:' ? url : null;
+    return url.protocol === 'https:' && !url.port && !url.username && !url.password ? url : null;
   } catch {
     return null;
   }
@@ -130,16 +97,20 @@ function resolveHttpUrl(value: string, baseUrl: string) {
 
 function extractImages(html: string, pageUrl: string, canonicalHost: string): DiscoveredMedia[] {
   const found: DiscoveredMedia[] = [];
-  for (const tag of html.match(/<img\b[^>]*>/gi) ?? []) {
+  const videos = [...html.matchAll(/<video\b[^>]*>(?:[\s\S]*?<\/video>)?/gi)]
+    .flatMap(v => v[0].match(/<(?:video|source)\b[^>]*>/gi) ?? []);
+  for (const tag of [...(html.match(/<img\b[^>]*>/gi) ?? []), ...videos]) {
     const source = attribute(tag, 'src') || attribute(tag, 'data-src');
     if (!source || source.startsWith('data:')) continue;
     const url = resolveHttpUrl(source, pageUrl);
     if (!url) continue;
+    if (found.length >= maxMedia * 2) break;
     found.push({
+      kind: /^<(video|source)\b/i.test(tag) ? 'video' : 'image',
       url: url.toString(),
       sourcePage: pageUrl,
       altText: decodeHtml(attribute(tag, 'alt')).slice(0, 240),
-      sameHost: normalizedHost(url.hostname) === canonicalHost,
+      sameHost: inScope(url, canonicalHost),
     });
   }
   return found;
@@ -174,15 +145,9 @@ function pageRecord(url: string, html: string, source: DiscoveredPage['source'])
   };
 }
 
-async function fetchText(fetcher: SiteFetcher, url: string, canonicalHost: string, accept: string) {
-  const response = await fetcher(url, {
-    method: 'GET',
-    redirect: 'follow',
-    headers: { accept, 'user-agent': 'WebXNI-Studio-Onboarding/1.0 (+read-only)' },
-  });
-  const finalUrl = new URL(response.url || url);
-  if (normalizedHost(finalUrl.hostname) !== canonicalHost) throw new Error('Cross-domain redirect blocked');
-  return { response, text: await readLimitedText(response), finalUrl: finalUrl.toString() };
+async function fetchText(fetcher: SiteFetcher, url: string, canonicalHost: string, accept: string, allows?: (path: string) => boolean) {
+  const { response, finalUrl } = await publicGet(fetcher, new URL(url), canonicalHost, accept, 'page', allows);
+  return { response, text: await boundedText(response), finalUrl: finalUrl.href };
 }
 
 export async function discoverExistingWebsite(input: {
@@ -205,42 +170,42 @@ export async function discoverExistingWebsite(input: {
   let homepageHtml = '';
   let homepageFinalUrl = homepageUrl;
 
+  let allows = (_path: string) => false;
+  let crawlAvailable = false;
   try {
-    const homepage = await fetchText(fetcher, homepageUrl, canonicalHost, 'text/html');
-    homepageStatus = homepage.response.status;
-    homepageHtml = homepage.text;
-    homepageFinalUrl = homepage.finalUrl;
-    if (!homepage.response.ok || !homepage.response.headers.get('content-type')?.toLowerCase().includes('text/html')) {
-      errors.push(`Homepage returned ${homepage.response.status} or a non-HTML response`);
-    } else {
-      pages.set(homepageFinalUrl, pageRecord(homepageFinalUrl, homepageHtml, 'homepage'));
-      for (const image of extractImages(homepageHtml, homepageFinalUrl, canonicalHost)) media.set(image.url, image);
-    }
-  } catch (error) {
-    errors.push(`Homepage: ${error instanceof Error ? error.message : 'request failed'}`);
-  }
-
-  let robotsText = '';
-  try {
-    const robots = await fetchText(fetcher, `https://${website.domain}/robots.txt`, canonicalHost, 'text/plain');
-    robotsStatus = robots.response.status;
-    if (robots.response.ok) {
-      robotsText = robots.text;
-      robotsAllowsSampling = !/user-agent:\s*\*[\s\S]*?disallow:\s*\/\s*(?:\r?\n|$)/i.test(robotsText);
-      for (const match of robotsText.matchAll(/^sitemap:\s*(\S+)/gim)) {
-        const url = resolveHttpUrl(match[1], homepageUrl);
-        if (url && normalizedHost(url.hostname) === canonicalHost) sitemapUrls.add(url.toString());
-      }
+    const robots = await robotsFor(fetcher, website.domain);
+    robotsStatus = robots.status;
+    allows = robots.allows;
+    crawlAvailable = true;
+    for (const match of robots.text.matchAll(/^sitemap:\s*(\S+)/gim)) {
+      const url = resolveHttpUrl(match[1], homepageUrl);
+      if (url && inScope(url, canonicalHost)) sitemapUrls.add(url.toString());
     }
   } catch (error) {
     errors.push(`robots.txt: ${error instanceof Error ? error.message : 'request failed'}`);
   }
-
+  robotsAllowsSampling = allows('/');
+  if (robotsAllowsSampling) {
+    try {
+      const homepage = await fetchText(fetcher, homepageUrl, canonicalHost, 'text/html', allows);
+      homepageStatus = homepage.response.status;
+      homepageHtml = homepage.text;
+      homepageFinalUrl = homepage.finalUrl;
+      if (!homepage.response.ok || !homepage.response.headers.get('content-type')?.toLowerCase().includes('text/html')) {
+        errors.push(`Homepage returned ${homepage.response.status} or a non-HTML response`);
+      } else {
+        pages.set(homepageFinalUrl, pageRecord(homepageFinalUrl, homepageHtml, 'homepage'));
+        for (const image of extractImages(homepageHtml, homepageFinalUrl, canonicalHost)) media.set(image.url, image);
+      }
+    } catch (error) {
+      errors.push(`Homepage: ${error instanceof Error ? error.message : 'request failed'}`);
+    }
+  }
   sitemapUrls.add(`https://${website.domain}/sitemap-index.xml`);
   sitemapUrls.add(`https://${website.domain}/sitemap.xml`);
   const discoveredPageUrls = new Set<string>();
   let sitemapFound = false;
-  for (const sitemapUrl of [...sitemapUrls].slice(0, 4)) {
+  for (const sitemapUrl of [...sitemapUrls].slice(0, crawlAvailable ? 4 : 0)) {
     try {
       const sitemap = await fetchText(fetcher, sitemapUrl, canonicalHost, 'application/xml,text/xml');
       if (!sitemap.response.ok || !/<(?:urlset|sitemapindex)\b/i.test(sitemap.text)) continue;
@@ -255,14 +220,14 @@ export async function discoverExistingWebsite(input: {
             const child = await fetchText(fetcher, parsed.toString(), canonicalHost, 'application/xml,text/xml');
             if (child.response.ok) {
               successfulSitemapUrls.add(parsed.toString());
-              for (const location of xmlLocations(child.text)) discoveredPageUrls.add(location);
+              for (const location of xmlLocations(child.text).slice(0, maxPages * 2)) discoveredPageUrls.add(location);
             }
           } catch (error) {
             errors.push(`Sitemap child: ${error instanceof Error ? error.message : 'request failed'}`);
           }
         }
       } else {
-        for (const location of locations) discoveredPageUrls.add(location);
+        for (const location of locations.slice(0, maxPages * 2)) discoveredPageUrls.add(location);
       }
       break;
     } catch (error) {
@@ -277,7 +242,6 @@ export async function discoverExistingWebsite(input: {
     .map((value) => resolveHttpUrl(value, homepageFinalUrl))
     .filter((value): value is URL => Boolean(value) && normalizedHost(value!.hostname) === canonicalHost)
     .map((url) => { url.hash = ''; return url.toString(); })
-    .filter((value, index, values) => values.indexOf(value) === index)
     .slice(0, maxPages);
 
   for (const url of safePageUrls) {
@@ -290,9 +254,9 @@ export async function discoverExistingWebsite(input: {
 
   let sampled = pages.has(homepageFinalUrl) ? 1 : 0;
   if (robotsAllowsSampling) {
-    for (const url of safePageUrls.filter((candidate) => candidate !== homepageFinalUrl).slice(0, maxSamplePages - sampled)) {
+    for (const url of safePageUrls.filter((candidate) => candidate !== homepageFinalUrl && allows(new URL(candidate).pathname + new URL(candidate).search)).slice(0, maxSamplePages - sampled)) {
       try {
-        const page = await fetchText(fetcher, url, canonicalHost, 'text/html');
+        const page = await fetchText(fetcher, url, canonicalHost, 'text/html', allows);
         if (!page.response.ok || !page.response.headers.get('content-type')?.toLowerCase().includes('text/html')) continue;
         pages.set(url, pageRecord(url, page.text, sitemapFound ? 'sitemap' : 'homepage-link'));
         for (const image of extractImages(page.text, url, canonicalHost)) if (media.size < maxMedia) media.set(image.url, image);
@@ -306,7 +270,7 @@ export async function discoverExistingWebsite(input: {
   const pageRows = [...pages.values()].slice(0, maxPages);
   const mediaRows = [...media.values()].slice(0, maxMedia);
   const contentSignals = [...new Set(pageRows.flatMap((page) => [page.title, page.headline]).filter((value): value is string => Boolean(value)))].slice(0, 20);
-  const homepageReady = homepageStatus !== null && homepageStatus >= 200 && homepageStatus < 400;
+  const homepageReady = pages.get(homepageFinalUrl)?.source === "homepage" && homepageStatus !== null && homepageStatus >= 200 && homepageStatus < 400;
   return {
     websiteId: website.id,
     domain: website.domain,

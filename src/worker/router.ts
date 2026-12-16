@@ -1,7 +1,10 @@
+import { importReviewed, mediaRoute } from './media';
+import { businessWide, canSite, scoped, isAdmin, isOwner, HttpError, rate, type Session } from './policy';
+import { ZodError } from 'zod';
 import { accessIdentity, isLocal } from './access';
 import { blogDrafts, businesses, leads, settingsTestBusinesses, settingsTestWebsites, websites } from './seed';
 import { getSeoInsights, runSeoAudits } from './seo-auditor';
-import { discoverExistingWebsite, fetchImportableImage, type SiteFetcher } from './site-onboarding';
+import { discoverExistingWebsite, type SiteFetcher } from './site-onboarding';
 
 export interface Env {
   ASSETS?: Fetcher;
@@ -16,15 +19,9 @@ interface MembershipRow {
   user_id: string;
   email: string;
   display_name: string;
-  role: 'webxni_admin' | 'business_owner' | 'editor';
+  role: 'webxni_admin' | 'business_owner' | 'editor' | 'reviewer';
+  website_id: string | null;
   business_id: string | null;
-}
-
-interface Session {
-  userId: string;
-  email: string;
-  displayName: string;
-  memberships: Array<{ role: MembershipRow['role']; businessId: string | null }>;
 }
 
 interface SeoKeywordRow {
@@ -232,7 +229,16 @@ const json = (body: unknown, status = 200) =>
 const byBusiness = <T extends { businessId: string }>(rows: T[], businessId: string) =>
   rows.filter((row) => row.businessId === businessId);
 
-const businessCatalog = (env: Env) => env.APP_ENV === 'test' ? [...businesses, ...settingsTestBusinesses] : businesses;
+async function businessCatalog(env: Env) {
+  if (!env.WEBXNI_DB) return businesses;
+  const rows = await env.WEBXNI_DB.prepare(
+    `SELECT b.id,b.name,b.industry,b.status,count(w.id) AS siteCount
+     FROM businesses b LEFT JOIN websites w ON w.business_id=b.id AND w.status!='archived'
+     WHERE b.organization_id='webxni' AND b.status!='archived'
+     GROUP BY b.id ORDER BY b.rowid`,
+  ).all<Omit<typeof businesses[number], 'accent'>>();
+  return rows.results.map(b => ({ ...b, accent: businesses.find(seed => seed.id === b.id)?.accent ?? '#147c72' }));
+}
 const websiteCatalog = (env: Env) => env.APP_ENV === 'test' ? [...websites, ...settingsTestWebsites] : websites;
 
 async function getBusinessWebsites(env: Env, businessId: string) {
@@ -240,13 +246,13 @@ async function getBusinessWebsites(env: Env, businessId: string) {
   if (!env.WEBXNI_DB) return catalog;
   const result = await env.WEBXNI_DB.prepare(
     `SELECT id, business_id, name, canonical_domain, repository_full_name, adapter, status
-     FROM websites WHERE business_id = ? AND status != 'archived' ORDER BY created_at`,
+     FROM websites WHERE business_id = ? AND status != 'archived' ORDER BY rowid`,
   ).bind(businessId).all<{
     id: string; business_id: string; name: string; canonical_domain: string;
     repository_full_name: string; adapter: 'astro-structured' | 'static-html' | 'node-astro' | 'custom';
     status: 'active' | 'setup' | 'attention';
   }>();
-  const merged = new Map(catalog.map((website) => [website.id, website]));
+  const merged = new Map<string, typeof catalog[number]>();
   for (const row of result.results) merged.set(row.id, {
     id: row.id, businessId: row.business_id, name: row.name, domain: row.canonical_domain,
     repository: row.repository_full_name, adapter: row.adapter,
@@ -323,43 +329,26 @@ const developmentSession: Session = {
 };
 
 async function authenticate(request: Request, env: Env): Promise<Session | Response> {
-  const testUserId = request.headers.get('x-webxni-test-user-id');
-  if (env.APP_ENV === 'test') {
-    if (!env.WEBXNI_DB) return json({ error: 'Authentication storage unavailable' }, 503);
-    const result = await env.WEBXNI_DB.prepare(
-      `SELECT u.id AS user_id, u.email, u.display_name, m.role, m.business_id
-       FROM users u JOIN memberships m ON m.user_id = u.id
-       WHERE u.id = ? AND u.status = 'active'`,
-    ).bind(testUserId ?? 'user-webxni-admin').all<MembershipRow>();
-    if (!result.results.length) return json({ error: 'Account access is not assigned' }, 403);
-    const [first] = result.results;
-    return {
-      userId: first.user_id,
-      email: first.email,
-      displayName: first.display_name,
-      memberships: result.results.map((row) => ({ role: row.role, businessId: row.business_id })),
-    };
-  }
   if (env.APP_ENV === 'development' && isLocal(new URL(request.url))) return developmentSession;
-
-  const email = await accessIdentity(request, env.ACCESS_AUD);
-  if (!email) return json({ error: 'Authentication required' }, 401);
+  const localTest = env.APP_ENV === 'test' && isLocal(new URL(request.url));
+  const identity = localTest ? { testId: request.headers.get('x-webxni-test-user-id') ?? 'user-webxni-admin' }
+    : await accessIdentity(request, env.ACCESS_AUD);
+  if (!identity) return json({ error: 'Authentication required' }, 401);
   if (!env.WEBXNI_DB) return json({ error: 'Authentication storage unavailable' }, 503);
-
+  const service = typeof identity === 'object' && 'service' in identity;
+  const filter = typeof identity === 'string' ? 'lower(u.email) = ?' : 'testId' in identity ? 'u.id = ?'
+    : `u.id IN (SELECT user_id FROM service_identities WHERE common_name=? AND expires_at>unixepoch())
+       AND m.website_id IS NOT NULL AND m.role='reviewer'`;
   const result = await env.WEBXNI_DB.prepare(
-    `SELECT u.id AS user_id, u.email, u.display_name, m.role, m.business_id
-     FROM users u
-     JOIN memberships m ON m.user_id = u.id
-     WHERE lower(u.email) = ? AND u.status = 'active'`,
-  ).bind(email).all<MembershipRow>();
-
+    `SELECT u.id AS user_id,u.email,u.display_name,m.role,m.business_id,m.website_id
+     FROM users u JOIN studio_memberships m ON m.user_id = u.id
+     WHERE u.status='active' AND ${filter}`,
+  ).bind(typeof identity === 'string' ? identity : 'testId' in identity ? identity.testId : identity.service).all<MembershipRow>();
   if (!result.results.length) return json({ error: 'Account access is not assigned' }, 403);
   const [first] = result.results;
   return {
-    userId: first.user_id,
-    email: first.email,
-    displayName: first.display_name,
-    memberships: result.results.map((row) => ({ role: row.role, businessId: row.business_id })),
+    userId: first.user_id, email: first.email, displayName: first.display_name, service,
+    memberships: result.results.map(row => ({ role: row.role, businessId: row.business_id, websiteId: row.website_id })),
   };
 }
 
@@ -368,8 +357,7 @@ const canAccessBusiness = (session: Session, businessId: string) =>
     (membership) => membership.role === 'webxni_admin' || membership.businessId === businessId,
   );
 
-const hasGlobalAccess = (session: Session) =>
-  session.memberships.some((membership) => membership.role === 'webxni_admin');
+const hasGlobalAccess = isAdmin;
 
 const hasBusinessRole = (session: Session, businessId: string, roles: MembershipRow['role'][]) =>
   session.memberships.some((membership) =>
@@ -450,6 +438,7 @@ async function getLeadAssignees(env: Env, businessId: string) {
 
 interface SettingsMemberRow {
   membership_id: string;
+  website_id: string | null;
   user_id: string;
   display_name: string;
   email: string;
@@ -470,8 +459,8 @@ async function getSettingsData(env: Env, businessId: string, session: Session) {
   };
   const [memberResult, connection, auditResult] = await Promise.all([
     env.WEBXNI_DB.prepare(
-      `SELECT m.id AS membership_id, u.id AS user_id, u.display_name, u.email, m.role, m.business_id, m.created_at
-       FROM memberships m JOIN users u ON u.id = m.user_id
+      `SELECT m.id AS membership_id, u.id AS user_id, u.display_name, u.email, m.role, m.business_id, m.website_id, m.created_at
+       FROM studio_memberships m JOIN users u ON u.id = m.user_id
        WHERE u.status = 'active' AND (m.business_id = ? OR m.role = 'webxni_admin')
        ORDER BY CASE m.role WHEN 'webxni_admin' THEN 0 WHEN 'business_owner' THEN 1 ELSE 2 END, u.display_name`,
     ).bind(businessId).all<SettingsMemberRow>(),
@@ -489,13 +478,14 @@ async function getSettingsData(env: Env, businessId: string, session: Session) {
   ]);
   const publicConfig = connection ? parseJsonObject(connection.public_config_json) : {};
   return {
-    members: memberResult.results.map((member) => ({
+    members: memberResult.results.filter(m => isOwner(session, businessId) || m.user_id === session.userId).map((member) => ({
       membershipId: member.membership_id,
       userId: member.user_id,
       name: member.display_name,
       email: member.business_id === null && !hasGlobalAccess(session) ? '' : member.email,
       role: member.role,
-      scope: member.business_id === null ? 'global' : 'business',
+      scope: member.business_id === null ? 'global' : member.website_id ? 'site' : 'business',
+      websiteId: member.website_id,
       createdAt: member.created_at,
     })),
     connections: [{
@@ -507,7 +497,7 @@ async function getSettingsData(env: Env, businessId: string, session: Session) {
       available: env.APP_ENV === 'test',
       updatedAt: connection?.updated_at ?? null,
     }],
-    audit: auditResult.results.map((event) => ({
+    audit: (isOwner(session, businessId) ? auditResult.results : []).map((event) => ({
       id: event.id,
       action: event.action,
       actorName: event.actor_name,
@@ -645,7 +635,7 @@ async function getPublicationData(env: Env, businessId: string, website: Publica
       errorMessage: attempt.error_message,
       createdAt: attempt.created_at,
     })),
-    audit: auditResult.results.map((event) => ({
+    audit: (isOwner(session, businessId) ? auditResult.results : []).map((event) => ({
       id: event.id,
       action: event.action,
       actorName: event.actor_name,
@@ -753,7 +743,7 @@ async function getAgentFixtureData(env: Env, businessId: string, websiteIdInput:
       createdAt: task.created_at,
       updatedAt: task.updated_at,
     })),
-    audit: auditResult.results.map((event) => ({
+    audit: (isOwner(session, businessId) ? auditResult.results : []).map((event) => ({
       id: event.id,
       action: event.action,
       actorName: event.actor_name,
@@ -823,7 +813,7 @@ async function getReportingData(env: Env, businessId: string, session: Session, 
     `SELECT id, name, canonical_domain FROM websites
      WHERE business_id = ? AND status != 'archived' ORDER BY name`,
   ).bind(businessId).all<{ id: string; name: string; canonical_domain: string }>();
-  const websitesForBusiness = websiteResult.results;
+  const websitesForBusiness = websiteResult.results.filter(row => canSite(session, businessId, row.id));
   const websiteId = websitesForBusiness.some((website) => website.id === websiteIdInput)
     ? websiteIdInput!
     : websitesForBusiness[0]?.id ?? '';
@@ -916,6 +906,16 @@ const csvCell = (value: string | null) => {
 };
 
 export async function handleRequest(request: Request, env: Env = {}): Promise<Response> {
+  try { return await route(request, env); }
+  catch (error) {
+    if (error instanceof HttpError) return json({ error: error.message }, error.status);
+    if (error instanceof ZodError) return json({ error: 'Check ' + (error.issues[0]?.path.join('.') || 'request fields') }, 400);
+    if (error instanceof TypeError) return json({ error: 'Invalid request or service unavailable' }, 400);
+    return json({ error: 'Operation unavailable. Check storage and integration status.' }, 503);
+  }
+}
+
+async function route(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url);
   const seoKeywordPath = url.pathname.match(/^\/api\/businesses\/([a-z0-9-]+)\/seo\/keywords$/);
   const seoAuditPath = url.pathname.match(/^\/api\/businesses\/([a-z0-9-]+)\/seo\/audit$/);
@@ -925,7 +925,7 @@ export async function handleRequest(request: Request, env: Env = {}): Promise<Re
   const fixtureRollbackPath = url.pathname.match(/^\/api\/businesses\/([a-z0-9-]+)\/websites\/([a-z0-9-]+)\/releases\/([a-f0-9-]+)\/fixture-rollback$/);
   const mediaCollectionPath = url.pathname.match(/^\/api\/businesses\/([a-z0-9-]+)\/media$/);
   const mediaContentPath = url.pathname.match(/^\/api\/businesses\/([a-z0-9-]+)\/media\/([a-f0-9-]+)\/content$/);
-  const mediaArchivePath = url.pathname.match(/^\/api\/businesses\/([a-z0-9-]+)\/media\/([a-f0-9-]+)\/archive$/);
+  const mediaArchivePath = url.pathname.match(/^\/api\/businesses\/([a-z0-9-]+)\/media\/([a-f0-9-]+)\/(archive|restore)$/);
   const blogCollectionPath = url.pathname.match(/^\/api\/businesses\/([a-z0-9-]+)\/blog\/posts$/);
   const blogItemPath = url.pathname.match(/^\/api\/businesses\/([a-z0-9-]+)\/blog\/posts\/([a-f0-9-]+)$/);
   const leadNotePath = url.pathname.match(/^\/api\/businesses\/([a-z0-9-]+)\/leads\/([a-z0-9-]+)\/notes$/);
@@ -955,6 +955,11 @@ export async function handleRequest(request: Request, env: Env = {}): Promise<Re
     return json({ error: 'Method not allowed' }, 405);
   }
 
+  if (request.method === 'GET' && (onboardingActionPath || onboardingMediaImportPath || fixtureRevisionActionPath ||
+      fixtureRollbackPath || mediaArchivePath || leadNotePath || settingsMemberCollectionPath || settingsMemberPath ||
+      settingsMemberRevokePath || settingsConnectionPath || reportingTestStatePath || agentTaskActionPath ||
+      url.pathname === '/api/agent/plan')) return json({ error: 'Method not allowed' }, 405);
+
   if (url.pathname === '/api/health') {
     return json({
       ok: true,
@@ -982,19 +987,41 @@ export async function handleRequest(request: Request, env: Env = {}): Promise<Re
   if (session instanceof Response) return session;
 
   if (url.pathname === '/api/session') return json({ session });
+  const businessRoute = /^\/api\/businesses\/([a-z0-9-]+)\//.exec(url.pathname);
+  const targetBusiness = businessRoute?.[1] ?? '';
+  if (businessRoute && !canAccessBusiness(session, targetBusiness)) return json({ error: 'Business access denied' }, 403);
+  const explicitSite = url.pathname.match(/\/websites\/([a-z0-9-]+)\//)?.[1] || url.searchParams.get('websiteId');
+  if (explicitSite && businessRoute && !canSite(session, targetBusiness, explicitSite)) return json({ error: 'Website access denied' }, 403);
+  if (session.service && request.method !== 'GET') return json({ error: 'Read-only service identity' }, 403);
+  if (request.method === 'POST' && businessRoute) {
+    if (!hasBusinessRole(session, targetBusiness, ['webxni_admin','business_owner','editor']) ||
+        (explicitSite && !canSite(session, targetBusiness, explicitSite, 'edit'))) return json({ error: 'Editor access required' }, 403);
+  }
+  if (businessRoute && !businessWide(session, targetBusiness) && (onboardingCollectionPath || onboardingActionPath ||
+      agentTaskCollectionPath || agentTaskActionPath || seoAuditPath || fixtureRevisionActionPath || fixtureRollbackPath)) {
+    return json({ error: 'Business-wide permission required' }, 403);
+  }
+  if ((onboardingDiscoveryPath || onboardingMediaImportPath) && env.WEBXNI_DB) {
+    const site = (onboardingDiscoveryPath ?? onboardingMediaImportPath)![2];
+    if (!await env.WEBXNI_DB.prepare(`SELECT 1 FROM site_permissions p JOIN websites w ON w.id=p.website_id
+      WHERE w.id=? AND w.business_id=? AND p.authorized_host=w.canonical_domain AND w.status!='archived'`)
+      .bind(site, targetBusiness).first()) return json({ error: 'Domain verification required before discovery' }, 403);
+    await rate(env.WEBXNI_DB, `fetch:${session.userId}:${site}`, 12);
+  }
 
   if (url.pathname === '/api/businesses') {
-    const catalog = businessCatalog(env);
+    const catalog = await businessCatalog(env);
     const allowedBusinesses = hasGlobalAccess(session)
       ? catalog
       : catalog.filter((business) => canAccessBusiness(session, business.id));
-    return json({ businesses: allowedBusinesses });
+    return json({ businesses: allowedBusinesses.map(b => businessWide(session,b.id) ? b :
+      { ...b, siteCount: session.memberships.filter(g => g.businessId === b.id).length }) });
   }
 
   if (onboardingCollectionPath || onboardingActionPath) {
     const businessId = (onboardingCollectionPath ?? onboardingActionPath)![1];
     if (!canAccessBusiness(session, businessId)) return json({ error: 'Business access denied' }, 403);
-    if (!businessCatalog(env).some((business) => business.id === businessId)) return json({ error: 'Business not found' }, 404);
+    if (!(await businessCatalog(env)).some((business) => business.id === businessId)) return json({ error: 'Business not found' }, 404);
     if (!env.WEBXNI_DB) return json({ error: 'Onboarding storage unavailable' }, 503);
     const readDrafts = async () => {
       const result = await env.WEBXNI_DB!.prepare(
@@ -1101,46 +1128,7 @@ export async function handleRequest(request: Request, env: Env = {}): Promise<Re
     if (!canAccessBusiness(session, businessId)) return json({ error: 'Business access denied' }, 403);
     const website = (await getBusinessWebsites(env, businessId)).find((candidate) => candidate.id === websiteId);
     if (!website) return json({ error: 'Website not found for this business' }, 404);
-    if (onboardingMediaImportPath) {
-      if (!env.WEBXNI_DB || !env.MEDIA) return json({ error: 'Media import storage unavailable' }, 503);
-      const body = (await request.json().catch(() => null)) as { sourceUrl?: string; altText?: string } | null;
-      const sourceUrl = body?.sourceUrl?.trim() ?? '';
-      const altText = body?.altText?.trim() ?? '';
-      if (!sourceUrl) return json({ error: 'Choose a discovered image to import' }, 400);
-      if (altText.length < 3 || altText.length > 240) return json({ error: 'Images require alt text between 3 and 240 characters' }, 400);
-      try {
-        const imported = await fetchImportableImage({ website, sourceUrl, fetcher: env.SITE_FETCH ?? fetch });
-        const assetId = crypto.randomUUID();
-        const safeFilename = imported.filename.replace(/[^a-zA-Z0-9._-]+/g, '-').replace(/^-+|-+$/g, '') || 'imported-image';
-        const key = `${businessId}/${new Date().toISOString().slice(0, 10)}/${assetId}-${safeFilename}`;
-        await env.MEDIA.put(key, imported.body, {
-          httpMetadata: { contentType: imported.mimeType },
-          customMetadata: { businessId, assetId, uploadedBy: session.userId, source: 'onboarding-import' },
-        });
-        const metadata = { originalName: imported.filename, sourceUrl: imported.finalUrl, websiteId, importMode: 'reviewed' };
-        try {
-          await env.WEBXNI_DB.batch([
-            env.WEBXNI_DB.prepare(
-              `INSERT INTO media_assets
-               (id, business_id, uploaded_by, r2_key, media_type, filename, mime_type, bytes, alt_text, metadata_json)
-               VALUES (?, ?, ?, ?, 'image', ?, ?, ?, ?, ?)`,
-            ).bind(assetId, businessId, session.userId, key, imported.filename, imported.mimeType, imported.bytes, altText, JSON.stringify(metadata)),
-            env.WEBXNI_DB.prepare(
-              `INSERT INTO audit_events
-               (id, organization_id, business_id, actor_id, actor_type, action, target_type, target_id, details_json)
-               VALUES (?, 'webxni', ?, ?, 'user', 'media.import', 'media_asset', ?, ?)`,
-            ).bind(crypto.randomUUID(), businessId, session.userId, assetId, JSON.stringify({ websiteId, sourceUrl: imported.finalUrl, bytes: imported.bytes })),
-          ]);
-        } catch (error) { await env.MEDIA.delete(key); throw error; }
-        return json({ asset: {
-          id: assetId, mediaType: 'image', filename: imported.filename, mimeType: imported.mimeType,
-          bytes: imported.bytes, altText, metadata, createdAt: new Date().toISOString(),
-          contentUrl: `/api/businesses/${businessId}/media/${assetId}/content`,
-        } }, 201);
-      } catch (error) {
-        return json({ error: error instanceof Error ? error.message : 'Image import failed safely' }, 400);
-      }
-    }
+    if (onboardingMediaImportPath) return importReviewed(request,env,session,businessId,website);
     try {
       const discovery = await discoverExistingWebsite({
         website,
@@ -1155,9 +1143,9 @@ export async function handleRequest(request: Request, env: Env = {}): Promise<Re
   if (seoKeywordPath) {
     const businessId = seoKeywordPath[1];
     if (!canAccessBusiness(session, businessId)) return json({ error: 'Business access denied' }, 403);
-    if (!businessCatalog(env).some((business) => business.id === businessId)) return json({ error: 'Business not found' }, 404);
+    if (!(await businessCatalog(env)).some((business) => business.id === businessId)) return json({ error: 'Business not found' }, 404);
 
-    if (request.method === 'GET') return json({ keywords: await getSeoKeywords(env, businessId) });
+    if (request.method === 'GET') return json({ keywords: scoped(session, businessId, await getSeoKeywords(env, businessId)) });
     if (!env.WEBXNI_DB) return json({ error: 'SEO storage unavailable' }, 503);
 
     const body = (await request.json().catch(() => null)) as {
@@ -1171,6 +1159,7 @@ export async function handleRequest(request: Request, env: Env = {}): Promise<Re
     if (!body?.websiteId || !keyword || keyword.length < 2 || keyword.length > 120) {
       return json({ error: 'Choose a website and enter a keyword between 2 and 120 characters' }, 400);
     }
+    if (!canSite(session, businessId, body.websiteId, 'edit')) return json({ error: 'Website access denied' }, 403);
     if (location.length > 100) return json({ error: 'Location is too long' }, 400);
 
     const website = await env.WEBXNI_DB.prepare(
@@ -1230,7 +1219,7 @@ export async function handleRequest(request: Request, env: Env = {}): Promise<Re
     const businessId = seoAuditPath[1];
     if (request.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
     if (!canAccessBusiness(session, businessId)) return json({ error: 'Business access denied' }, 403);
-    if (!businessCatalog(env).some((business) => business.id === businessId)) return json({ error: 'Business not found' }, 404);
+    if (!(await businessCatalog(env)).some((business) => business.id === businessId)) return json({ error: 'Business not found' }, 404);
     if (!env.WEBXNI_DB) return json({ error: 'SEO storage unavailable' }, 503);
     const run = await runSeoAudits(env, { businessId, runType: 'manual' });
     const insights = await getSeoInsights(env, businessId);
@@ -1534,145 +1523,14 @@ export async function handleRequest(request: Request, env: Env = {}): Promise<Re
     }, 201);
   }
 
-  if (mediaContentPath) {
-    const [, businessId, assetId] = mediaContentPath;
-    if (!canAccessBusiness(session, businessId)) return json({ error: 'Business access denied' }, 403);
-    if (!env.WEBXNI_DB || !env.MEDIA) return json({ error: 'Media storage unavailable' }, 503);
-    const asset = await env.WEBXNI_DB.prepare(
-      `SELECT r2_key, mime_type, filename FROM media_assets
-       WHERE id = ? AND business_id = ? AND status = 'active'`,
-    ).bind(assetId, businessId).first<{ r2_key: string; mime_type: string; filename: string }>();
-    if (!asset) return json({ error: 'Media asset not found' }, 404);
-    const object = await env.MEDIA.get(asset.r2_key);
-    if (!object) return json({ error: 'Media object not found' }, 404);
-    return new Response(object.body, {
-      headers: {
-        'cache-control': 'private, max-age=300',
-        'content-type': asset.mime_type,
-        'content-disposition': `inline; filename="${asset.filename.replace(/["\\]/g, '_')}"`,
-        'etag': object.httpEtag,
-        'x-content-type-options': 'nosniff',
-        'x-robots-tag': 'noindex,nofollow',
-      },
-    });
-  }
-
-  if (mediaArchivePath) {
-    const [, businessId, assetId] = mediaArchivePath;
-    if (request.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
-    if (!canAccessBusiness(session, businessId)) return json({ error: 'Business access denied' }, 403);
-    if (!env.WEBXNI_DB) return json({ error: 'Media storage unavailable' }, 503);
-    const asset = await env.WEBXNI_DB.prepare(
-      `SELECT id FROM media_assets WHERE id = ? AND business_id = ? AND status = 'active'`,
-    ).bind(assetId, businessId).first<{ id: string }>();
-    if (!asset) return json({ error: 'Media asset not found' }, 404);
-    await env.WEBXNI_DB.batch([
-      env.WEBXNI_DB.prepare(
-        `UPDATE media_assets SET status = 'archived', archived_at = CURRENT_TIMESTAMP WHERE id = ?`,
-      ).bind(assetId),
-      env.WEBXNI_DB.prepare(
-        `INSERT INTO audit_events
-         (id, organization_id, business_id, actor_id, actor_type, action, target_type, target_id)
-         VALUES (?, 'webxni', ?, ?, 'user', 'media.archive', 'media_asset', ?)`,
-      ).bind(crypto.randomUUID(), businessId, session.userId, assetId),
-    ]);
-    return json({ archived: true, assetId });
-  }
-
-  if (mediaCollectionPath) {
-    const businessId = mediaCollectionPath[1];
-    if (!canAccessBusiness(session, businessId)) return json({ error: 'Business access denied' }, 403);
-    if (!env.WEBXNI_DB || !env.MEDIA) return json({ error: 'Media storage unavailable' }, 503);
-
-    if (request.method === 'GET') {
-      const result = await env.WEBXNI_DB.prepare(
-        `SELECT id, media_type, filename, mime_type, bytes, alt_text, metadata_json, created_at
-         FROM media_assets
-         WHERE business_id = ? AND status = 'active'
-         ORDER BY created_at DESC`,
-      ).bind(businessId).all<{
-        id: string; media_type: string; filename: string; mime_type: string; bytes: number;
-        alt_text: string | null; metadata_json: string; created_at: string;
-      }>();
-      return json({ assets: result.results.map((asset) => ({
-        id: asset.id,
-        mediaType: asset.media_type,
-        filename: asset.filename,
-        mimeType: asset.mime_type,
-        bytes: asset.bytes,
-        altText: asset.alt_text,
-        metadata: JSON.parse(asset.metadata_json),
-        createdAt: asset.created_at,
-        contentUrl: `/api/businesses/${businessId}/media/${asset.id}/content`,
-      })) });
-    }
-
-    const form = await request.formData().catch(() => null);
-    const file = form?.get('file');
-    const altText = form?.get('altText');
-    if (!(file instanceof File)) return json({ error: 'Choose a file to upload' }, 400);
-    if (file.size === 0 || file.size > 20 * 1024 * 1024) return json({ error: 'File must be between 1 byte and 20 MB' }, 400);
-    const allowedTypes: Record<string, 'image' | 'video' | 'document'> = {
-      'image/jpeg': 'image',
-      'image/png': 'image',
-      'image/webp': 'image',
-      'image/avif': 'image',
-      'image/gif': 'image',
-      'video/mp4': 'video',
-      'video/webm': 'video',
-      'application/pdf': 'document',
-    };
-    const mediaType = allowedTypes[file.type];
-    if (!mediaType) return json({ error: 'Supported formats: JPG, PNG, WebP, AVIF, GIF, MP4, WebM and PDF' }, 400);
-    const normalizedAltText = typeof altText === 'string' ? altText.trim() : '';
-    if (mediaType === 'image' && (normalizedAltText.length < 3 || normalizedAltText.length > 240)) {
-      return json({ error: 'Images require alt text between 3 and 240 characters' }, 400);
-    }
-
-    const assetId = crypto.randomUUID();
-    const safeFilename = file.name.replace(/[^a-zA-Z0-9._-]+/g, '-').replace(/^-+|-+$/g, '') || 'upload';
-    const key = `${businessId}/${new Date().toISOString().slice(0, 10)}/${assetId}-${safeFilename}`;
-    await env.MEDIA.put(key, file.stream(), {
-      httpMetadata: { contentType: file.type },
-      customMetadata: { businessId, assetId, uploadedBy: session.userId },
-    });
-    try {
-      await env.WEBXNI_DB.batch([
-        env.WEBXNI_DB.prepare(
-          `INSERT INTO media_assets
-           (id, business_id, uploaded_by, r2_key, media_type, filename, mime_type, bytes, alt_text, metadata_json)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        ).bind(assetId, businessId, session.userId, key, mediaType, file.name, file.type, file.size, normalizedAltText || null, JSON.stringify({ originalName: file.name })),
-        env.WEBXNI_DB.prepare(
-          `INSERT INTO audit_events
-           (id, organization_id, business_id, actor_id, actor_type, action, target_type, target_id, details_json)
-           VALUES (?, 'webxni', ?, ?, 'user', 'media.upload', 'media_asset', ?, ?)`,
-        ).bind(crypto.randomUUID(), businessId, session.userId, assetId, JSON.stringify({ filename: file.name, bytes: file.size })),
-      ]);
-    } catch (error) {
-      await env.MEDIA.delete(key);
-      throw error;
-    }
-    return json({
-      asset: {
-        id: assetId,
-        mediaType,
-        filename: file.name,
-        mimeType: file.type,
-        bytes: file.size,
-        altText: normalizedAltText || null,
-        metadata: { originalName: file.name },
-        createdAt: new Date().toISOString(),
-        contentUrl: `/api/businesses/${businessId}/media/${assetId}/content`,
-      },
-    }, 201);
-  }
+  const media = mediaContentPath ?? mediaArchivePath ?? mediaCollectionPath;
+  if (media) return mediaRoute(request, env, session, media[1], media[2], mediaContentPath ? 'content' : media[3]);
 
   if (blogCollectionPath || blogItemPath) {
     const businessId = (blogCollectionPath ?? blogItemPath)![1];
     const postId = blogItemPath?.[2];
     if (!canAccessBusiness(session, businessId)) return json({ error: 'Business access denied' }, 403);
-    if (!businessCatalog(env).some((business) => business.id === businessId)) return json({ error: 'Business not found' }, 404);
+    if (!(await businessCatalog(env)).some((business) => business.id === businessId)) return json({ error: 'Business not found' }, 404);
     if (!env.WEBXNI_DB) return json({ error: 'Blog storage unavailable' }, 503);
 
     if (request.method === 'GET') {
@@ -1683,14 +1541,15 @@ export async function handleRequest(request: Request, env: Env = {}): Promise<Re
            FROM blog_posts p JOIN websites w ON w.id = p.website_id
            WHERE p.id = ? AND w.business_id = ? AND p.stage IN ('idea', 'research', 'draft', 'review')`,
         ).bind(postId, businessId).first<BlogPostRow>();
-        return row ? json({ post: mapBlogPost(row) }) : json({ error: 'Blog post not found' }, 404);
+        return row && canSite(session, businessId, row.website_id) ? json({ post: mapBlogPost(row) }) : json({ error: 'Blog post not found' }, 404);
       }
-      return json({ posts: await getBlogPosts(env, businessId) });
+      return json({ posts: scoped(session, businessId, await getBlogPosts(env, businessId)) });
     }
 
     const parsed = validateBlogPostInput(await request.json().catch(() => null) as BlogPostInput | null);
     if ('error' in parsed) return json({ error: parsed.error }, 400);
     const input = parsed.value;
+    if (!canSite(session, businessId, input.websiteId, 'edit')) return json({ error: 'Website access denied' }, 403);
     const website = await env.WEBXNI_DB.prepare(
       'SELECT id, name FROM websites WHERE id = ? AND business_id = ?',
     ).bind(input.websiteId, businessId).first<{ id: string; name: string }>();
@@ -1698,9 +1557,9 @@ export async function handleRequest(request: Request, env: Env = {}): Promise<Re
 
     if (postId) {
       const existing = await env.WEBXNI_DB.prepare(
-        `SELECT p.id FROM blog_posts p JOIN websites w ON w.id = p.website_id
+        `SELECT p.id FROM blog_posts p JOIN websites w ON w.id = p.website_id AND p.website_id = ?
          WHERE p.id = ? AND w.business_id = ? AND p.stage IN ('idea', 'research', 'draft', 'review')`,
-      ).bind(postId, businessId).first<{ id: string }>();
+      ).bind(input.websiteId, postId, businessId).first<{ id: string }>();
       if (!existing) return json({ error: 'Blog post not found' }, 404);
       try {
         await env.WEBXNI_DB.batch([
@@ -1755,7 +1614,7 @@ export async function handleRequest(request: Request, env: Env = {}): Promise<Re
     const businessId = matchPath![1];
     const leadId = leadItemPath?.[2] ?? leadNotePath?.[2];
     if (!canAccessBusiness(session, businessId)) return json({ error: 'Business access denied' }, 403);
-    if (!businessCatalog(env).some((business) => business.id === businessId)) return json({ error: 'Business not found' }, 404);
+    if (!(await businessCatalog(env)).some((business) => business.id === businessId)) return json({ error: 'Business not found' }, 404);
     if (!env.WEBXNI_DB) return json({ error: 'Lead storage unavailable' }, 503);
 
     if (leadExportPath) {
@@ -1780,7 +1639,7 @@ export async function handleRequest(request: Request, env: Env = {}): Promise<Re
     const row = await env.WEBXNI_DB.prepare(
       `${leadSelect} WHERE l.id = ? AND l.business_id = ?`,
     ).bind(leadId, businessId).first<LeadRow>();
-    if (!row) return json({ error: 'Lead not found' }, 404);
+    if (!row || !canSite(session, businessId, row.website_id, 'leads')) return json({ error: 'Lead not found' }, 404);
 
     if (leadNotePath) {
       if (!hasBusinessRole(session, businessId, ['webxni_admin', 'business_owner', 'editor'])) {
@@ -1854,7 +1713,7 @@ export async function handleRequest(request: Request, env: Env = {}): Promise<Re
   if (reportingPath || reportingTestStatePath) {
     const businessId = (reportingPath ?? reportingTestStatePath)![1];
     if (!canAccessBusiness(session, businessId)) return json({ error: 'Business access denied' }, 403);
-    if (!businessCatalog(env).some((business) => business.id === businessId)) return json({ error: 'Business not found' }, 404);
+    if (!(await businessCatalog(env)).some((business) => business.id === businessId)) return json({ error: 'Business not found' }, 404);
     if (!env.WEBXNI_DB) return json({ error: 'Reporting storage unavailable' }, 503);
 
     if (reportingPath) {
@@ -1953,7 +1812,7 @@ export async function handleRequest(request: Request, env: Env = {}): Promise<Re
     const route = settingsPath ?? settingsMemberCollectionPath ?? settingsMemberPath ?? settingsMemberRevokePath ?? settingsConnectionPath;
     const businessId = route![1];
     if (!canAccessBusiness(session, businessId)) return json({ error: 'Business access denied' }, 403);
-    if (!businessCatalog(env).some((business) => business.id === businessId)) return json({ error: 'Business not found' }, 404);
+    if (!(await businessCatalog(env)).some((business) => business.id === businessId)) return json({ error: 'Business not found' }, 404);
     if (!env.WEBXNI_DB) return json({ error: 'Settings storage unavailable' }, 503);
     const permissions = settingsPermissions(session, businessId);
 
@@ -1961,13 +1820,17 @@ export async function handleRequest(request: Request, env: Env = {}): Promise<Re
 
     if (settingsMemberCollectionPath) {
       if (!permissions.manageTeam) return json({ error: 'Team management access denied' }, 403);
-      const body = (await request.json().catch(() => null)) as { name?: string; email?: string; role?: string } | null;
+      const body = (await request.json().catch(() => null)) as { name?: string; email?: string; role?: string; websiteId?: string } | null;
       const name = body?.name?.trim();
       const email = body?.email?.trim().toLowerCase();
       const role = body?.role;
       if (!name || name.length < 2 || name.length > 100) return json({ error: 'Name must be between 2 and 100 characters' }, 400);
       if (!email || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return json({ error: 'Enter a valid email address' }, 400);
-      if (role !== 'business_owner' && role !== 'editor') return json({ error: 'Choose owner or editor' }, 400);
+      const websiteId = body?.websiteId;
+      if (role !== 'business_owner' && role !== 'editor' && role !== 'reviewer') return json({ error: 'Choose a supported role' }, 400);
+      if ((role === 'reviewer' && !websiteId) || (role === 'business_owner' && websiteId)) return json({error: 'Choose a website for reviewers and the entire business for owners'}, 400);
+      if (websiteId && !await env.WEBXNI_DB.prepare("SELECT id FROM websites WHERE id=? AND business_id=? AND status!='archived'")
+        .bind(websiteId,businessId).first()) return json({error:'Website not found'},404);
       if (role === 'business_owner' && !permissions.manageOwners) return json({ error: 'Only a WebXNI administrator can assign owners' }, 403);
 
       const existingUser = await env.WEBXNI_DB.prepare(
@@ -1978,8 +1841,8 @@ export async function handleRequest(request: Request, env: Env = {}): Promise<Re
       if (existingUser?.is_global_admin) return json({ error: 'This account is managed globally by WebXNI' }, 409);
       const userId = existingUser?.id ?? crypto.randomUUID();
       const existingMembership = await env.WEBXNI_DB.prepare(
-        'SELECT id FROM memberships WHERE user_id = ? AND business_id = ?',
-      ).bind(userId, businessId).first<{ id: string }>();
+        'SELECT id FROM studio_memberships WHERE user_id = ? AND business_id = ? AND (? IS NULL OR website_id IS NULL OR website_id=?)',
+      ).bind(userId, businessId,websiteId ?? null,websiteId ?? null).first<{ id: string }>();
       if (existingMembership) return json({ error: 'This user already has access to the business' }, 409);
 
       const membershipId = crypto.randomUUID();
@@ -1990,7 +1853,9 @@ export async function handleRequest(request: Request, env: Env = {}): Promise<Re
         ).bind(userId, email, name));
       }
       statements.push(
-        env.WEBXNI_DB.prepare(
+        websiteId ? env.WEBXNI_DB.prepare(
+          'INSERT INTO site_memberships (id,user_id,business_id,website_id,role) VALUES (?,?,?,?,?)',
+        ).bind(membershipId,userId,businessId,websiteId,role) : env.WEBXNI_DB.prepare(
           `INSERT INTO memberships (id, user_id, business_id, organization_id, role)
            VALUES (?, ?, ?, 'webxni', ?)`,
         ).bind(membershipId, userId, businessId, role),
@@ -1998,12 +1863,12 @@ export async function handleRequest(request: Request, env: Env = {}): Promise<Re
           `INSERT INTO audit_events
            (id, organization_id, business_id, actor_id, actor_type, action, target_type, target_id, details_json)
            VALUES (?, 'webxni', ?, ?, 'user', 'settings.member.invite', 'membership', ?, ?)`,
-        ).bind(crypto.randomUUID(), businessId, session.userId, membershipId, JSON.stringify({ role })),
+        ).bind(crypto.randomUUID(), businessId, session.userId, membershipId, JSON.stringify({ role, websiteId })),
       );
       await env.WEBXNI_DB.batch(statements);
       return json({ member: {
         membershipId, userId, name: existingUser?.display_name ?? name, email, role,
-        scope: 'business', createdAt: new Date().toISOString(),
+        scope: websiteId ? 'site' : 'business', websiteId, createdAt: new Date().toISOString(),
       } }, 201);
     }
 
@@ -2011,22 +1876,23 @@ export async function handleRequest(request: Request, env: Env = {}): Promise<Re
       if (!permissions.manageTeam) return json({ error: 'Team management access denied' }, 403);
       const membershipId = (settingsMemberPath ?? settingsMemberRevokePath)![2];
       const target = await env.WEBXNI_DB.prepare(
-        `SELECT m.id AS membership_id, m.user_id, m.role, m.created_at, u.display_name, u.email
-         FROM memberships m JOIN users u ON u.id = m.user_id
+        `SELECT m.id AS membership_id, m.user_id, m.role, m.website_id, m.created_at, u.display_name, u.email
+         FROM studio_memberships m JOIN users u ON u.id = m.user_id
          WHERE m.id = ? AND m.business_id = ?`,
       ).bind(membershipId, businessId).first<{
-        membership_id: string; user_id: string; role: MembershipRow['role']; created_at: string;
+        membership_id: string; user_id: string; role: MembershipRow['role']; website_id: string | null; created_at: string;
         display_name: string; email: string;
       }>();
       if (!target) return json({ error: 'Business membership not found' }, 404);
       if (target.user_id === session.userId) return json({ error: 'You cannot change or revoke your own active membership' }, 400);
 
+      const membershipTable = target.website_id ? 'site_memberships' : 'memberships';
       if (settingsMemberRevokePath) {
-        if (target.role !== 'editor' && !permissions.manageOwners) {
+        if (target.role === 'business_owner' && !permissions.manageOwners) {
           return json({ error: 'Only a WebXNI administrator can revoke an owner' }, 403);
         }
         await env.WEBXNI_DB.batch([
-          env.WEBXNI_DB.prepare('DELETE FROM memberships WHERE id = ?').bind(membershipId),
+          env.WEBXNI_DB.prepare(`DELETE FROM ${membershipTable} WHERE id = ?`).bind(membershipId),
           env.WEBXNI_DB.prepare(
             `INSERT INTO audit_events
              (id, organization_id, business_id, actor_id, actor_type, action, target_type, target_id, details_json)
@@ -2038,9 +1904,9 @@ export async function handleRequest(request: Request, env: Env = {}): Promise<Re
 
       if (!permissions.manageOwners) return json({ error: 'Only a WebXNI administrator can change roles' }, 403);
       const body = (await request.json().catch(() => null)) as { role?: string } | null;
-      if (body?.role !== 'business_owner' && body?.role !== 'editor') return json({ error: 'Choose owner or editor' }, 400);
+      if (body?.role !== (target.website_id ? 'reviewer' : 'business_owner') && body?.role !== 'editor') return json({ error: 'Invalid role for this scope' }, 400);
       await env.WEBXNI_DB.batch([
-        env.WEBXNI_DB.prepare('UPDATE memberships SET role = ? WHERE id = ?').bind(body.role, membershipId),
+        env.WEBXNI_DB.prepare(`UPDATE ${membershipTable} SET role = ? WHERE id = ?`).bind(body.role, membershipId),
         env.WEBXNI_DB.prepare(
           `INSERT INTO audit_events
            (id, organization_id, business_id, actor_id, actor_type, action, target_type, target_id, details_json)
@@ -2049,7 +1915,7 @@ export async function handleRequest(request: Request, env: Env = {}): Promise<Re
       ]);
       return json({ member: {
         membershipId, userId: target.user_id, name: target.display_name, email: target.email,
-        role: body.role, scope: 'business', createdAt: target.created_at,
+        role: body.role, scope: target.website_id ? 'site' : 'business', websiteId: target.website_id, createdAt: target.created_at,
       } });
     }
 
@@ -2111,7 +1977,7 @@ export async function handleRequest(request: Request, env: Env = {}): Promise<Re
       return json({ error: 'The fixture agent is available only in an isolated test preview' }, 403);
     }
     if (!env.WEBXNI_DB) return json({ error: 'Agent fixture storage unavailable' }, 503);
-    if (!businessCatalog(env).some((business) => business.id === businessId)) {
+    if (!(await businessCatalog(env)).some((business) => business.id === businessId)) {
       return json({ error: 'Business not found' }, 404);
     }
 
@@ -2294,12 +2160,14 @@ export async function handleRequest(request: Request, env: Env = {}): Promise<Re
   if (match) {
     const [, businessId, resource] = match;
     if (!canAccessBusiness(session, businessId)) return json({ error: 'Business access denied' }, 403);
-    const business = businessCatalog(env).find((item) => item.id === businessId);
+    const business = (await businessCatalog(env)).find((item) => item.id === businessId);
     if (!business) return json({ error: 'Business not found' }, 404);
 
-    const scopedWebsites = await getBusinessWebsites(env, businessId);
-    const scopedLeads = await getLeads(env, businessId);
-    const scopedBlog = await getBlogPosts(env, businessId);
+    const scopedWebsites = (await getBusinessWebsites(env, businessId)).filter(w => canSite(session, businessId, w.id))
+      .map(w => ({ ...w, canEdit: canSite(session, businessId, w.id, 'edit'), canReview: canSite(session, businessId, w.id, 'review') }));
+    business.siteCount = scopedWebsites.length;
+    const scopedLeads = scoped(session, businessId, await getLeads(env, businessId), 'leads');
+    const scopedBlog = scoped(session, businessId, await getBlogPosts(env, businessId));
 
     if (resource === 'websites') return json({ websites: scopedWebsites });
     if (resource === 'leads') return json({ leads: scopedLeads });
@@ -2311,8 +2179,11 @@ export async function handleRequest(request: Request, env: Env = {}): Promise<Re
     ]);
     return json({
       business, websites: scopedWebsites, leads: scopedLeads, drafts: scopedBlog,
-      seoKeywords, seoInsights, leadAssignees,
+      seoKeywords: scoped(session, businessId, seoKeywords), seoInsights: scoped(session, businessId, seoInsights),
+      leadAssignees: businessWide(session,businessId) ? leadAssignees : [],
+      fixtureMode: env.APP_ENV === 'test',
       permissions: {
+        owner: isOwner(session, businessId), admin: isAdmin(session), businessWide: businessWide(session, businessId),
         leadUpdate: hasBusinessRole(session, businessId, ['webxni_admin', 'business_owner', 'editor']),
         leadExport: hasBusinessRole(session, businessId, ['webxni_admin', 'business_owner']),
       },
@@ -2321,7 +2192,7 @@ export async function handleRequest(request: Request, env: Env = {}): Promise<Re
 
   if (url.pathname === '/api/agent/plan') {
     const body = (await request.json().catch(() => null)) as { businessId?: string; prompt?: string } | null;
-    if (!body?.businessId || !businessCatalog(env).some((business) => business.id === body.businessId)) {
+    if (!body?.businessId || !(await businessCatalog(env)).some((business) => business.id === body.businessId)) {
       return json({ error: 'Select a valid business' }, 400);
     }
     if (!canAccessBusiness(session, body.businessId)) return json({ error: 'Business access denied' }, 403);

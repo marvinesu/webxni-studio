@@ -8,7 +8,8 @@ export type Workspace = {
   seoKeywords: SeoKeyword[];
   seoInsights: SeoInsight[];
   leadAssignees: LeadAssignee[];
-  permissions: { leadUpdate: boolean; leadExport: boolean };
+  fixtureMode: boolean;
+  permissions: { owner: boolean; admin: boolean; businessWide: boolean; leadUpdate: boolean; leadExport: boolean };
 };
 
 export type SessionInfo = {
@@ -89,7 +90,7 @@ export const api = {
     }),
   leadExportUrl: (businessId: string) => `/api/businesses/${businessId}/leads/export.csv`,
   settings: (businessId: string) => request<SettingsData>(`/api/businesses/${businessId}/settings`),
-  inviteMember: (businessId: string, input: { name: string; email: string; role: Exclude<SettingsRole, 'webxni_admin'> }) =>
+  inviteMember: (businessId: string, input: { name: string; email: string; websiteId?: string; role: Exclude<SettingsRole, 'webxni_admin'> }) =>
     request<{ member: SettingsMember }>(`/api/businesses/${businessId}/settings/members`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },

@@ -14,6 +14,8 @@ export type Website = {
   domain: string;
   repository: string;
   adapter: 'astro-structured' | 'static-html' | 'node-astro' | 'custom';
+  canEdit?: boolean;
+  canReview?: boolean;
   deployment: 'healthy' | 'attention' | 'setup';
 };
 
@@ -27,6 +29,7 @@ export type DiscoveredPage = {
 };
 
 export type DiscoveredMedia = {
+  kind?: "image" | "video";
   url: string;
   sourcePage: string;
   altText: string;
@@ -92,7 +95,7 @@ export type LeadNote = {
 
 export type LeadAssignee = { id: string; name: string; role: string };
 
-export type SettingsRole = 'webxni_admin' | 'business_owner' | 'editor';
+export type SettingsRole = 'webxni_admin' | 'business_owner' | 'editor' | 'reviewer';
 
 export type SettingsMember = {
   membershipId: string;
@@ -100,7 +103,8 @@ export type SettingsMember = {
   name: string;
   email: string;
   role: SettingsRole;
-  scope: 'global' | 'business';
+  scope: 'global' | 'business' | 'site';
+  websiteId?: string | null;
   createdAt: string;
 };
 
@@ -354,6 +358,10 @@ export type AgentFixtureData = {
 };
 
 export type MediaAsset = {
+  websiteId: string | null;
+  project?: string;
+  status?: "active" | "archived";
+  uses?: number;
   id: string;
   mediaType: 'image' | 'video' | 'document';
   filename: string;
