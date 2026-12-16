@@ -49,6 +49,20 @@ export type SiteOnboardingDiscovery = {
   limits: { pagesReturned: number; pagesSampled: number; mediaReturned: number };
 };
 
+export type WebsiteOnboardingDraft = {
+  id: string;
+  businessId: string;
+  name: string;
+  canonicalDomain: string;
+  repository: string | null;
+  productionBranch: string;
+  adapter: Website['adapter'];
+  state: 'draft' | 'approved' | 'registered' | 'rejected';
+  websiteId: string | null;
+  createdAt: string;
+  approvedAt: string | null;
+};
+
 export type Lead = {
   id: string;
   businessId: string;

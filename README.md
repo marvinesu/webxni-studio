@@ -7,7 +7,9 @@ WebXNI Studio is the independent management channel for WebXNI-built websites. I
 - Business selector with isolated account context.
 - Website editor that stores structured, audited D1 revisions in draft state without touching the live site.
 - Read-only onboarding discovery for registered public domains, including sitemap page inventory, sampled metadata, media references and content signals without claiming Google rankings.
-- New-website manifest drafts and a structured visual/search preview. Manifest creation does not connect DNS, GitHub or deploy a Worker.
+- Reviewed same-domain image import into the tenant's R2 library, with HTTPS/redirect/type/size validation, required alt text and audit history.
+- Persistent D1 onboarding with separate draft, owner approval and website registration states. Registration does not change DNS or deploy a Worker.
+- Adapter-aware visual block editing for `astro-structured` sites plus structured search preview. Other adapters remain preview-only until an explicit mapping is reviewed.
 - Test-only GitHub fixture workflow that turns an existing revision into a repository-targeted diff, requires exact-revision approval, records simulated publication status and can auditably restore the prior good fixture release.
 - Tenant-scoped media library with validated uploads to R2, D1 metadata, protected previews and recoverable archive.
 - Tenant-scoped blog workspace with persistent D1 ideas, research notes, source URLs, SEO briefs, article content and draft-stage transitions.
@@ -79,7 +81,7 @@ Cloudflare now has separate preview and production resources:
 
 The canonical preview was promoted through commit `5b5753e` on December 12, 2026 and verified in Chromium against the deployed Worker. Website drafts and Blog drafts persisted in preview D1; Media, Leads and Settings loaded successfully; the synthetic audit records were removed immediately afterward. The former `foundation-webxni-studio-preview` hostname remains an older deployment and should not be used for current validation.
 
-GitHub App credentials, real Search Console/GA4 grants, verified SERP connections and application-level encryption still need to be implemented before publishing, external performance insights or secret-management features are enabled. The proposed Google scopes are read-only: `webmasters.readonly` and `analytics.readonly`.
+GitHub App credentials, real Search Console/GA4 grants and verified SERP connections still need to be authorized before remote publishing or external performance insights are enabled. The proposed Google scopes are read-only: `webmasters.readonly` and `analytics.readonly`. The currently connected GitHub account exposes the three Cali View repositories but not the `marvinesu` repositories; this connector is not a substitute for the product's own per-installation GitHub App.
 
 The production optimizer runs daily at `12:17 UTC`. Recommendations are evidence-based and retain their audit history. Optional signals such as `llms.txt` and named AI-crawler policies are presented as opportunities, not guaranteed ranking factors.
 

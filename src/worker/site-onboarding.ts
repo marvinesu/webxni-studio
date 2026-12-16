@@ -6,6 +6,7 @@ const maxTextBytes = 1_000_000;
 const maxPages = 100;
 const maxSamplePages = 5;
 const maxMedia = 50;
+const maxImportBytes = 20 * 1024 * 1024;
 
 function normalizedHost(hostname: string) {
   return hostname.toLowerCase().replace(/^www\./, '');
@@ -17,6 +18,51 @@ function isSafeRegisteredDomain(domain: string) {
   if (/^(?:localhost|0\.0\.0\.0|127\.|10\.|192\.168\.|169\.254\.|172\.(?:1[6-9]|2\d|3[01])\.)/.test(value)) return false;
   return !value.endsWith('.local') && !value.endsWith('.internal') && !value.endsWith('.test')
     && !value.endsWith('.example') && !value.endsWith('.invalid');
+}
+
+export async function fetchImportableImage(input: {
+  website: Pick<Website, 'domain'>;
+  sourceUrl: string;
+  fetcher: SiteFetcher;
+}) {
+  if (!isSafeRegisteredDomain(input.website.domain)) throw new Error('Registered website domain is not safe for import');
+  const canonicalHost = normalizedHost(input.website.domain);
+  let source: URL;
+  try { source = new URL(input.sourceUrl); } catch { throw new Error('Choose a valid source image URL'); }
+  if (source.protocol !== 'https:' || normalizedHost(source.hostname) !== canonicalHost) {
+    throw new Error('Image imports must use HTTPS on the registered website domain');
+  }
+  const response = await input.fetcher(source, {
+    method: 'GET', redirect: 'follow',
+    headers: { accept: 'image/jpeg,image/png,image/webp,image/avif,image/gif', 'user-agent': 'WebXNI-Studio-Media-Import/1.0' },
+  });
+  const finalUrl = new URL(response.url || source.toString());
+  if (normalizedHost(finalUrl.hostname) !== canonicalHost) throw new Error('Cross-domain image redirect blocked');
+  if (!response.ok) throw new Error(`Image source returned ${response.status}`);
+  const allowedTypes = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/avif', 'image/gif']);
+  const mimeType = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase() ?? '';
+  if (!allowedTypes.has(mimeType)) throw new Error('Source is not a supported image');
+  const declared = Number(response.headers.get('content-length') ?? 0);
+  if (declared > maxImportBytes) throw new Error('Source image exceeds the 20 MB import limit');
+  if (!response.body) throw new Error('Source image has no body');
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let bytes = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    bytes += value.byteLength;
+    if (bytes > maxImportBytes) { await reader.cancel(); throw new Error('Source image exceeds the 20 MB import limit'); }
+    chunks.push(value);
+  }
+  if (bytes === 0) throw new Error('Source image is empty');
+  const body = new Uint8Array(bytes);
+  let offset = 0;
+  for (const chunk of chunks) { body.set(chunk, offset); offset += chunk.byteLength; }
+  const fallbackExtension: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/avif': 'avif', 'image/gif': 'gif' };
+  const pathName = decodeURIComponent(finalUrl.pathname.split('/').pop() || 'imported-image');
+  const filename = pathName.includes('.') ? pathName : `${pathName}.${fallbackExtension[mimeType]}`;
+  return { body, bytes, mimeType, filename, finalUrl: finalUrl.toString() };
 }
 
 async function readLimitedText(response: Response) {

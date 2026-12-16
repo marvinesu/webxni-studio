@@ -1,6 +1,6 @@
 import { blogDrafts, businesses, leads, settingsTestBusinesses, settingsTestWebsites, websites } from './seed';
 import { getSeoInsights, runSeoAudits } from './seo-auditor';
-import { discoverExistingWebsite, type SiteFetcher } from './site-onboarding';
+import { discoverExistingWebsite, fetchImportableImage, type SiteFetcher } from './site-onboarding';
 
 export interface Env {
   ASSETS?: Fetcher;
@@ -232,6 +232,26 @@ const byBusiness = <T extends { businessId: string }>(rows: T[], businessId: str
 
 const businessCatalog = (env: Env) => env.APP_ENV === 'test' ? [...businesses, ...settingsTestBusinesses] : businesses;
 const websiteCatalog = (env: Env) => env.APP_ENV === 'test' ? [...websites, ...settingsTestWebsites] : websites;
+
+async function getBusinessWebsites(env: Env, businessId: string) {
+  const catalog = byBusiness(websiteCatalog(env), businessId);
+  if (!env.WEBXNI_DB) return catalog;
+  const result = await env.WEBXNI_DB.prepare(
+    `SELECT id, business_id, name, canonical_domain, repository_full_name, adapter, status
+     FROM websites WHERE business_id = ? AND status != 'archived' ORDER BY created_at`,
+  ).bind(businessId).all<{
+    id: string; business_id: string; name: string; canonical_domain: string;
+    repository_full_name: string; adapter: 'astro-structured' | 'static-html' | 'node-astro' | 'custom';
+    status: 'active' | 'setup' | 'attention';
+  }>();
+  const merged = new Map(catalog.map((website) => [website.id, website]));
+  for (const row of result.results) merged.set(row.id, {
+    id: row.id, businessId: row.business_id, name: row.name, domain: row.canonical_domain,
+    repository: row.repository_full_name, adapter: row.adapter,
+    deployment: row.status === 'active' ? 'healthy' : row.status,
+  });
+  return [...merged.values()];
+}
 
 async function ensureTestFixtures(env: Env) {
   if (env.APP_ENV !== 'test' || !env.WEBXNI_DB) return;
@@ -920,13 +940,16 @@ export async function handleRequest(request: Request, env: Env = {}): Promise<Re
   const agentTaskCollectionPath = url.pathname.match(/^\/api\/businesses\/([a-z0-9-]+)\/agent\/tasks$/);
   const agentTaskActionPath = url.pathname.match(/^\/api\/businesses\/([a-z0-9-]+)\/agent\/tasks\/([a-f0-9-]+)\/(approve|deny|revoke|fixture-apply)$/);
   const onboardingDiscoveryPath = url.pathname.match(/^\/api\/businesses\/([a-z0-9-]+)\/websites\/([a-z0-9-]+)\/onboarding\/discovery$/);
+  const onboardingMediaImportPath = url.pathname.match(/^\/api\/businesses\/([a-z0-9-]+)\/websites\/([a-z0-9-]+)\/onboarding\/media-import$/);
+  const onboardingCollectionPath = url.pathname.match(/^\/api\/businesses\/([a-z0-9-]+)\/onboarding$/);
+  const onboardingActionPath = url.pathname.match(/^\/api\/businesses\/([a-z0-9-]+)\/onboarding\/([a-f0-9-]+)\/(approve|register)$/);
 
   if (!url.pathname.startsWith('/api/')) {
     if (!env.ASSETS) return new Response('WebXNI Studio', { headers: { 'content-type': 'text/plain' } });
     return env.ASSETS.fetch(request);
   }
 
-  const isAllowedPost = request.method === 'POST' && (url.pathname === '/api/agent/plan' || agentTaskCollectionPath || agentTaskActionPath || seoKeywordPath || seoAuditPath || revisionPath || fixtureRevisionActionPath || fixtureRollbackPath || mediaCollectionPath || mediaArchivePath || blogCollectionPath || blogItemPath || leadItemPath || leadNotePath || settingsMemberCollectionPath || settingsMemberPath || settingsMemberRevokePath || settingsConnectionPath || reportingTestStatePath);
+  const isAllowedPost = request.method === 'POST' && (url.pathname === '/api/agent/plan' || agentTaskCollectionPath || agentTaskActionPath || seoKeywordPath || seoAuditPath || revisionPath || fixtureRevisionActionPath || fixtureRollbackPath || mediaCollectionPath || mediaArchivePath || blogCollectionPath || blogItemPath || leadItemPath || leadNotePath || settingsMemberCollectionPath || settingsMemberPath || settingsMemberRevokePath || settingsConnectionPath || reportingTestStatePath || onboardingMediaImportPath || onboardingCollectionPath || onboardingActionPath);
   if (request.method !== 'GET' && !isAllowedPost) {
     return json({ error: 'Method not allowed' }, 405);
   }
@@ -958,11 +981,156 @@ export async function handleRequest(request: Request, env: Env = {}): Promise<Re
     return json({ businesses: allowedBusinesses });
   }
 
-  if (onboardingDiscoveryPath) {
-    const [, businessId, websiteId] = onboardingDiscoveryPath;
+  if (onboardingCollectionPath || onboardingActionPath) {
+    const businessId = (onboardingCollectionPath ?? onboardingActionPath)![1];
     if (!canAccessBusiness(session, businessId)) return json({ error: 'Business access denied' }, 403);
-    const website = websiteCatalog(env).find((candidate) => candidate.id === websiteId && candidate.businessId === businessId);
+    if (!businessCatalog(env).some((business) => business.id === businessId)) return json({ error: 'Business not found' }, 404);
+    if (!env.WEBXNI_DB) return json({ error: 'Onboarding storage unavailable' }, 503);
+    const readDrafts = async () => {
+      const result = await env.WEBXNI_DB!.prepare(
+        `SELECT id, business_id, name, canonical_domain, repository_full_name, production_branch,
+                adapter, state, website_id, created_at, approved_at
+         FROM website_onboarding_drafts WHERE business_id = ? ORDER BY created_at DESC`,
+      ).bind(businessId).all<{
+        id: string; business_id: string; name: string; canonical_domain: string; repository_full_name: string | null;
+        production_branch: string; adapter: 'astro-structured' | 'static-html' | 'node-astro' | 'custom';
+        state: 'draft' | 'approved' | 'registered' | 'rejected'; website_id: string | null;
+        created_at: string; approved_at: string | null;
+      }>();
+      return result.results.map((row) => ({
+        id: row.id, businessId: row.business_id, name: row.name, canonicalDomain: row.canonical_domain,
+        repository: row.repository_full_name, productionBranch: row.production_branch, adapter: row.adapter,
+        state: row.state, websiteId: row.website_id, createdAt: row.created_at, approvedAt: row.approved_at,
+      }));
+    };
+
+    if (onboardingCollectionPath && request.method === 'GET') return json({ drafts: await readDrafts() });
+    if (onboardingCollectionPath) {
+      const body = (await request.json().catch(() => null)) as {
+        name?: string; canonicalDomain?: string; repository?: string | null;
+        productionBranch?: string; adapter?: 'astro-structured' | 'static-html' | 'node-astro' | 'custom';
+      } | null;
+      const name = body?.name?.trim() ?? '';
+      const canonicalDomain = body?.canonicalDomain?.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/$/, '') ?? '';
+      const repository = body?.repository?.trim() || null;
+      const productionBranch = body?.productionBranch?.trim() || 'main';
+      const adapters = ['astro-structured', 'static-html', 'node-astro', 'custom'] as const;
+      if (name.length < 2 || name.length > 100) return json({ error: 'Website name must be between 2 and 100 characters' }, 400);
+      if (!/^[a-z0-9.-]+$/.test(canonicalDomain) || !canonicalDomain.includes('.') || canonicalDomain.length > 253) return json({ error: 'Enter a valid canonical domain' }, 400);
+      if (repository && !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repository)) return json({ error: 'Repository must use owner/name format' }, 400);
+      if (!/^[A-Za-z0-9._/-]{1,100}$/.test(productionBranch)) return json({ error: 'Enter a valid production branch' }, 400);
+      if (!body?.adapter || !adapters.includes(body.adapter)) return json({ error: 'Choose a supported website adapter' }, 400);
+      const draftId = crypto.randomUUID();
+      try {
+        await env.WEBXNI_DB.batch([
+          env.WEBXNI_DB.prepare(
+            `INSERT INTO website_onboarding_drafts
+             (id, business_id, name, canonical_domain, repository_full_name, production_branch, adapter, created_by)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+          ).bind(draftId, businessId, name, canonicalDomain, repository, productionBranch, body.adapter, session.userId),
+          env.WEBXNI_DB.prepare(
+            `INSERT INTO audit_events
+             (id, organization_id, business_id, actor_id, actor_type, action, target_type, target_id, details_json)
+             VALUES (?, 'webxni', ?, ?, 'user', 'onboarding.create', 'website_onboarding', ?, ?)`,
+          ).bind(crypto.randomUUID(), businessId, session.userId, draftId, JSON.stringify({ canonicalDomain, repository })),
+        ]);
+      } catch { return json({ error: 'This domain already has an onboarding record' }, 409); }
+      return json({ drafts: await readDrafts() }, 201);
+    }
+
+    if (!hasBusinessRole(session, businessId, ['webxni_admin', 'business_owner'])) return json({ error: 'Onboarding approval permission denied' }, 403);
+    const [, , draftId, action] = onboardingActionPath!;
+    const draft = await env.WEBXNI_DB.prepare(
+      `SELECT id, name, canonical_domain, repository_full_name, production_branch, adapter, state
+       FROM website_onboarding_drafts WHERE id = ? AND business_id = ?`,
+    ).bind(draftId, businessId).first<{
+      id: string; name: string; canonical_domain: string; repository_full_name: string | null;
+      production_branch: string; adapter: 'astro-structured' | 'static-html' | 'node-astro' | 'custom'; state: string;
+    }>();
+    if (!draft) return json({ error: 'Onboarding draft not found' }, 404);
+    if (action === 'approve') {
+      if (draft.state !== 'draft') return json({ error: 'Only a draft can be approved' }, 409);
+      await env.WEBXNI_DB.batch([
+        env.WEBXNI_DB.prepare(
+          `UPDATE website_onboarding_drafts SET state = 'approved', approved_by = ?, approved_at = CURRENT_TIMESTAMP,
+           updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
+        ).bind(session.userId, draft.id),
+        env.WEBXNI_DB.prepare(
+          `INSERT INTO audit_events
+           (id, organization_id, business_id, actor_id, actor_type, action, target_type, target_id)
+           VALUES (?, 'webxni', ?, ?, 'user', 'onboarding.approve', 'website_onboarding', ?)`,
+        ).bind(crypto.randomUUID(), businessId, session.userId, draft.id),
+      ]);
+      return json({ drafts: await readDrafts() });
+    }
+    if (draft.state !== 'approved') return json({ error: 'Approve this onboarding draft before registration' }, 409);
+    if (!draft.repository_full_name) return json({ error: 'A verified repository is required before registration' }, 409);
+    const websiteId = `${businessId}-${crypto.randomUUID().slice(0, 8)}`;
+    try {
+      await env.WEBXNI_DB.batch([
+        env.WEBXNI_DB.prepare(
+          `INSERT INTO websites
+           (id, business_id, name, canonical_domain, repository_full_name, production_branch, adapter, status)
+           VALUES (?, ?, ?, ?, ?, ?, ?, 'setup')`,
+        ).bind(websiteId, businessId, draft.name, draft.canonical_domain, draft.repository_full_name, draft.production_branch, draft.adapter),
+        env.WEBXNI_DB.prepare(
+          `UPDATE website_onboarding_drafts SET state = 'registered', website_id = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
+        ).bind(websiteId, draft.id),
+        env.WEBXNI_DB.prepare(
+          `INSERT INTO audit_events
+           (id, organization_id, business_id, actor_id, actor_type, action, target_type, target_id, details_json)
+           VALUES (?, 'webxni', ?, ?, 'user', 'onboarding.register', 'website', ?, ?)`,
+        ).bind(crypto.randomUUID(), businessId, session.userId, websiteId, JSON.stringify({ onboardingId: draft.id, repository: draft.repository_full_name })),
+      ]);
+    } catch { return json({ error: 'Website registration conflicted with an existing domain or identifier' }, 409); }
+    return json({ drafts: await readDrafts(), websiteId }, 201);
+  }
+
+  if (onboardingDiscoveryPath || onboardingMediaImportPath) {
+    const [, businessId, websiteId] = (onboardingDiscoveryPath ?? onboardingMediaImportPath)!;
+    if (!canAccessBusiness(session, businessId)) return json({ error: 'Business access denied' }, 403);
+    const website = (await getBusinessWebsites(env, businessId)).find((candidate) => candidate.id === websiteId);
     if (!website) return json({ error: 'Website not found for this business' }, 404);
+    if (onboardingMediaImportPath) {
+      if (!env.WEBXNI_DB || !env.MEDIA) return json({ error: 'Media import storage unavailable' }, 503);
+      const body = (await request.json().catch(() => null)) as { sourceUrl?: string; altText?: string } | null;
+      const sourceUrl = body?.sourceUrl?.trim() ?? '';
+      const altText = body?.altText?.trim() ?? '';
+      if (!sourceUrl) return json({ error: 'Choose a discovered image to import' }, 400);
+      if (altText.length < 3 || altText.length > 240) return json({ error: 'Images require alt text between 3 and 240 characters' }, 400);
+      try {
+        const imported = await fetchImportableImage({ website, sourceUrl, fetcher: env.SITE_FETCH ?? fetch });
+        const assetId = crypto.randomUUID();
+        const safeFilename = imported.filename.replace(/[^a-zA-Z0-9._-]+/g, '-').replace(/^-+|-+$/g, '') || 'imported-image';
+        const key = `${businessId}/${new Date().toISOString().slice(0, 10)}/${assetId}-${safeFilename}`;
+        await env.MEDIA.put(key, imported.body, {
+          httpMetadata: { contentType: imported.mimeType },
+          customMetadata: { businessId, assetId, uploadedBy: session.userId, source: 'onboarding-import' },
+        });
+        const metadata = { originalName: imported.filename, sourceUrl: imported.finalUrl, websiteId, importMode: 'reviewed' };
+        try {
+          await env.WEBXNI_DB.batch([
+            env.WEBXNI_DB.prepare(
+              `INSERT INTO media_assets
+               (id, business_id, uploaded_by, r2_key, media_type, filename, mime_type, bytes, alt_text, metadata_json)
+               VALUES (?, ?, ?, ?, 'image', ?, ?, ?, ?, ?)`,
+            ).bind(assetId, businessId, session.userId, key, imported.filename, imported.mimeType, imported.bytes, altText, JSON.stringify(metadata)),
+            env.WEBXNI_DB.prepare(
+              `INSERT INTO audit_events
+               (id, organization_id, business_id, actor_id, actor_type, action, target_type, target_id, details_json)
+               VALUES (?, 'webxni', ?, ?, 'user', 'media.import', 'media_asset', ?, ?)`,
+            ).bind(crypto.randomUUID(), businessId, session.userId, assetId, JSON.stringify({ websiteId, sourceUrl: imported.finalUrl, bytes: imported.bytes })),
+          ]);
+        } catch (error) { await env.MEDIA.delete(key); throw error; }
+        return json({ asset: {
+          id: assetId, mediaType: 'image', filename: imported.filename, mimeType: imported.mimeType,
+          bytes: imported.bytes, altText, metadata, createdAt: new Date().toISOString(),
+          contentUrl: `/api/businesses/${businessId}/media/${assetId}/content`,
+        } }, 201);
+      } catch (error) {
+        return json({ error: error instanceof Error ? error.message : 'Image import failed safely' }, 400);
+      }
+    }
     try {
       const discovery = await discoverExistingWebsite({
         website,
@@ -1293,12 +1461,14 @@ export async function handleRequest(request: Request, env: Env = {}): Promise<Re
       metaDescription?: string;
       headline?: string;
       summary?: string;
+      visualBlocks?: Array<{ id?: string; type?: string; heading?: string; body?: string }>;
     } | null;
     const pagePath = body?.pagePath?.trim();
     const pageTitle = body?.pageTitle?.trim();
     const metaDescription = body?.metaDescription?.trim() ?? '';
     const headline = body?.headline?.trim() ?? '';
     const summary = body?.summary?.trim();
+    const visualBlocks = body?.visualBlocks ?? [];
     if (!pagePath || !pagePath.startsWith('/') || pagePath.length > 200) {
       return json({ error: 'Page path must start with / and be 200 characters or fewer' }, 400);
     }
@@ -1306,12 +1476,23 @@ export async function handleRequest(request: Request, env: Env = {}): Promise<Re
     if (metaDescription.length > 320) return json({ error: 'Meta description must be 320 characters or fewer' }, 400);
     if (headline.length > 200) return json({ error: 'Headline must be 200 characters or fewer' }, 400);
     if (!summary || summary.length < 5 || summary.length > 300) return json({ error: 'Change summary must be between 5 and 300 characters' }, 400);
+    if (!Array.isArray(visualBlocks) || visualBlocks.length > 12) return json({ error: 'Visual drafts support up to 12 sections' }, 400);
+    const normalizedBlocks = visualBlocks.map((block) => ({
+      id: typeof block.id === 'string' && /^[a-zA-Z0-9-]{1,80}$/.test(block.id) ? block.id : crypto.randomUUID(),
+      type: block.type,
+      heading: block.heading?.trim() ?? '',
+      body: block.body?.trim() ?? '',
+    }));
+    if (normalizedBlocks.some((block) => !['text', 'cta'].includes(block.type ?? '') || block.heading.length < 1 || block.heading.length > 120 || block.body.length < 1 || block.body.length > 500)) {
+      return json({ error: 'Every visual section requires a supported type, heading and body within the allowed limits' }, 400);
+    }
 
     const revisionId = crypto.randomUUID();
     const payload = {
       kind: 'page-content',
       pagePath,
       fields: { pageTitle, metaDescription, headline },
+      visualBlocks: normalizedBlocks,
       website: {
         id: website.id,
         domain: website.canonical_domain,
@@ -2106,7 +2287,7 @@ export async function handleRequest(request: Request, env: Env = {}): Promise<Re
     const business = businessCatalog(env).find((item) => item.id === businessId);
     if (!business) return json({ error: 'Business not found' }, 404);
 
-    const scopedWebsites = byBusiness(websiteCatalog(env), businessId);
+    const scopedWebsites = await getBusinessWebsites(env, businessId);
     const scopedLeads = await getLeads(env, businessId);
     const scopedBlog = await getBlogPosts(env, businessId);
 

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { discoverExistingWebsite, type SiteFetcher } from '../src/worker/site-onboarding';
+import { discoverExistingWebsite, fetchImportableImage, type SiteFetcher } from '../src/worker/site-onboarding';
 
 function response(body: string, options: { status?: number; type?: string; url?: string } = {}) {
   const value = new Response(body, {
@@ -71,5 +71,38 @@ describe('existing website onboarding discovery', () => {
     await expect(discoverExistingWebsite({
       website: { id: 'unsafe', domain: '127.0.0.1' }, fetcher: redirecting,
     })).rejects.toThrow(/not safe/);
+  });
+});
+
+describe('reviewed onboarding media import', () => {
+  it('accepts a bounded same-domain HTTPS image', async () => {
+    const fetcher: SiteFetcher = vi.fn(async () => response('image-bytes', {
+      type: 'image/webp', url: 'https://danielslockkey.com/media/van.webp',
+    }));
+    const result = await fetchImportableImage({
+      website: { domain: 'danielslockkey.com' },
+      sourceUrl: 'https://danielslockkey.com/media/van.webp',
+      fetcher,
+    });
+    expect(result).toMatchObject({ mimeType: 'image/webp', filename: 'van.webp', bytes: 11 });
+    expect(new TextDecoder().decode(result.body)).toBe('image-bytes');
+  });
+
+  it('rejects external sources, cross-domain redirects and non-images', async () => {
+    const fetcher: SiteFetcher = vi.fn(async () => response('not-image', { type: 'text/html' }));
+    await expect(fetchImportableImage({
+      website: { domain: 'danielslockkey.com' }, sourceUrl: 'https://cdn.example.com/image.jpg', fetcher,
+    })).rejects.toThrow(/registered website domain/);
+
+    const redirecting: SiteFetcher = vi.fn(async () => response('image', {
+      type: 'image/jpeg', url: 'https://attacker.example/image.jpg',
+    }));
+    await expect(fetchImportableImage({
+      website: { domain: 'danielslockkey.com' }, sourceUrl: 'https://danielslockkey.com/image.jpg', fetcher: redirecting,
+    })).rejects.toThrow(/Cross-domain image redirect blocked/);
+
+    await expect(fetchImportableImage({
+      website: { domain: 'danielslockkey.com' }, sourceUrl: 'https://danielslockkey.com/image.jpg', fetcher,
+    })).rejects.toThrow(/not a supported image/);
   });
 });

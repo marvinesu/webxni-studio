@@ -4,7 +4,7 @@ import {
   BlogIcon, CheckIcon, ChevronIcon, CloseIcon, ExternalIcon, GlobeIcon,
   ImageIcon, LeadsIcon, MenuIcon, SettingsIcon, SparkIcon,
 } from './icons';
-import type { AgentFixtureData, AgentFixtureTask, BlogDraft, BlogStage, Business, Lead, LeadNote, MediaAsset, PublicationData, PublicationRevision, ReportingData, ReportingPeriod, ReportingProvider, ReportingState, SeoInsight, SeoKeyword, SettingsData, SettingsRole, SiteOnboardingDiscovery, Website, WebsiteDraft } from '../shared/types';
+import type { AgentFixtureData, AgentFixtureTask, BlogDraft, BlogStage, Business, Lead, LeadNote, MediaAsset, PublicationData, PublicationRevision, ReportingData, ReportingPeriod, ReportingProvider, ReportingState, SeoInsight, SeoKeyword, SettingsData, SettingsRole, SiteOnboardingDiscovery, Website, WebsiteDraft, WebsiteOnboardingDraft } from '../shared/types';
 
 type Section = 'website' | 'media' | 'blog' | 'leads' | 'settings';
 
@@ -189,6 +189,9 @@ function OnboardingPanel({ workspace, onOpenEditor }: { workspace: Workspace; on
   const [newRepository, setNewRepository] = useState('');
   const [newAdapter, setNewAdapter] = useState<Website['adapter']>('astro-structured');
   const [manifest, setManifest] = useState<Record<string, unknown> | null>(null);
+  const [drafts, setDrafts] = useState<WebsiteOnboardingDraft[]>([]);
+  const [onboardingMessage, setOnboardingMessage] = useState('');
+  const [working, setWorking] = useState('');
 
   useEffect(() => {
     setWebsiteId(workspace.websites[0]?.id ?? '');
@@ -196,6 +199,8 @@ function OnboardingPanel({ workspace, onOpenEditor }: { workspace: Workspace; on
     setError('');
     setShowNew(false);
     setManifest(null);
+    setOnboardingMessage('');
+    api.onboardingDrafts(workspace.business.id).then((result) => setDrafts(result.drafts)).catch(() => setDrafts([]));
   }, [workspace.business.id, workspace.websites]);
 
   const selectedWebsite = workspace.websites.find((website) => website.id === websiteId) ?? workspace.websites[0];
@@ -216,10 +221,10 @@ function OnboardingPanel({ workspace, onOpenEditor }: { workspace: Workspace; on
     }
   }
 
-  function prepareManifest(event: React.FormEvent) {
+  async function prepareManifest(event: React.FormEvent) {
     event.preventDefault();
     const domain = newDomain.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/$/, '');
-    setManifest({
+    const nextManifest = {
       schemaVersion: 1,
       status: 'onboarding-draft',
       businessId: workspace.business.id,
@@ -230,7 +235,42 @@ function OnboardingPanel({ workspace, onOpenEditor }: { workspace: Workspace; on
       environments: { preview: null, production: null },
       capabilities: { pages: true, media: true, blog: true, leads: true, visualPreview: 'structured' },
       note: 'Draft only. Review repository, ownership, DNS and deployment mappings before registration.',
-    });
+    };
+    setWorking('create');
+    setOnboardingMessage('');
+    try {
+      const result = await api.createOnboardingDraft(workspace.business.id, {
+        name: newName.trim(), canonicalDomain: domain, repository: newRepository.trim() || null,
+        productionBranch: 'main', adapter: newAdapter,
+      });
+      setDrafts(result.drafts);
+      setManifest(nextManifest);
+      setOnboardingMessage('Onboarding draft saved in D1. It has not been approved or registered.');
+    } catch (cause) { setOnboardingMessage(cause instanceof Error ? cause.message : 'Unable to save onboarding draft'); }
+    finally { setWorking(''); }
+  }
+
+  async function runOnboardingAction(draftId: string, action: 'approve' | 'register') {
+    setWorking(`${draftId}:${action}`); setOnboardingMessage('');
+    try {
+      const result = await api.onboardingAction(workspace.business.id, draftId, action);
+      setDrafts(result.drafts);
+      setOnboardingMessage(action === 'approve' ? 'Exact onboarding record approved.' : 'Website registered in Studio. Refresh the workspace when you are ready to load it.');
+    } catch (cause) { setOnboardingMessage(cause instanceof Error ? cause.message : 'Onboarding action failed safely'); }
+    finally { setWorking(''); }
+  }
+
+  async function importMedia(asset: SiteOnboardingDiscovery['media'][number]) {
+    if (!selectedWebsite || !asset.sameHost) return;
+    const suggested = asset.altText.trim();
+    const altText = suggested.length >= 3 ? suggested : window.prompt('Describe what is visible in this image (required alt text):', '')?.trim() ?? '';
+    if (altText.length < 3) { setOnboardingMessage('Import cancelled: image alt text is required.'); return; }
+    setWorking(asset.url); setOnboardingMessage('');
+    try {
+      await api.importDiscoveredMedia(workspace.business.id, selectedWebsite.id, asset.url, altText);
+      setOnboardingMessage('Image copied to the isolated R2 media library. The live website was not changed.');
+    } catch (cause) { setOnboardingMessage(cause instanceof Error ? cause.message : 'Image import failed safely'); }
+    finally { setWorking(''); }
   }
 
   function downloadManifest() {
@@ -253,6 +293,7 @@ function OnboardingPanel({ workspace, onOpenEditor }: { workspace: Workspace; on
         {selectedWebsite && <button className="secondary-button" onClick={() => onOpenEditor(selectedWebsite.id)}>Open safe editor</button>}
       </div>
       <div className="onboarding-boundary"><strong>Read-only discovery</strong><span>Studio reads public HTML, robots and sitemaps only when requested. It does not change the website, infer Google rankings or copy media automatically.</span></div>
+      {onboardingMessage && <div className="onboarding-status" role="status">{onboardingMessage}</div>}
       {error && <div className="editor-error onboarding-feedback" role="alert">{error}</div>}
       {discovery && <div className="onboarding-results">
         <div className="onboarding-summary">
@@ -263,7 +304,7 @@ function OnboardingPanel({ workspace, onOpenEditor }: { workspace: Workspace; on
         </div>
         <div className="onboarding-grid">
           <div><h3>Pages</h3><div className="discovery-list">{discovery.pages.slice(0, 12).map((page) => <article key={page.url}><div><strong>{page.title || page.path}</strong><span>{page.path}</span></div><small>{page.headline || 'Not sampled yet'}</small></article>)}</div>{discovery.pages.length > 12 && <p className="onboarding-more">+ {discovery.pages.length - 12} more URLs retained in this discovery response</p>}</div>
-          <div><h3>Media references</h3><div className="discovery-media">{discovery.media.slice(0, 8).map((asset) => <article key={asset.url}>{asset.url.match(/\.(?:png|jpe?g|webp|gif|avif)(?:\?|$)/i) ? <img src={asset.url} alt={asset.altText} loading="lazy" /> : <ImageIcon />}<div><strong>{asset.altText || 'Alt text missing'}</strong><a href={asset.url} target="_blank" rel="noreferrer">Review source <ExternalIcon /></a></div><span>{asset.sameHost ? 'site' : 'external CDN'}</span></article>)}</div>{discovery.media.length === 0 && <div className="lead-empty">No image references found in the sampled pages.</div>}</div>
+          <div><h3>Media references</h3><div className="discovery-media">{discovery.media.slice(0, 8).map((asset) => <article key={asset.url}>{asset.url.match(/\.(?:png|jpe?g|webp|gif|avif)(?:\?|$)/i) ? <img src={asset.url} alt={asset.altText} loading="lazy" /> : <ImageIcon />}<div><strong>{asset.altText || 'Alt text missing'}</strong><a href={asset.url} target="_blank" rel="noreferrer">Review source <ExternalIcon /></a>{asset.sameHost && <button type="button" onClick={() => importMedia(asset)} disabled={working === asset.url}>{working === asset.url ? 'Importing…' : 'Import to R2'}</button>}</div><span>{asset.sameHost ? 'site' : 'external CDN'}</span></article>)}</div>{discovery.media.length === 0 && <div className="lead-empty">No image references found in the sampled pages.</div>}</div>
         </div>
         <div className="onboarding-signals"><div><h3>Content signals — not ranking keywords</h3><p>Titles and headings found in sampled HTML. Search demand, clicks and position require verified Search Console data.</p></div><div>{discovery.contentSignals.slice(0, 12).map((signal) => <span key={signal}>{signal}</span>)}</div></div>
         {trackedKeywords.length > 0 && <div className="onboarding-keywords"><h3>Studio keyword monitoring</h3>{trackedKeywords.map((keyword) => <span key={keyword.id}>{keyword.keyword}<small>{keyword.position === null ? 'Awaiting verified source' : `Position ${keyword.position}`}</small></span>)}</div>}
@@ -275,8 +316,10 @@ function OnboardingPanel({ workspace, onOpenEditor }: { workspace: Workspace; on
       <label><span>Canonical domain</span><input aria-label="New website domain" value={newDomain} onChange={(event) => setNewDomain(event.target.value)} placeholder="example.com" pattern="[A-Za-z0-9.-]+" required /></label>
       <label><span>Repository (optional)</span><input aria-label="New website repository" value={newRepository} onChange={(event) => setNewRepository(event.target.value)} placeholder="owner/repository" /></label>
       <label><span>Adapter</span><select aria-label="New website adapter" value={newAdapter} onChange={(event) => setNewAdapter(event.target.value as Website['adapter'])}><option value="astro-structured">Astro structured</option><option value="static-html">Static HTML</option><option value="node-astro">Node + Astro</option><option value="custom">Custom review</option></select></label>
-      <button className="primary-button">Prepare manifest draft</button>
+      <button className="primary-button" disabled={working === 'create'}>{working === 'create' ? 'Saving…' : 'Save onboarding draft'}</button>
+      {onboardingMessage && <div className="onboarding-status" role="status">{onboardingMessage}</div>}
       {manifest && <div className="manifest-preview"><div><strong>Manifest draft ready</strong><span>Review before adding it to a repository.</span></div><pre>{JSON.stringify(manifest, null, 2)}</pre><button type="button" className="secondary-button" onClick={downloadManifest}>Download webxni.site.json</button></div>}
+      {drafts.length > 0 && <div className="onboarding-drafts"><h3>Saved onboarding records</h3>{drafts.map((draft) => <article key={draft.id}><div><strong>{draft.name}</strong><span>{draft.canonicalDomain} · {draft.repository || 'repository required'}</span></div><em>{draft.state}</em><div>{draft.state === 'draft' && <button type="button" className="secondary-button" onClick={() => runOnboardingAction(draft.id, 'approve')} disabled={working === `${draft.id}:approve`}>Approve</button>}{draft.state === 'approved' && <button type="button" className="primary-button" onClick={() => runOnboardingAction(draft.id, 'register')} disabled={working === `${draft.id}:register`}>Register website</button>}</div></article>)}</div>}
     </form>}
   </section>;
 }
@@ -290,6 +333,7 @@ function WebsiteEditor({ businessId, website, onClose }: { businessId: string; w
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [savedDraft, setSavedDraft] = useState<WebsiteDraft | null>(null);
+  const [visualBlocks, setVisualBlocks] = useState<Array<{ id: string; type: 'text' | 'cta'; heading: string; body: string }>>([]);
 
   useEffect(() => {
     setPagePath('/');
@@ -299,6 +343,7 @@ function WebsiteEditor({ businessId, website, onClose }: { businessId: string; w
     setSummary('');
     setError('');
     setSavedDraft(null);
+    setVisualBlocks([]);
   }, [website.id, website.name]);
 
   async function saveDraft(event: React.FormEvent) {
@@ -306,7 +351,7 @@ function WebsiteEditor({ businessId, website, onClose }: { businessId: string; w
     setSaving(true);
     setError('');
     try {
-      const result = await api.saveWebsiteDraft(businessId, website.id, { pagePath, pageTitle, metaDescription, headline, summary });
+      const result = await api.saveWebsiteDraft(businessId, website.id, { pagePath, pageTitle, metaDescription, headline, summary, visualBlocks });
       setSavedDraft(result.revision);
       setSummary('');
     } catch (cause) {
@@ -314,6 +359,23 @@ function WebsiteEditor({ businessId, website, onClose }: { businessId: string; w
     } finally {
       setSaving(false);
     }
+  }
+
+  function addVisualBlock(type: 'text' | 'cta') {
+    setVisualBlocks((current) => [...current, { id: crypto.randomUUID(), type, heading: type === 'cta' ? 'Ready to get started?' : 'New section', body: type === 'cta' ? 'Call or request service today.' : 'Add clear, useful information for this section.' }]);
+  }
+
+  function updateVisualBlock(id: string, field: 'heading' | 'body', value: string) {
+    setVisualBlocks((current) => current.map((block) => block.id === id ? { ...block, [field]: value } : block));
+  }
+
+  function moveVisualBlock(index: number, direction: -1 | 1) {
+    setVisualBlocks((current) => {
+      const next = [...current]; const target = index + direction;
+      if (target < 0 || target >= next.length) return current;
+      [next[index], next[target]] = [next[target], next[index]];
+      return next;
+    });
   }
 
   return <section className="panel website-editor" id="website-editor">
@@ -324,11 +386,12 @@ function WebsiteEditor({ businessId, website, onClose }: { businessId: string; w
       <label><span>Page title</span><input value={pageTitle} onChange={(event) => setPageTitle(event.target.value)} maxLength={160} required /><small>{pageTitle.length}/160</small></label>
       <label className="editor-wide"><span>Primary headline</span><input value={headline} onChange={(event) => setHeadline(event.target.value)} maxLength={200} placeholder="Describe the requested H1 change" /></label>
       <label className="editor-wide"><span>Meta description</span><textarea value={metaDescription} onChange={(event) => setMetaDescription(event.target.value)} maxLength={320} placeholder="Describe the desired search result summary" /><small>{metaDescription.length}/320</small></label>
+      <div className="editor-wide visual-builder"><div><span>Visual sections</span><small>{website.adapter === 'astro-structured' ? 'Structured adapter enabled' : `${website.adapter} requires a custom mapping before publication`}</small></div>{website.adapter === 'astro-structured' && <><div className="visual-builder-actions"><button type="button" onClick={() => addVisualBlock('text')}>＋ Text section</button><button type="button" onClick={() => addVisualBlock('cta')}>＋ Call to action</button></div>{visualBlocks.map((block, index) => <article key={block.id}><header><strong>{block.type === 'cta' ? 'Call to action' : 'Text section'}</strong><div><button type="button" aria-label={`Move section ${index + 1} up`} onClick={() => moveVisualBlock(index, -1)} disabled={index === 0}>↑</button><button type="button" aria-label={`Move section ${index + 1} down`} onClick={() => moveVisualBlock(index, 1)} disabled={index === visualBlocks.length - 1}>↓</button><button type="button" aria-label={`Remove section ${index + 1}`} onClick={() => setVisualBlocks((current) => current.filter((candidate) => candidate.id !== block.id))}>×</button></div></header><input aria-label={`Section ${index + 1} heading`} value={block.heading} maxLength={120} onChange={(event) => updateVisualBlock(block.id, 'heading', event.target.value)} /><textarea aria-label={`Section ${index + 1} body`} value={block.body} maxLength={500} onChange={(event) => updateVisualBlock(block.id, 'body', event.target.value)} /></article>)}</>}</div>
       <label className="editor-wide"><span>Change summary</span><textarea value={summary} onChange={(event) => setSummary(event.target.value)} minLength={5} maxLength={300} placeholder="Explain what should change and why" required /><small>{summary.length}/300</small></label>
       {error && <div className="editor-error">{error}</div>}
       {savedDraft && <div className="editor-success"><CheckIcon /><div><strong>Draft saved</strong><span>Revision {savedDraft.id.slice(0, 8)} is recorded with an audit event.</span></div></div>}
       <div className="editor-actions"><button type="button" className="secondary-button" onClick={onClose}>Close</button><button className="primary-button" disabled={saving || summary.trim().length < 5}>{saving ? 'Saving…' : 'Save draft'}</button></div>
-    </form><aside className="visual-draft"><div className="visual-browser"><i/><i/><i/><span>{website.domain}{pagePath}</span></div><div className="visual-hero"><small>Structured visual preview</small><h3>{headline || pageTitle || 'Primary headline'}</h3><p>{metaDescription || 'The meta description and supporting page summary will appear here while you edit.'}</p><button type="button">Primary call to action</button></div><div className="visual-search"><span>{pageTitle || website.name}</span><small>https://{website.domain}{pagePath}</small><p>{metaDescription || 'Add a meta description to preview the search result summary.'}</p></div><div className="visual-boundary"><strong>Preview only</strong><span>This mirrors structured fields. A full drag-and-drop editor requires a site adapter and isolated preview deployment.</span></div></aside></div>
+    </form><aside className="visual-draft"><div className="visual-browser"><i/><i/><i/><span>{website.domain}{pagePath}</span></div><div className="visual-hero"><small>Structured visual preview</small><h3>{headline || pageTitle || 'Primary headline'}</h3><p>{metaDescription || 'The meta description and supporting page summary will appear here while you edit.'}</p><button type="button">Primary call to action</button></div>{visualBlocks.map((block) => <section className={`visual-section visual-section--${block.type}`} key={block.id}><h4>{block.heading || 'Untitled section'}</h4><p>{block.body || 'Add section content.'}</p>{block.type === 'cta' && <button type="button">Contact us</button>}</section>)}<div className="visual-search"><span>{pageTitle || website.name}</span><small>https://{website.domain}{pagePath}</small><p>{metaDescription || 'Add a meta description to preview the search result summary.'}</p></div><div className="visual-boundary"><strong>{website.adapter === 'astro-structured' ? 'Adapter-aware draft' : 'Preview only'}</strong><span>{website.adapter === 'astro-structured' ? 'Sections, order and content are stored in this revision. Publication still requires an isolated build preview and approval.' : 'This adapter needs a reviewed mapping before visual sections can be published.'}</span></div></aside></div>
     <PublicationWorkflow businessId={businessId} website={website} refreshKey={savedDraft?.id ?? ''} />
   </section>;
 }

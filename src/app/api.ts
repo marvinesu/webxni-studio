@@ -1,4 +1,4 @@
-import type { AgentFixtureData, AgentFixtureTool, BlogDraft, BlogStage, Business, Lead, LeadAssignee, LeadNote, MediaAsset, PublicationData, ReportingData, ReportingPeriod, ReportingProvider, ReportingState, SeoInsight, SeoKeyword, SettingsData, SettingsMember, SettingsRole, SiteOnboardingDiscovery, Website, WebsiteDraft } from '../shared/types';
+import type { AgentFixtureData, AgentFixtureTool, BlogDraft, BlogStage, Business, Lead, LeadAssignee, LeadNote, MediaAsset, PublicationData, ReportingData, ReportingPeriod, ReportingProvider, ReportingState, SeoInsight, SeoKeyword, SettingsData, SettingsMember, SettingsRole, SiteOnboardingDiscovery, Website, WebsiteDraft, WebsiteOnboardingDraft } from '../shared/types';
 
 export type Workspace = {
   business: Business;
@@ -33,6 +33,19 @@ export const api = {
   workspace: (businessId: string) => request<Workspace>(`/api/businesses/${businessId}/workspace`),
   discoverWebsite: (businessId: string, websiteId: string) =>
     request<{ discovery: SiteOnboardingDiscovery }>(`/api/businesses/${businessId}/websites/${websiteId}/onboarding/discovery`),
+  importDiscoveredMedia: (businessId: string, websiteId: string, sourceUrl: string, altText: string) =>
+    request<{ asset: MediaAsset }>(`/api/businesses/${businessId}/websites/${websiteId}/onboarding/media-import`, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ sourceUrl, altText }),
+    }),
+  onboardingDrafts: (businessId: string) =>
+    request<{ drafts: WebsiteOnboardingDraft[] }>(`/api/businesses/${businessId}/onboarding`),
+  createOnboardingDraft: (businessId: string, input: {
+    name: string; canonicalDomain: string; repository: string | null; productionBranch: string; adapter: Website['adapter'];
+  }) => request<{ drafts: WebsiteOnboardingDraft[] }>(`/api/businesses/${businessId}/onboarding`, {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input),
+  }),
+  onboardingAction: (businessId: string, draftId: string, action: 'approve' | 'register') =>
+    request<{ drafts: WebsiteOnboardingDraft[]; websiteId?: string }>(`/api/businesses/${businessId}/onboarding/${draftId}/${action}`, { method: 'POST' }),
   createBlogPost: (businessId: string, input: {
     websiteId: string;
     title: string;
@@ -126,6 +139,7 @@ export const api = {
     metaDescription: string;
     headline: string;
     summary: string;
+    visualBlocks?: Array<{ id: string; type: 'text' | 'cta'; heading: string; body: string }>;
   }) => request<{ revision: WebsiteDraft }>(`/api/businesses/${businessId}/websites/${websiteId}/revisions`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
