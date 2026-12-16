@@ -1,3 +1,4 @@
+import {uploadAgentMedia} from './media';
 import {z} from 'zod';
 import {accessIdentity,isLocal} from './access';
 import {active,findSite,type SiteContext} from './sites';
@@ -13,7 +14,7 @@ import {revision} from './content';
 
 const uuid=z.uuid();
 const setup=z.discriminatedUnion('action',[
- z.object({action:z.literal('issue'),label:z.string().trim().min(2).max(70),scopes:z.array(scope).min(1).max(8),
+ z.object({action:z.literal('issue'),label:z.string().trim().min(2).max(70),scopes:z.array(scope).min(1).max(9),
    days:z.number().int().min(1).max(90),serviceId:z.string().trim().max(200).optional()}).strict(),
  z.object({action:z.literal('key'),id:uuid,state:z.enum(['active','paused','revoked'])}).strict(),
  z.object({action:z.literal('profile'),profile:profileSchema}).strict(),
@@ -146,6 +147,11 @@ export async function gateway(request:Request,env:Env) {
   const c:SiteContext={request,env,url,db,site,id,b:site.business_id,user:row.id,owner:false,admin:false,edit:false,review:false,
     session:{userId:row.id,displayName:row.label,email:'',memberships:[],service:true}};
   const read=request.method==='GET';
+  if(!read&&resource==='media'&&!record&&request.method==='POST'){
+    requireScopes(row,['media:upload']);
+    requireAccess(cfg.tools.includes('media-summary'),'Media access is disabled');
+    return uploadAgentMedia(c,row.id);
+  }
   if(!read&&(request.method!=='POST'||record||!['audits','jobs','recommendations','drafts'].includes(resource)))fail(405,'Method not allowed');
   if(record&&!['jobs','pages','audits'].includes(resource))fail(404,'Unknown resource');
   const note=async()=>db.batch([db.prepare('UPDATE site_agents SET last_seen=CURRENT_TIMESTAMP WHERE id=?').bind(row.id),

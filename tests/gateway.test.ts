@@ -98,3 +98,22 @@ it('sends only approved evidence to models, honors budgets, never stores lead co
   expect((await (await post(body)).json<Job>()).state).toBe('failed');
   expect(prompts).toHaveLength(1);
 });
+it('keeps agent media uploads private, site-scoped and deduplicated',async()=>{
+  const {issue,env,sqlite}=await fixture();
+  const stored=new Map<string,Uint8Array>();
+  env.MEDIA={put:async(k:string,d:Uint8Array)=>{stored.set(k,d);},delete:async(k:string)=>{stored.delete(k);}} as unknown as R2Bucket;
+  const data=()=>{const form=new FormData();
+    form.append('file',new File([new Uint8Array([137,80,78,71,13,10,26,10,0,0,0,0,73,72,68,82])],'sample.png',{type:'image/png'}));
+    form.append('altText','Example color bars');form.append('websiteId','other');return form;};
+  const key=await issue(['media:upload']);
+  const readonly=await issue(['media:read']);
+  const headers={'content-length':'800'};
+  expect((await readonly.call(route+'/media',data(),headers)).status).toBe(403);
+  const res=await key.call(route+'/media',data(),headers);
+  expect(res.status).toBe(201);
+  expect(await res.text()).not.toContain('contentUrl');
+  expect(await (await key.call(route+'/media',data(),headers)).json()).toMatchObject({duplicate:true});
+  expect(stored.size).toBe(1);
+  expect(sqlite.prepare('SELECT website_id FROM media_assets').get()?.website_id).toBe('daniels-main');
+  expect(sqlite.prepare("SELECT actor_type FROM audit_events WHERE action='media.upload'").get()?.actor_type).toBe('agent');
+});

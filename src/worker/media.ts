@@ -1,3 +1,5 @@
+import type {SiteContext} from './sites';
+import {agentById,requireScopes} from './agent-policy';
 import type { Env } from './router';
 import type { MediaAsset, Website } from '../shared/types';
 import { audit, canSite, digest, fail, isOwner, rate, requireAccess, respond, safeHeaders, type Session } from './policy';
@@ -46,9 +48,13 @@ function view(b: string, a: AssetRow): MediaAsset {
 }
 
 export async function saveAsset(env: Env, session: Session, b: string, websiteId: string, data: Uint8Array,
-  filename: string, mime: string, alt: string, metadata: Record<string, string> = {}) {
+  filename: string, mime: string, alt: string, metadata: Record<string, string> = {}, agentId?:string) {
   const db = env.WEBXNI_DB!, bucket = env.MEDIA!;
-  requireAccess(canSite(session, b, websiteId, 'edit'));
+  const agent=agentId?await agentById(db,agentId,websiteId):null;
+  if(agent) {
+    requireAccess(session.service&&session.userId===agent.id);
+    requireScopes(agent,['media:upload']);
+  }else requireAccess(canSite(session, b, websiteId, 'edit'));
   if (!await db.prepare("SELECT 1 FROM operational_sites WHERE business_id=? AND id=?").bind(b,websiteId).first())
     fail(404,'Website not found');
   const ext = mediaExtension(mime);
@@ -61,26 +67,26 @@ export async function saveAsset(env: Env, session: Session, b: string, websiteId
   const duplicate = () => db.prepare(`${select} WHERE business_id=? AND website_id=? AND content_sha256=? AND status='active'`)
     .bind(b,websiteId,hash).first<AssetRow>();
   const prior = await duplicate();
-  if (prior) return respond({ asset: view(b, prior), duplicate: true });
+  if (prior) return respond({ asset: agent?{id:prior.id,mediaType:prior.media_type}:view(b, prior), duplicate: true });
   const id = crypto.randomUUID(), key = `${b}/${websiteId}/${id}.${ext}`;
   const name = filename.replace(/[\x00-\x1f\x7f/\\]/g,'-').trim().slice(0, 180) || `asset.${ext}`;
   await bucket.put(key, data, { httpMetadata: { contentType: mime }, customMetadata: { businessId:b, websiteId, assetId:id } });
   try {
     await db.batch([
       db.prepare(`INSERT INTO media_assets (id,business_id,website_id,uploaded_by,r2_key,media_type,filename,mime_type,bytes,alt_text,metadata_json,content_sha256)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`).bind(id,b,websiteId,session.userId,key,type,name,mime,data.byteLength,alt || null,
-          JSON.stringify({originalName:name,websiteId,...metadata}),hash),
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`).bind(id,b,websiteId,agent?.created_by??session.userId,key,type,name,mime,data.byteLength,alt || null,
+          JSON.stringify({originalName:name,websiteId,...metadata,agentId}),hash),
       audit(db,b,session.userId,metadata.sourceUrl ? 'media.import' : 'media.upload','media_asset',id,
-        { websiteId, bytes:data.byteLength, sha256:hash, sourcePage:metadata.sourcePage }),
+        { websiteId, bytes:data.byteLength, sha256:hash, sourcePage:metadata.sourcePage },agent?'agent':'user'),
     ]);
   } catch (error) {
     await bucket.delete(key);
     const other = await duplicate();
-    if (other) return respond({ asset: view(b, other), duplicate:true });
+    if (other) return respond({ asset: agent?{id:other.id,mediaType:other.media_type}:view(b, other), duplicate:true });
     throw error;
   }
   const saved = await db.prepare(`${select} WHERE id=? AND business_id=?`).bind(id,b).first<AssetRow>();
-  return respond({asset:view(b,saved!),duplicate:false},201);
+  return respond({asset:agent?{id,mediaType:type}:view(b,saved!),duplicate:false},201);
 }
 
 export async function importReviewed(request: Request, env: Env, session: Session, b: string, website: Website) {
@@ -168,4 +174,18 @@ export async function mediaRoute(request: Request, env: Env, session: Session, b
   }
   return saveAsset(env,session,b,site,new Uint8Array(await file.arrayBuffer()),file.name,file.type,
     String(form?.get('altText') || '').trim(),{project:String(form?.get('project') || '').trim()});
+}
+
+export async function uploadAgentMedia(c:SiteContext,agentId:string) {
+  const {request,db,env,b,id}=c;
+  if(!env.MEDIA)fail(503,'Media storage unavailable');
+  await rate(db,'agent-media:'+agentId,8,3600);
+  if(!request.headers.get('content-type')?.startsWith('multipart/form-data'))fail(415,'Send a multipart file');
+  const size=Number(request.headers.get('content-length'));
+  if(!size||size>limit+65536)fail(413,'Include the content length and a file up to 20 MB');
+  const fields=await request.formData().catch(()=>null);
+  const file=fields?.get('file');
+  if(!(file instanceof File)||!fields||!file.size||file.size>limit||!(/^(image|video)\//.test(file.type)))fail(400,'Upload a supported image or video');
+  return saveAsset(env,c.session,b,id,new Uint8Array(await file.arrayBuffer()),file.name,file.type,String(fields.get('altText')??'').trim(),
+    {project:String(fields.get('project')??'').trim()},agentId);
 }

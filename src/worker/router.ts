@@ -1653,7 +1653,7 @@ async function route(request: Request, env: Env): Promise<Response> {
       if (!hasBusinessRole(session, businessId, ['webxni_admin', 'business_owner'])) {
         return json({ error: 'Lead export requires owner or WebXNI administrator access' }, 403);
       }
-      const rows = await getLeads(env, businessId);
+      const rows = (await getLeads(env, businessId)).filter(row=>!explicitSite||row.websiteId===explicitSite);
       const columns = ['Name', 'Phone', 'Email', 'Website', 'Source', 'Service', 'Status', 'Assigned to', 'Created'];
       const csv = [columns.map(csvCell).join(','), ...rows.map((lead) => [
         lead.name, lead.phone, lead.email, lead.websiteName, lead.source, lead.service,
