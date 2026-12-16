@@ -4,7 +4,7 @@ import {audit,digest,fail,requireAccess,rate,type Session} from './policy';
 import {accountScope, appScope, bearer, originFor, remote} from './providers';
 import type {Env} from './router';
 import {credential, forget, nonce, saveCredential, seal, unseal} from './vault';
-import type {SiteContext} from './sites';
+import {active,context,type SiteContext} from './sites';
 import {hostKey,inScope} from './public-site';
 
 export const googleCallback='/api/integrations/google/callback';
@@ -52,7 +52,6 @@ export async function googleFinish(request:Request,env:Env,session:Session){
   const row=await db.prepare(`DELETE FROM oauth_requests WHERE state_hash=? AND user_id=? AND provider='google'
     AND expires_at>unixepoch() RETURNING website_id,sealed`).bind(hash,session.userId).first<{website_id:string;sealed:string}>();
   if(!row)fail(409,'This request expired or was already completed. Restart the connection.');
-  const {context,active}=await import('./sites');
   const b=await db.prepare('SELECT business_id FROM websites WHERE id=?').bind(row.website_id).first<string>('business_id');
   if(!b)fail(404,'Website not found');
   const c=await context(request,env,session,b,row.website_id);
