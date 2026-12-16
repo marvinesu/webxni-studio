@@ -1,3 +1,4 @@
+import { accessIdentity, isLocal } from './access';
 import { blogDrafts, businesses, leads, settingsTestBusinesses, settingsTestWebsites, websites } from './seed';
 import { getSeoInsights, runSeoAudits } from './seo-auditor';
 import { discoverExistingWebsite, fetchImportableImage, type SiteFetcher } from './site-onboarding';
@@ -5,6 +6,7 @@ import { discoverExistingWebsite, fetchImportableImage, type SiteFetcher } from 
 export interface Env {
   ASSETS?: Fetcher;
   APP_ENV?: string;
+  ACCESS_AUD?: string;
   WEBXNI_DB?: D1Database;
   MEDIA?: R2Bucket;
   SITE_FETCH?: SiteFetcher;
@@ -338,11 +340,10 @@ async function authenticate(request: Request, env: Env): Promise<Session | Respo
       memberships: result.results.map((row) => ({ role: row.role, businessId: row.business_id })),
     };
   }
-  if (env.APP_ENV !== 'production') return developmentSession;
+  if (env.APP_ENV === 'development' && isLocal(new URL(request.url))) return developmentSession;
 
-  const email = request.headers.get('cf-access-authenticated-user-email')?.trim().toLowerCase();
-  const accessAssertion = request.headers.get('cf-access-jwt-assertion');
-  if (!email || !accessAssertion) return json({ error: 'Authentication required' }, 401);
+  const email = await accessIdentity(request, env.ACCESS_AUD);
+  if (!email) return json({ error: 'Authentication required' }, 401);
   if (!env.WEBXNI_DB) return json({ error: 'Authentication storage unavailable' }, 503);
 
   const result = await env.WEBXNI_DB.prepare(
@@ -958,7 +959,7 @@ export async function handleRequest(request: Request, env: Env = {}): Promise<Re
     return json({
       ok: true,
       service: 'webxni-studio',
-      environment: env.APP_ENV ?? 'test',
+      environment: env.APP_ENV ?? 'unconfigured',
       dependencies: {
         database: Boolean(env.WEBXNI_DB),
         media: Boolean(env.MEDIA),
@@ -966,6 +967,15 @@ export async function handleRequest(request: Request, env: Env = {}): Promise<Re
     });
   }
 
+  const local = isLocal(url);
+  if ((env.APP_ENV === 'test' || env.APP_ENV === 'development') && !local) {
+    return json({ error: 'Authentication required' }, 401);
+  }
+  if (request.method === 'POST') {
+    const origin = request.headers.get('origin');
+    if ((origin && origin !== url.origin) || request.headers.get('sec-fetch-site') === 'cross-site' ||
+        (!local && !origin)) return json({ error: 'Same-origin request required' }, 403);
+  }
   await ensureTestFixtures(env);
 
   const session = await authenticate(request, env);

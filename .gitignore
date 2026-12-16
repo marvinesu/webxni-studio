@@ -7,3 +7,8 @@ dist/
 *.tsbuildinfo
 .DS_Store
 artifacts/
+
+.dev.vars.*
+.env*
+*.pem
+*.key
