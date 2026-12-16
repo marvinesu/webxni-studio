@@ -117,3 +117,45 @@ it('keeps agent media uploads private, site-scoped and deduplicated',async()=>{
   expect(sqlite.prepare('SELECT website_id FROM media_assets').get()?.website_id).toBe('daniels-main');
   expect(sqlite.prepare("SELECT actor_type FROM audit_events WHERE action='media.upload'").get()?.actor_type).toBe('agent');
 });
+
+it('binds untrusted lab evidence to the exact authorized website, device, tool and recent time',async()=>{
+  const {issue,post,api}=await fixture();
+  const reader=await issue(['analytics:read']);
+  const pilot=await issue(['site:read']);
+  expect((await pilot.call(route+'?path=%2F')).status).toBe(200);
+  expect((await pilot.call(route+'?path=%2Funlisted%2F')).status).toBe(403);
+  const writer=await issue(['lab:write']);
+  const instrument=await issue(['analytics:read','audit:run']);
+  const lab=route+'/lab';
+  const payload={schema:1,tool:'studio-chromium',url:'https://danielslockkey.com/',capturedAt:new Date().toISOString(),
+    htmlHash:'1'.repeat(64),device:'mobile',browser:'150.0.0.1',width:390,height:844,
+    timing:{ttfb:480,lcp:3500,fcp:1800,cls:.21,load:2800},
+    network:{loaded:12,blocked:2,failed:0,decodedBytes:3_800_000},
+    rendering:{h1:1,words:74,main:1,errors:0,overflow:42,brokenImages:0},
+    accessibility:{engine:'4.14.1',passes:44,incomplete:2,violations:[{id:'label',description:'Provide labels',impact:'critical',
+      nodes:2,elements:['body > form > input:nth-of-type(2)']}]}};
+  expect((await reader.call(lab,payload)).status).toBe(403);
+  expect((await writer.call(lab)).status).toBe(403);
+  for(const url of ['https://not-our-site.example.org/','https://danielslockkey.com/?name=Private','https://danielslockkey.com/undiscovered/']){
+    expect((await writer.call(lab,{...payload,url})).status).toBe(403);
+  }
+  expect((await writer.call(lab,{...payload,url:'https://danielslockkey.com/login/'})).status).toBe(400);
+  expect((await writer.call(lab,{...payload,raw:'unexpected'})).status).toBe(400);
+  expect((await writer.call(lab,{...payload,capturedAt:'2000-01-01T00:00:00Z'})).status).toBe(400);
+  expect((await writer.call(lab,{...payload,width:1800})).status).toBe(400);
+  const created=await writer.call(lab,payload);expect(created.status).toBe(201);
+  const id=(await created.json<{id:string}>()).id;
+  expect(await (await writer.call(lab,payload)).json()).toMatchObject({id,duplicate:true});
+  expect(await (await reader.call(lab)).json()).toMatchObject({checks:[{source:'agent',report:{network:{decodedBytes:3800000}}}]});
+  const run=await (await instrument.call(route+'/audits',{path:'/'})).json<Job>();
+  expect(run.state).toBe('completed');
+  const {audit}=await (await reader.call(route+'/audits/'+run.result?.auditId)).json<{audit:SiteAudit}>();
+  expect(audit.browserChecks).toEqual([id]);
+  expect(audit.findings.filter(x=>x.source==='Chromium lab').map(x=>x.code)).toEqual(['lab-mobile-width','lab-mobile-axe','lab-mobile-paint']);
+  const form=base.replace('editor','lab');
+  expect((await api(form,admin,{...payload,device:'desktop',width:1440})).status).toBe(201);
+  await post({action:'profile',profile:{...profile,tools:['draft']}});
+  expect((await writer.call(lab,payload)).status).toBe(403);
+  await post({action:'key',id:reader.id,state:'revoked'});
+  expect((await reader.call(lab)).status).toBe(403);
+});

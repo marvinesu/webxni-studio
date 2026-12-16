@@ -11,7 +11,7 @@ const tools:Record<JobKind,string>={audit:'SEO audit',research:'Source review',a
 const purposes:Record<string,string>={analysis:'Review content and performance',article:'Write a blog draft',page:'Improve a page',
   event:'Add an event to a page',media:'Suggest media improvements',leads:'Suggest lead follow-up priorities'};
 const providers:Record<string,string>={ga4:'Google Analytics',gsc:'Search Console',clarity:'Microsoft Clarity'};
-const names:Record<string,string>={'site:read':'Read pages','audit:run':'Run audits','analytics:read':'View analytics & audits','research:run':'Review public sources',
+const names:Record<string,string>={'site:read':'Read pages','audit:run':'Run audits','lab:write':'Upload browser reports','analytics:read':'View analytics & audits','research:run':'Review public sources',
   'model:run':'Use a paid model','draft:write':'Prepare drafts','media:read':'Read media counts','media:upload':'Upload media','leads:summary':'Read lead counts'};
 const timestamp=(v:number)=>time(new Date(v*1000).toISOString());
 const label=(id:string)=>tools[id as JobKind]||providers[id.replace('sync-','')]||id;

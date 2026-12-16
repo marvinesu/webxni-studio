@@ -1,3 +1,4 @@
+import {allowedAuditPath,knownPage,lab} from './lab';
 import {uploadAgentMedia} from './media';
 import {z} from 'zod';
 import {accessIdentity,isLocal} from './access';
@@ -14,7 +15,7 @@ import {revision} from './content';
 
 const uuid=z.uuid();
 const setup=z.discriminatedUnion('action',[
- z.object({action:z.literal('issue'),label:z.string().trim().min(2).max(70),scopes:z.array(scope).min(1).max(9),
+ z.object({action:z.literal('issue'),label:z.string().trim().min(2).max(70),scopes:z.array(scope).min(1).max(10),
    days:z.number().int().min(1).max(90),serviceId:z.string().trim().max(200).optional()}).strict(),
  z.object({action:z.literal('key'),id:uuid,state:z.enum(['active','paused','revoked'])}).strict(),
  z.object({action:z.literal('profile'),profile:profileSchema}).strict(),
@@ -123,7 +124,7 @@ export async function gateway(request:Request,env:Env) {
   const db=env.WEBXNI_DB!;
   if(!db)fail(503,'Database unavailable');
   const url=new URL(request.url);
-  const path=/^\/api\/v1\/sites\/([a-z0-9-]+)(?:\/(analytics|audits|pages|jobs|media|leads|recommendations|drafts)(?:\/([a-f0-9-]{36}))?)?$/.exec(url.pathname);
+  const path=/^\/api\/v1\/sites\/([a-z0-9-]+)(?:\/(analytics|lab|audits|pages|jobs|media|leads|recommendations|drafts)(?:\/([a-f0-9-]{36}))?)?$/.exec(url.pathname);
   if(!path)fail(404,'Unknown agent endpoint');
   const [,id,resource,record]=path;
   const match=/^Bearer (wxa_[A-Za-z0-9_-]{43})$/.exec(request.headers.get('authorization')??'');
@@ -147,6 +148,13 @@ export async function gateway(request:Request,env:Env) {
   const c:SiteContext={request,env,url,db,site,id,b:site.business_id,user:row.id,owner:false,admin:false,edit:false,review:false,
     session:{userId:row.id,displayName:row.label,email:'',memberships:[],service:true}};
   const read=request.method==='GET';
+  if(resource==='lab'&&!record&&(read||request.method==='POST')){
+    requireScopes(row,[read?'analytics:read':'lab:write']);
+    if(!read)requireAccess(cfg.tools.includes('audit'),'Browser reports require the audit tool.');
+    const response=await lab(c,row.id);
+    await db.prepare('UPDATE site_agents SET last_seen=CURRENT_TIMESTAMP WHERE id=?').bind(row.id).run();
+    return response;
+  }
   if(!read&&resource==='media'&&!record&&request.method==='POST'){
     requireScopes(row,['media:upload']);
     requireAccess(cfg.tools.includes('media-summary'),'Media access is disabled');
@@ -190,6 +198,8 @@ export async function gateway(request:Request,env:Env) {
     const items=await db.prepare(`SELECT id,path,title,head_revision parent FROM site_documents WHERE website_id=? ORDER BY path LIMIT 500`).bind(id).all();
     return respond({pages:items.results});
   }
-  return respond({id,domain:site.canonical_domain,name:site.name,adapter:await adapterFor(c),verified:!!site.authorized,
+  const requestedPath=url.searchParams.get('path');
+  if(requestedPath!==null)await knownPage(db,id,allowedAuditPath(requestedPath));
+  return respond({id,path:requestedPath,domain:site.canonical_domain,name:site.name,adapter:await adapterFor(c),verified:!!site.authorized,
     scopes:JSON.parse(row.scopes_json),reviewRequired:true,tools:cfg.tools.filter(x=>x!=='sync'),expiresAt:row.expires_at});
 }

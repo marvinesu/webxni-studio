@@ -1,4 +1,4 @@
-export const scopes=['site:read','analytics:read','audit:run','research:run','draft:write','media:read','media:upload','leads:summary','model:run'] as const;
+export const scopes=['site:read','analytics:read','audit:run','lab:write','research:run','draft:write','media:read','media:upload','leads:summary','model:run'] as const;
 export type Scope=typeof scopes[number];
 export type JobKind='audit'|'research'|'suggest'|'draft'|'assist'|'sync'|'media-summary'|'lead-summary';
 export type AccessKey={id:string;label:string;scopes:Scope[];state:string;lastSeen:string|null;expiresAt:number};

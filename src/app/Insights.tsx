@@ -1,3 +1,4 @@
+import {BrowserReports} from './BrowserReports';
 import {useEffect,useState} from 'react';
 import type {SiteAudit,Finding} from '../shared/audits';
 import type {WorkProps} from './Assistant';
@@ -150,6 +151,7 @@ export function Insights({site,directory,edit,owner,go,view,auditId}:WorkProps&{
           <button className="wx-btn primary">Run audit</button></form>:edit?<p>Verify the domain in Settings before auditing.</p>:null}
         {report===null&&<p>No audit recorded for this selection.</p>}
       </div>
+      <BrowserReports site={site} owner={owner} report={report}/>
       {report&&<><Observations report={report}/>
         <h2>Recommendations ({report.findings.length})</h2>{report.findings.map(finding)}</>}
       <section id="wx-track" className="wx-card wx-stack">

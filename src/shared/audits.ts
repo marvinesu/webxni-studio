@@ -1,6 +1,6 @@
 export interface Finding {
   code:string;priority:'high'|'medium'|'low';area:'indexing'|'content'|'accessibility'|'performance'|'structured data'|'discoverability';
-  source:'Public HTML'|'Search Console'|'Google Analytics'|'Microsoft Clarity'|'Studio leads';
+  source:'Public HTML'|'Chromium lab'|'Search Console'|'Google Analytics'|'Microsoft Clarity'|'Studio leads';
   url:string;title:string;evidence:string;change:string;metric:string;field?:'title'|'description';value?:string;
   reference?:string;
 }
@@ -12,4 +12,4 @@ export type Snapshot={
   sitemap:{url:string;status:number;locations:number;index:boolean}|null;internalLinks:number;linkSample:CrawlSample[];
   images:number;missingAlt:number;unlabeledControls:number;contactLink:boolean;serviceLink:boolean;locationLink:boolean;
 };
-export type SiteAudit={id:string;page:Snapshot;findings:Finding[];score:number};
+export type SiteAudit={id:string;browserChecks?:string[];page:Snapshot;findings:Finding[];score:number};

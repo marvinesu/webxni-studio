@@ -2,7 +2,7 @@ import {z} from 'zod';
 import {pageSchema,publicPath} from '../shared/astro';
 import {scopes,type Scope,type Profile,type JobKind} from '../shared/tasks';
 import {fail,requireAccess} from './policy';
-import {allowedAuditPath} from './audit-site';
+import {allowedAuditPath,knownPage} from './lab';
 import {active,findSite,network,type Site} from './sites';
 
 export const scope=z.enum(scopes);
@@ -79,13 +79,7 @@ export async function checkTool(db:D1Database,site:Site,op:Task,agent?:Agent|nul
     requireAccess(config.enabled&&config.tools.includes(op.kind),'This task is disabled in site settings');
     if(op.kind==='assist'&&config.provider==='none')fail(409,'Choose and connect an AI provider first.');
   }
-  if('path'in op&&op.path!=='/') {
-    const known=await db.prepare(`SELECT id FROM site_documents WHERE website_id=? AND path=?
-      UNION ALL SELECT id FROM discovery_reports r WHERE r.website_id=? AND EXISTS (
-        SELECT 1 FROM json_each(r.report,'$.pages') x WHERE json_extract(x.value,'$.path')=?) LIMIT 1`)
-      .bind(site.id,op.path,site.id,op.path).first();
-    if(!known)fail(403,'Discover or import this page before requesting a task');
-  }
+  if('path'in op)await knownPage(db,site.id,op.path);
 }
 export async function assertJob(db:D1Database,job:JobRow){
   const site=await findSite(db,job.website_id);

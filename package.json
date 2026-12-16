@@ -28,6 +28,7 @@
     "deploy:production": "npm run build -- --mode production && cf deploy --mode production",
     "pretest:wordpress": "npm run connectors",
     "test:wordpress": "node tests/wordpress/run.mjs",
+    "audit:browser": "node scripts/browser-audit.mjs",
     "test:runtime": "node tests/runtime.e2e.mjs"
   },
   "dependencies": {
@@ -48,6 +49,7 @@
     "@types/node": "^24.19.5",
     "@types/react": "^19.2.7",
     "@types/react-dom": "^19.2.3",
+    "axe-core": "4.14.1",
     "cf": "^1.1.0",
     "miniflare": "5.20261208.1",
     "playwright-core": "^1.66.0",

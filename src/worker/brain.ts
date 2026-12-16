@@ -5,6 +5,7 @@ import {credential} from './vault';
 import {assertJob,profile,type JobRow,type Task} from './agent-policy';
 import {fail,audit} from './policy';
 import {publicEvidence} from './audit-site';
+import {checksFor} from './lab';
 import {snapshots} from './measurements';
 import {document} from './documents';
 import {revision,writeRevision} from './content';
@@ -49,6 +50,7 @@ export async function assist(c:SiteContext,job:JobRow,op:Extract<Task,{kind:'ass
   if(!key||info?.state!=='connected')fail(409,'Verify the selected model first');
   const {model,dailyRuns}=info.config;
   const source=await publicEvidence(env,site,op.path);
+  const browser=await checksFor(db,c.id,op.path);
   const measurements=await snapshots(db,id,28,false);
   const extra=op.purpose==='media'||op.purpose==='leads'?await localSummary(c,op.purpose==='media'?'media-summary':'lead-summary'):undefined;
   const doc=op.doc?await document(c,op.doc):null;
@@ -58,6 +60,8 @@ export async function assist(c:SiteContext,job:JobRow,op:Extract<Task,{kind:'ass
   const request=JSON.stringify({task:op.purpose,request:redact(op.prompt),business:site.name,
     verifiedFacts:redact(cfg.facts),voice:cfg.voice,restrictions:cfg.restrictions,
     data:{url:source.url.origin+source.url.pathname,title:redact(source.stats.title),htmlText:redact(source.sampleText),
+      lab:browser.map(({report:r})=>({source:'Controlled Chromium lab, first-party only',date:r.capturedAt,device:r.device,
+        timing:r.timing,rendering:r.rendering,axe:r.accessibility.violations.map(v=>v.id)})),
       channels:measurements.channels.map(m=>({source:m.provider,from:m.starts,to:m.ends,totals:m.totals})),summary:extra?.counts}});
   const usageId=crypto.randomUUID();
   await assertJob(db,job);
@@ -84,6 +88,8 @@ export async function assist(c:SiteContext,job:JobRow,op:Extract<Task,{kind:'ass
   try{result=suggestion.parse(JSON.parse(raw));}catch{fail(422,'The model response did not match the requested fields. Nothing was saved.');}
   await assertJob(db,job);
   const evidence=[{url:source.url.origin+source.url.pathname,source:'Public HTML',observation:source.stats.headline+' · '+source.stats.words+' words'},
+    ...browser.map(({report:r})=>({url:r.url,source:'Chromium lab',observation:r.capturedAt+' · '+r.device+
+      ' · '+JSON.stringify(r.timing)+' · '+r.accessibility.violations.length+' axe rules'})),
     ...measurements.channels.map(m=>({url:source.url.origin+source.url.pathname,source:m.provider,observation:m.starts+' – '+m.ends+' '+JSON.stringify(m.totals)}))];
   const out:JobResult={summary:result.summary,notes:result.reason,suggestions:result.recommendations,evidence,usage};
   if(op.purpose==='article'){

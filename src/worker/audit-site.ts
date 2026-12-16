@@ -1,5 +1,5 @@
 import {parse,type DefaultTreeAdapterMap} from 'parse5';
-import {publicPath} from '../shared/astro';
+import {allowedAuditPath,checksFor,labFindings} from './lab';
 import type {Finding,Snapshot,CrawlSample,SiteAudit} from '../shared/audits';
 import {boundedText,inScope,publicGet,robotsFor,robotsPolicy} from './public-site';
 import {network,type Site} from './sites';
@@ -70,10 +70,6 @@ function analyze(html:string,url:URL,domain:string){
     contactLink,serviceLink,locationLink},links:[...links],sampleText:text.slice(0,4500)};
 }
 
-export const allowedAuditPath=(path:string)=>{
-  if(!publicPath.safeParse(path).success||/^\/(?:wp-|account|logout|login|checkout|unsubscribe|cart|private|auth)/i.test(path))fail(400,'Use an approved public page path');
-  return path;
-};
 export async function publicEvidence(env:Env,site:Site,path:string) {
   network(site);
   const fetcher=env.SITE_FETCH??fetch,host=site.canonical_domain;
@@ -169,6 +165,8 @@ export async function auditPage(env:Env,site:Site,path:string,runType:'scheduled
   const db=env.WEBXNI_DB!;
   await rate(db,'public-audit:'+site.id,12,3600);
   const page=await observe(env,site,path),findings=recommendations(page);
+  const checks=await checksFor(db,site.id,path);
+  findings.push(...labFindings(page,checks));
   const data=await snapshots(db,site.id,28);
   for(const item of data.channels){
     if(Date.parse(item.syncTime.replace(' ','T')+'Z')<Date.now()-10*86400000)continue;
@@ -195,7 +193,7 @@ export async function auditPage(env:Env,site:Site,path:string,runType:'scheduled
   findings.sort((a,b)=>order[a.priority]-order[b.priority]);
   const score=Math.max(0,100-findings.reduce((n,f)=>n+(f.priority==='high'?18:f.priority==='medium'?7:2),0));
   const id=crypto.randomUUID(),runId=crypto.randomUUID();
-  const result={id,page,findings,score};
+  const result={id,page,findings,score,browserChecks:checks.map(c=>c.id)};
   await db.batch([
     db.prepare("INSERT INTO optimization_runs(id,run_type,business_id,status,websites_checked,findings_created,completed_at) VALUES(?,?,?,'completed',1,?,CURRENT_TIMESTAMP)")
       .bind(runId,runType,site.business_id,findings.length),
