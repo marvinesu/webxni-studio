@@ -7,7 +7,7 @@ export type ReleaseInfo={
   digest:string|null;htmlHash:string|null;merge:string|null;checks:BuildCheck[];error:string|null;
   created:string;author:string;approvedBy:string|null;approvedAt:string|null;submittedBy:string|null;publishedAt:string|null;
   previous:string|null;canPreview:boolean;
-  wordpress?:{draft:number;target:number;type:'pages'|'posts';preview:string;canPublish:boolean;reason:string|null};
+  wordpress?:{path:string;draft:number;target:number;type:'pages'|'posts';preview:string;canPublish:boolean;reason:string|null};
 };
 export type ReleaseList={entries:ReleaseInfo[];app:boolean;adapter:'astro'|'wordpress'|'static'|null;environment:string;
   canPublish:boolean;targetVerified:boolean;wordpress?:{publishPages:boolean;publishPosts:boolean;upload:boolean}};

@@ -1,5 +1,5 @@
 import {staticRenderer} from './layout-profile';
-import {audit,digest,fail,requireAccess,respond} from './policy';
+import {audit,canPublish,digest,fail,requireAccess,respond} from './policy';
 import type {ReleaseInfo,ReleaseKind,ReleaseList,ReleaseState} from '../shared/releases';
 import {adapterFor,document,pilot,previewContent,renderer} from './documents';
 import {pageSchema} from '../shared/astro';
@@ -7,7 +7,7 @@ import {revision} from './content';
 import {type SiteContext,network} from './sites';
 import {appScope,connection} from './providers';
 import {snapshots} from './measurements';
-import type {Env} from './router';
+
 
 export type Release={
   id:string;website_id:string;kind:ReleaseKind;state:ReleaseState;document_id:string|null;revision_id:string|null;
@@ -19,13 +19,13 @@ export type Release={
   baseline_id:string|null;previous_revision:string|null;error:string|null;
 };
 export type Reviewed={doc:string;revision:string;hash:string};
-export type Confirm={release:string;sha:string;digest:string;confirmDomain:string};
+export type Confirm={confirmPath?:string;release:string;sha:string;digest:string;confirmDomain:string};
 export const visibleStates=['ready','approved','merging','deploying','live'];
-export const canPublish=(env:Env)=>env.APP_ENV==='production'||env.APP_ENV==='test';
+
 function wordPressInfo(r:Release):ReleaseInfo['wordpress']{
   if(r.kind!=='wordpress'||r.manifest_json==='{}')return undefined;
-  const {draft,target,type,preview,reason}=JSON.parse(r.manifest_json);
-  return {draft,target,type,preview,canPublish:!reason,reason};
+  const {draft,target,type,preview,reason,path}=JSON.parse(r.manifest_json);
+  return {path:path??r.path,draft,target,type,preview,canPublish:!reason,reason};
 }
 export const toRelease=(r:Release):ReleaseInfo=>({
   id:r.id,kind:r.kind,state:r.state,doc:r.document_id,revision:r.revision_id,hash:r.content_hash,path:r.path,
@@ -107,6 +107,8 @@ export async function invalidate(c:SiteContext,r:Release,reason:string):Promise<
 }
 export function sameReview(c:SiteContext,r:Release,op:Confirm){
   owner(c,op.confirmDomain);
+  const wp=wordPressInfo(r);
+  if(wp&&wp.path!==r.path&&op.confirmPath!==wp.path)fail(409,'Confirm the exact WordPress permalink.');
   if(op.sha!==r.head_sha||op.digest!==r.artifact_digest||op.release!==r.id)fail(409,'This approval does not match the current build.');
 }
 export async function lock(c:SiteContext,r:Release,op:Confirm){
@@ -130,7 +132,7 @@ export async function finish(c:SiteContext,r:Release,commit:string){
   const items=[
     c.db.prepare(`INSERT OR IGNORE INTO measurement_baselines(id,website_id,title,revision_id,period_days,before_json,due_on)
       VALUES(?,?,?,?,28,?,date('now','+31 days'))`)
-      .bind(baseline,c.id,'Release '+r.path+' · '+commit.slice(0,10),r.revision_id,JSON.stringify(data)),
+      .bind(baseline,c.id,'Release '+(wordPressInfo(r)?.path??r.path)+' · '+commit.slice(0,10),r.revision_id,JSON.stringify(data)),
     c.db.prepare(`UPDATE site_releases SET state='live',published_at=CURRENT_TIMESTAMP,merge_sha=?,updated_at=CURRENT_TIMESTAMP,
        error=NULL,baseline_id=? WHERE id=? AND website_id=? AND state IN ('merging','deploying')`).bind(commit,baseline,r.id,c.id),
     event(c,'verify',r.id,{publishedBy:r.requested_by,commit,approved:r.approved_sha,baseline})];

@@ -20,7 +20,8 @@
     "dev:test": "vite --mode settings-test --host 127.0.0.1",
     "build:preview": "tsc -b && vite build --mode preview",
     "deploy:preview": "npm run build:preview && cf deploy --mode preview",
-    "deploy:production": "npm run build -- --mode production && cf deploy --mode production"
+    "deploy:production": "npm run build -- --mode production && cf deploy --mode production",
+    "test:wordpress": "node tests/wordpress/run.mjs"
   },
   "dependencies": {
     "@cloudflare/vite-plugin": "^2.0.3",

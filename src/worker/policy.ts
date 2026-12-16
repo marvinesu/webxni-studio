@@ -1,5 +1,10 @@
 import type { SettingsRole } from '../shared/types';
 
+// Only a deployment marked production may write to a live site. Integration tests
+// supply an isolated transport. A local settings-test server doesn't get that grant.
+export const canPublish=(env:import('./router').Env)=>env.APP_ENV==='production'||
+  (env.APP_ENV==='test'&&typeof env.PROVIDER_FETCH==='function');
+
 export type Grant = { role: SettingsRole; businessId: string | null; websiteId?: string | null };
 export type Session = { userId: string; email: string; displayName: string; memberships: Grant[]; service?: boolean };
 

@@ -1,4 +1,5 @@
 import {it,expect} from 'vitest';
+import {canPublish} from '../src/worker/policy';
 import {generateKeyPairSync} from 'node:crypto';
 import {database} from './database';
 import {nonce} from '../src/worker/vault';
@@ -112,6 +113,12 @@ it('uses an exact WordPress root, no credential forwarding, checks account capab
   expect((await post(request)).status).toBe(200);
   expect((await api(site+'wordpress?type=pages')).status).toBe(403);
   expect(await (await api(site+'wordpress?type=posts')).json()).toMatchObject({items:[{id:17,title:'Demo'}]});
+});
+it('never grants live writes to preview or a local workspace',()=>{
+  expect(canPublish({APP_ENV:'preview',PROVIDER_FETCH:fetch})).toBe(false);
+  expect(canPublish({APP_ENV:'development'})).toBe(false);
+  expect(canPublish({APP_ENV:'test'})).toBe(false);
+  expect(canPublish({APP_ENV:'production'})).toBe(true);
 });
 it('distinguishes Hostinger account discovery from an explicitly confirmed maintenance change',async()=>{
   const {post,env}=configure();let toggled=false;

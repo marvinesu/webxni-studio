@@ -28,7 +28,8 @@ function Confirmation({item,site,busy,error,close,send}:{item:Dialog;site:SiteRo
   const [domain,setDomain]=useState(''),[confirmed,setConfirmed]=useState(false);
   return <div className="wx-shade"><section className="wx-pop wx-stack" role="dialog" aria-modal="true" aria-label={actionLabel[type]}>
     <div className="wx-line"><h2>{actionLabel[type]}</h2><button className="wx-btn" disabled={busy} onClick={close}>Cancel</button></div>
-    <strong>{site.domain}{d?.doc.path||r?.path}</strong>
+    <strong>{site.domain}{d?.doc.path||r?.wordpress?.path||r?.path}</strong>
+    {r?.wordpress&&r.wordpress.path!==r.path&&<p className="wx-note">WordPress uses this permalink for the Studio article {r.path}. Confirm the public URL shown above.</p>}
     {(type==='prepare'||type==='wordpress')&&d&&<>
       {wp?<p>Studio will create a separate draft in WordPress. <strong>Photos and videos sent to WordPress can become public immediately.</strong> The original page stays unchanged until publication.</p>:
       <p>Studio will copy the accepted page and its referenced media to a branch of <strong>{site.repository}</strong>. Files in a public repository are public as soon as the branch is created, even before publication.</p>}
@@ -47,7 +48,7 @@ function Confirmation({item,site,busy,error,close,send}:{item:Dialog;site:SiteRo
     {error&&<div className="wx-error" role="alert">{error}</div>}
     <button className={'wx-btn '+(type==='withdraw'?'danger':'primary')} disabled={!confirmed||domain!==site.domain||busy}
       onClick={()=>send({action:type,confirmDomain:domain,...(type==='prepare'||type==='wordpress'?{...(wp?{publicMedia:true}:{}),doc:d!.doc.id,revision:d!.revision!.id,hash:d!.revision!.hash,shareFiles:true}:
-        type==='withdraw'?{release:r!.id}:{release:r!.id,sha:r!.head,digest:r!.digest,...(type==='approve'?{proof}:{publishNow:true})})})}>
+        type==='withdraw'?{release:r!.id}:{release:r!.id,sha:r!.head,digest:r!.digest,confirmPath:r!.wordpress?.path,...(type==='approve'?{proof}:{publishNow:true})})})}>
       {busy?'Working…':actionLabel[type]}</button>
   </section></div>;
 }
@@ -123,7 +124,7 @@ export function Releases({site,directory,owner,view,go,selected}:Props){
           {enabled&&<button className="wx-btn primary" onClick={()=>stage(x)}>{wp?'Prepare WordPress draft':'Prepare pull request'}</button>}</div>)}
       </section>}
       {result?.entries.map(r=><article className="wx-card wx-stack" key={r.id}>
-        <div className="wx-line"><h3>{r.kind==='adapter'?'Website adapter':r.path}</h3><span className={chip(r)}>{labels[r.state]}</span></div>
+        <div className="wx-line"><h3>{r.kind==='adapter'?'Website adapter':r.wordpress?.path||r.path}</h3><span className={chip(r)}>{labels[r.state]}</span></div>
         <RecordLinks r={r}/>
         <small>{time(r.created)} · {r.author}</small>
         {!!r.checks.length&&<div className="wx-stack">{r.checks.map((x,i)=><div className="wx-line" key={i}>
@@ -155,7 +156,7 @@ export function Releases({site,directory,owner,view,go,selected}:Props){
     {build&&<div role="dialog" aria-label="Release preview" aria-modal="true" className="wx-editor">
       <header className="wx-edit-top">
         <button className="wx-btn" aria-label="Close release preview" onClick={()=>setBuild(undefined)}><CloseIcon/></button>
-        <div className="wx-grow"><strong>{site.domain}{build.row.path}</strong><small>{build.data.head}</small></div>
+        <div className="wx-grow"><strong>{site.domain}{build.row.wordpress?.path||build.row.path}</strong><small>{build.data.head}</small></div>
         {build.row.wordpress&&<RecordLinks r={build.row}/>}
         {publishable(build.row)&&build.data.proof&&<button className="wx-btn primary" onClick={()=>setStaged({type:'approve',proof:build.data.proof,record:build.row})}>{build.row.wordpress?'Approve draft…':'Approve build…'}</button>}
       </header>

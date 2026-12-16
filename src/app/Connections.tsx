@@ -161,7 +161,8 @@ export function Connections({site,onUpdate}:{site:SiteRow;onUpdate?:()=>void}){
         <summary>Live maintenance mode · {host.maintenance||'status unknown'}</summary>
         <p>Maintenance mode affects visitors to {site.domain}. It is independent of your Studio subscription.</p>
         <button type="button" className="wx-btn" onClick={()=>void save({action:'maintenance',confirm:site.domain},'Checked hosting status')}>Check live status</button>
-        {host.maintenance&&<form onSubmit={submit(v=>({action:'maintenance',confirm:v.confirm,enabled:host.maintenance!=='enabled'}),'Hosting status verified')}>
+        {summary.environment!=='production'&&<p>To change maintenance mode, sign in to Studio in production.</p>}
+        {host.maintenance&&summary.environment==='production'&&<form onSubmit={submit(v=>({action:'maintenance',confirm:v.confirm,enabled:host.maintenance!=='enabled'}),'Hosting status verified')}>
           <Field label={'Type '+site.domain+' to confirm'} name="confirm"/>
           <button className="wx-btn danger">{host.maintenance==='enabled'?'Return website to service':'Put live website in maintenance mode'}</button>
         </form>}

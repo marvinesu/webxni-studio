@@ -1,7 +1,7 @@
 import {z} from 'zod';
 import {appScope, bearer, remote} from './providers';
 import {credential, forget, saveCredential} from './vault';
-import {audit, fail,rate, requireAccess} from './policy';
+import {audit,canPublish, fail,rate, requireAccess} from './policy';
 import type {SiteContext} from './sites';
 import {hostKey, publicDomain} from './public-site';
 
@@ -66,6 +66,7 @@ export async function hostingerAvailability(c:SiteContext,confirm:string,enabled
   requireAccess(c.admin);
   const domain=c.site.canonical_domain;
   if(confirm!==domain||c.site.state==='deleted'||!c.site.authorized)fail(403,'Confirm an authorized site by its exact domain');
+  if(enabled!==undefined&&!canPublish(c.env))fail(403,'Change live maintenance only from production.');
   await rate(c.db,'maintenance:'+c.id,8,3600);
   const headers=await config(c);
   const matches=(await installations(c,headers)).filter(x=>{

@@ -8,7 +8,7 @@ import {event,listReleases,owner,release,sameReview,toRelease,visibleStates,type
 import {previewBuild,type PackageIndex} from './build-package';
 
 const uuid=z.uuid(),hash=z.string().regex(/^[a-f0-9]{64}$/);
-const confirmation={release:uuid,sha:z.string().regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/),digest:hash,confirmDomain:z.string().max(253)};
+const confirmation={confirmPath:z.string().max(180).optional(),release:uuid,sha:z.string().regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/),digest:hash,confirmDomain:z.string().max(253)};
 const create={doc:uuid,revision:uuid,hash,confirmDomain:z.string().max(253),shareFiles:z.literal(true)};
 const actions=z.discriminatedUnion('action',[
   z.object({action:z.literal('verify-target')}).strict(),

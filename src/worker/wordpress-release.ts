@@ -1,7 +1,7 @@
 import {parse} from 'parse5';
 import {content as publicText} from './audit-site';
 import {z} from 'zod';
-import {resolveAssets,type PageData} from '../shared/astro';
+import {resolveAssets,publicPath,type PageData} from '../shared/astro';
 import {accepted,event,finish,identity,invalidate,lock,owner,reserve,stillPreparing,stopPreparation,
   type Reviewed,type Confirm,type Release} from './release-core';
 import {assetName,document,getPage,mediaFolder,type Doc,type Asset} from './documents';
@@ -19,7 +19,7 @@ type Fields={title:string;content:string;excerpt:string};
 type FileInfo={id:number;source_url:string};
 type Manifest={
   type:Kind;target:number;draft:number;original:boolean;slug:string;fields:string;
-  preview:string;reason:string|null;files:Record<string,FileInfo>;account:number;
+  preview:string;reason:string|null;path:string;files:Record<string,FileInfo>;account:number;
 };
 const external=z.object({id:z.number().int().positive()});
 const attachment=external.extend({source_url:z.url({protocol:/^https$/})});
@@ -41,20 +41,20 @@ async function rights(c:SiteContext,type:Kind,publish=false){
   return link.config;
 }
 async function destination(c:SiteContext,doc:Doc,origin:WpOrigin){
-  let target=origin.postId;
+  let target=origin.postId,path=doc.path;
   let hash=doc.source_hash;
   if(doc.live_revision){
-    const latest=await c.db.prepare(`SELECT r.merge_sha,e.post_id FROM site_releases r JOIN wordpress_exports e ON r.revision_id=e.revision_id
+    const latest=await c.db.prepare(`SELECT r.merge_sha,e.post_id,json_extract(r.manifest_json,'$.path') AS path FROM site_releases r JOIN wordpress_exports e ON r.revision_id=e.revision_id
       WHERE r.website_id=? AND r.document_id=? AND r.revision_id=? AND r.state='live' AND r.kind='wordpress'`)
-      .bind(c.id,doc.id,doc.live_revision).first<{merge_sha:string;post_id:number}>();
+      .bind(c.id,doc.id,doc.live_revision).first<{merge_sha:string;post_id:number;path:string|null}>();
     if(!latest)fail(409,'Review the latest live WordPress version first.');
-    target=latest.post_id;hash=latest.merge_sha;
+    target=latest.post_id;hash=latest.merge_sha;path=latest.path??path;
   }
   if(!target){await getPage(c,doc.path,true);return null;}
   const current=await wpPage(c,origin.type,target);
-  if(await wpHash(current)!==hash||current.status==='publish'&&!pathOK(current,doc.path))
+  if(await wpHash(current)!==hash||current.status==='publish'&&!pathOK(current,path))
     fail(409,'This source changed in WordPress. Review its current version before exporting.');
-  return {current,hash};
+  return {current,hash,path};
 }
 
 function verifiedFile(c:SiteContext,value:unknown){
@@ -97,13 +97,13 @@ function payload(doc:Doc,page:PageData,files:Record<string,FileInfo>):Fields{
 }
 // Draft links are often /?p=123. Use the permalink sample instead of guessing
 // that a site's active post format matches the requested path.
-function newPath(c:SiteContext,draft:WPRecord,path:string,slug:string){
-  if(!draft.permalink_template||draft.slug!==slug)return false;
+function permalink(c:SiteContext,draft:WPRecord,slug:string){
+  if(!draft.permalink_template||draft.slug!==slug)return null;
   const link=draft.permalink_template.replace(/%(?:postname|pagename)%/g,slug);
   try{
     const u=new URL(link);
-    return inScope(u,c.site.canonical_domain)&&u.pathname===path&&!u.search&&!u.hash;
-  }catch{return false;}
+    return inScope(u,c.site.canonical_domain)&&!u.search&&!u.hash&&publicPath.safeParse(u.pathname).success&&u.pathname.endsWith('/'+slug+'/')?u.pathname:null;
+  }catch{return null;}
 }
 function artifact(r:{domain:string;path:string;content_hash:string;base_sha:string|null},m:Manifest,head:string,htmlHash:string){
   return digest(JSON.stringify([r.domain,r.path,r.content_hash,r.base_sha,m,head,htmlHash]));
@@ -134,10 +134,19 @@ export async function stageWordPress(c:SiteContext,op:Reviewed&{confirmDomain:st
     if(draft.status!=='draft'||copy.id===original?.current.id||await fieldHash(asFields(draft))!==await fieldHash(fields))
       fail(409,'WordPress changed the draft. Inspect it in the native editor before retrying.');
     const preview=new URL('/?'+(type==='pages'?'page_id':'p')+'='+draft.id+'&preview=true',draft.link).href;
+    const candidate=permalink(c,draft,slug);
+    // A new post can use a site's actual post-name or dated permalink.
+    // Existing pages and ordinary new pages never change their selected URL.
+    const path=original?.path??(type==='posts'&&candidate?candidate:doc.path);
+    if(path!==doc.path&&!original){
+      if(await c.db.prepare('SELECT 1 FROM site_documents WHERE website_id=? AND path=?').bind(c.id,path).first())
+        fail(409,'This WordPress permalink is already being edited in Studio.');
+      await getPage(c,path,true);
+    }
     const reason=original?(original.current.status==='draft'?'Imported WordPress drafts remain private. Use the native editor to set a final permalink.':null):
-      newPath(c,draft,doc.path,slug)?null:'The WordPress permalink does not match this route. Publish in the native editor or choose a matching path.';
+      candidate===path?null:'The WordPress permalink does not match this route. Publish in the native editor or choose a matching path.';
     const m:Manifest={type,draft:draft.id,target:original?.current.id??draft.id,original:!!original,slug,fields:await fieldHash(fields),
-      preview,reason,files,account:config.account};
+      preview,reason,files,path,account:config.account};
     const html=safeFrame(wpPreview(page,draft.content?.rendered||fields.content),c.site.canonical_domain,c.url.origin,mediaFolder(c));
     if(new TextEncoder().encode(html).length>650000)fail(413,'Use the native editor to review this large page.');
     const head=await wpHash(draft),htmlHash=await digest(html);
@@ -188,11 +197,11 @@ export async function checkWP(c:SiteContext,r:Release,publishing=false){
   }
   if(m.original){
     const source=await wpPage(c,m.type,m.target);
-    if(source.status!=='publish'||!pathOK(source,r.path)||await wpHash(source)!==r.base_sha)
+    if(source.status!=='publish'||!pathOK(source,m.path??r.path)||await wpHash(source)!==r.base_sha)
       return invalidate(c,r,'The live WordPress version changed. Compare its current source before editing.');
   }else{
-    if(m.target!==m.draft||!newPath(c,draft,r.path,m.slug))return invalidate(c,r,'WordPress changed the permalink.');
-    try{await getPage(c,r.path,true);}catch{return invalidate(c,r,'The new route is no longer available. Review the permalink.');}
+    if(m.target!==m.draft||permalink(c,draft,m.slug)!==(m.path??r.path))return invalidate(c,r,'WordPress changed the permalink.');
+    try{await getPage(c,m.path??r.path,true);}catch{return invalidate(c,r,'The new route is no longer available. Review the permalink.');}
   }
   return {manifest:m,fields:asFields(draft)};
 }
@@ -225,12 +234,12 @@ export async function verifyWP(c:SiteContext,r:Release){
   await previewWP(r);
   const m=JSON.parse(r.manifest_json) as Manifest;
   const current=await wpPage(c,m.type,m.target);
-  if(current.status!=='publish'||!pathOK(current,r.path)||await fieldHash(asFields(current))!==m.fields)
+  if(current.status!=='publish'||!pathOK(current,m.path??r.path)||await fieldHash(asFields(current))!==m.fields)
     fail(409,'The public WordPress post or permalink does not match this release. Review it in WordPress.');
   const doc=await document(c,r.document_id!);
   const row=await revision(c,doc,r.revision_id!);
   const page=JSON.parse(row.page_json) as PageData;
-  const html=await getPage(c,r.path);
+  const html=await getPage(c,m.path??r.path);
   const visible=normalized(publicText(parse(html)));
   const samples=[page.title,page.intro,...page.sections.flatMap(s=>[s.heading,s.body])].map(normalized).filter(Boolean);
   if(!samples.length||samples.some(value=>!visible.includes(value)))fail(409,'Waiting for the reviewed text on the public page. Check the theme or cache.');
