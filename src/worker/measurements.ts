@@ -1,3 +1,4 @@
+import {digests} from './digests';
 import {z} from 'zod';
 import {audit, digest, fail, rate, requireAccess, respond, readBody} from './policy';
 import {bearer, connect, connection, connectionError, remote} from './providers';
@@ -185,6 +186,6 @@ export async function measurementRoute(c:SiteContext) {
   const days=Number(c.url.searchParams.get('days')??28);
   const baselines=await db.prepare(`SELECT * FROM measurement_baselines WHERE website_id=? ORDER BY created_at DESC LIMIT 15`)
     .bind(id).all<{id:string;title:string;before_json:string;after_json:string|null;created_at:string;due_on:string;measured_at:string|null}>();
-  return respond({...await snapshots(db,id,days),baselines:baselines.results.map(x=>({id:x.id,title:x.title,createdAt:x.created_at,dueOn:x.due_on,
+  return respond({...await snapshots(db,id,days),imports:await digests(db,id),baselines:baselines.results.map(x=>({id:x.id,title:x.title,createdAt:x.created_at,dueOn:x.due_on,
     measuredAt:x.measured_at,before:JSON.parse(x.before_json),after:x.after_json&&JSON.parse(x.after_json)}))});
 }

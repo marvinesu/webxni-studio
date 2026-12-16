@@ -17,4 +17,4 @@ export const labSchema=z.object({
   accessibility:z.object({engine:release,violations:z.array(rule).max(60),incomplete:count,passes:count}).strict()
 }).strict();
 export type LabReport=z.infer<typeof labSchema>;
-export type BrowserCheck={id:string;created:string;source:'agent'|'owner';report:LabReport};
+export type BrowserCheck={id:string;created:string;source:'agent'|'import';report:LabReport};

@@ -1,3 +1,5 @@
+import {Digests} from './Digests';
+import type {DigestRow} from '../shared/digests';
 import {BrowserReports} from './BrowserReports';
 import {useEffect,useState} from 'react';
 import type {SiteAudit,Finding} from '../shared/audits';
@@ -8,7 +10,7 @@ import {within,errorMessage,time,type Summary} from './live';
 type Count=Record<string,number>;
 type Channel={provider:string;property:string;days:number;starts:string;ends:string;syncTime:string;totals:Count;segments:Record<string,number|string>[]};
 type WindowData={channels:Channel[];leads:Count;days:number};
-type Readings=WindowData&{baselines:{id:string;title:string;dueOn:string;createdAt:string;measuredAt:string|null;before:WindowData;after:WindowData|null}[]};
+type Readings=WindowData&{imports:DigestRow[];baselines:{id:string;title:string;dueOn:string;createdAt:string;measuredAt:string|null;before:WindowData;after:WindowData|null}[]};
 const sourceNames:Record<string,string>={gsc:'Search Console',ga4:'Google Analytics 4',clarity:'Microsoft Clarity'};
 const pretty=(field:string)=>field==='ctr'?'CTR':(field[0].toUpperCase()+field.slice(1)).replace(/([a-z])([A-Z])/g,'$1 $2').replaceAll('_',' ');
 function show(key:string,n:number|string){
@@ -59,13 +61,14 @@ function Observations({report}:{report:SiteAudit}){
 export function Insights({site,directory,edit,owner,go,view,auditId}:WorkProps&{auditId?:string}){
   const [days,setDays]=useState(28),[hours,setHours]=useState(3);
   const [report,setReport]=useState<SiteAudit|null>();
-  const [metrics,setMetrics]=useState<Readings>(),[config,setConfig]=useState<Summary>();
+  const [snapshot,setMetrics]=useState<Readings>(),[config,setConfig]=useState<Summary>();
+  const metrics=snapshot?.days===days?snapshot:undefined;
   const [path,setPath]=useState('/'),[title,setTitle]=useState('');
   const [status,setStatus]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false);
   const [seq,bump]=useState(0);
   useEffect(()=>{
     let mounted=true;
-    setMetrics(undefined);
+
     void within<Readings>(site,'measurements?days='+days).then(x=>{if(mounted)setMetrics(x);}).catch(e=>{if(mounted)setError(errorMessage(e));});
     if(owner)void within<Summary>(site,'connections').then(x=>{if(mounted)setConfig(x);}).catch(e=>{if(mounted)setError(errorMessage(e));});
     return ()=>{mounted=false;};
@@ -143,6 +146,7 @@ export function Insights({site,directory,edit,owner,go,view,auditId}:WorkProps&{
           </div>;
         })}
       </section>
+      {metrics&&<Digests site={site} owner={owner} rows={metrics.imports??[]} refresh={()=>bump(n=>n+1)}/>}
       <div className="wx-card wx-stack">
         <h3>Page audit</h3>
         {edit&&site.authorized?<form className="wx-filters" onSubmit={e=>{e.preventDefault();void run(()=>task({kind:'audit',path}));}}>

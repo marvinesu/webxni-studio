@@ -1,3 +1,4 @@
+import {importDigests} from './digests';
 import {lab} from './lab';
 import {runtime} from './runtime';
 import {intakeSettings} from './intake';
@@ -44,6 +45,7 @@ export async function studio(request:Request,env:Env,session:Session,match:RegEx
     const row=await c.db.prepare('SELECT report FROM discovery_reports WHERE website_id=? ORDER BY rowid DESC LIMIT 1').bind(c.id).first<string>('report');
     return respond({discovery:row?JSON.parse(row):null});
   }
+  if(action==='digests'&&request.method==='POST')return importDigests(c);
   if(action==='lab')return lab(c);
   if(action==='inbox')return intakeSettings(c);
   if(action==='release')return releases(c);

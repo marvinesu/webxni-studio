@@ -1,3 +1,4 @@
+import {digests} from './digests';
 import {allowedAuditPath,knownPage,lab} from './lab';
 import {uploadAgentMedia} from './media';
 import {z} from 'zod';
@@ -178,7 +179,7 @@ export async function gateway(request:Request,env:Env) {
   }
   if(resource==='analytics'||resource==='audits'||resource==='recommendations'){
     requireScopes(row,['analytics:read']);await note();
-    if(resource==='analytics')return respond(await snapshots(db,id,Number(url.searchParams.get('days')??28)));
+    if(resource==='analytics')return respond({...await snapshots(db,id,Number(url.searchParams.get('days')??28)),imports:await digests(db,id)});
     const report=await latestAudit(db,id,record);
     if(record&&!report)fail(404,'Unknown audit');
     return respond(resource==='audits'?{audit:report}:{auditId:report?.id??null,recommendations:report?.findings??[]});

@@ -332,3 +332,9 @@
 .wx-lab-values strong{font:700 19px 'Manrope Variable',sans-serif}
 .wx-lab .wx-code{display:block;white-space:pre-wrap;word-break:break-word;margin:6px 0}
 .wx-lab summary{cursor:pointer;font-weight:650}
+.wx-digests{overflow-wrap:anywhere}
+.wx-digests .wx-expand summary{cursor:pointer;font-weight:650}
+.wx-spark{display:grid;gap:9px;padding:14px 0}
+.wx-spark>div{display:grid;grid-template-columns:78px 1fr auto;align-items:center;gap:14px;font-size:13px;font-variant-numeric:tabular-nums}
+.wx-spark-bar,.wx-spark-bar>span{height:10px;display:block;background:var(--soft);border-radius:4px}
+.wx-spark-bar>span{background:var(--marine)}

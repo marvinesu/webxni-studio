@@ -1,0 +1,51 @@
+import {it,expect} from 'vitest';
+import {base,mockSite} from './sample-site';
+import {connect} from '../src/worker/providers';
+import {snapshots} from '../src/worker/measurements';
+
+const site='daniels-main',admin='user-webxni-admin';
+const domain='danielslockkey.com',path=base.replace('editor','digests');
+const entry={schema:1,kind:'search-console-month',property:'https://'+domain+'/',month:'2026-01',received:'2026-02-02',
+  clicks:20,impressions:'2.47K',firstPages:4,desktop:3,mobile:17,tablet:0,topPages:[{path:'/',clicks:19}]};
+const ms={schema:1,kind:'clarity-week',project:'example01',received:'2026-03-11',start:'2026-03-01',end:'2026-03-07',
+  sessions:'2.7K',rageClicks:0,deadClicks:2,quickBacks:5,pagesPerSession:1.8,scrollDepth:43,errors:1.2};
+const batch=(...entries:unknown[])=>({action:'import',entries,confirmDomain:domain});
+it('keeps historical provider summaries out of current and cross-site analytics and protects exact imports',async()=>{
+  const {api,db,sqlite}=mockSite();
+  const run=(request:unknown)=>api(path,admin,request);
+  sqlite.exec(`INSERT INTO users(id,email,display_name) VALUES('editor','editor@example.invalid','Editor');
+    INSERT INTO site_memberships(id,user_id,business_id,website_id,role) VALUES('member','editor','daniels','daniels-main','editor');`);
+  expect((await api(path,'editor',batch(entry))).status).toBe(403);
+  expect((await run(batch({...entry,mobile:2}))).status).toBe(400);
+  expect((await run(batch({...entry,received:'2025-03-10'}))).status).toBe(400);
+  expect((await run(batch({...entry,topPages:[{path:'/private?email=test',clicks:1}]}))).status).toBe(400);
+  expect((await run(batch(entry,{...entry,property:'https://caliviewbuilders.com/'}))).status).toBe(403);
+  expect((await run(batch(entry,{...entry,property:'https://'+domain+'.example.org/'}))).status).toBe(403);
+  expect((await run(batch({...entry,raw:'PII'}))).status).toBe(400);
+  expect((await run({...batch(entry),confirmDomain:'other.org'})).status).toBe(409);
+  expect(sqlite.prepare('SELECT count(*) n FROM provider_digests').get()?.n).toBe(0);
+  expect((await run(batch(entry))).status).toBe(201);
+  expect(await (await run(batch(entry))).json()).toEqual({duplicates:1,imported:0});
+  expect((await run(batch({...entry,impressions:'3.1K'}))).status).toBe(409);
+  const r=await (await api(base.replace('editor','measurements'))).json<{imports:{id:string}[]}>();
+  expect(r.imports).toMatchObject([{payload:entry}]);
+  const other='businesses/caliview/websites/caliview-main/studio/';
+  expect(await (await api(other+'measurements')).json()).toMatchObject({imports:[]});
+  expect((await snapshots(db,site,28)).channels).toEqual([]);
+  const remove={action:'remove',id:r.imports[0].id,confirmDomain:domain};
+  expect((await api(other+'digests',admin,{...remove,confirmDomain:'caliviewbuilders.com'})).status).toBe(404);
+  expect((await run(remove)).status).toBe(200);
+  expect((await run(remove)).status).toBe(404);
+});
+it('requires a connected, site-matched Clarity project before importing a weekly digest',async()=>{
+  const {api,db}=mockSite();
+  const run=(input:unknown)=>api(path,admin,batch(input));
+  expect((await run(ms)).status).toBe(409);
+  await connect(db,site,'clarity','pending',{property:ms.project}).run();
+  expect((await run(ms)).status).toBe(409);
+  await connect(db,site,'clarity','connected',{property:ms.project}).run();
+  expect((await run({...ms,project:'another'})).status).toBe(409);
+  expect((await run({...ms,errors:110})).status).toBe(400);
+  expect((await run({...ms,end:'2026-03-08'})).status).toBe(400);
+  expect((await run(ms)).status).toBe(201);
+});

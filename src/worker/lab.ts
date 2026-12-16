@@ -18,9 +18,9 @@ export async function knownPage(db:D1Database,id:string,path:string){
   if(!known)fail(403,'Discover or import this page before requesting a task');
 }
 export async function recentChecks(db:D1Database,id:string,path:string,limit=12):Promise<BrowserCheck[]>{
-  const {results}=await db.prepare(`SELECT id,body,created_at created,CASE WHEN agent_id IS NULL THEN 'owner' ELSE 'agent' END source
+  const {results}=await db.prepare(`SELECT id,body,created_at created,CASE WHEN agent_id IS NULL THEN 'import' ELSE 'agent' END source
     FROM browser_reports WHERE website_id=? AND path=? ORDER BY captured_at DESC,rowid DESC LIMIT ?`)
-    .bind(id,allowedAuditPath(path),limit).all<{id:string;body:string;created:string;source:'owner'|'agent'}>();
+    .bind(id,allowedAuditPath(path),limit).all<{id:string;body:string;created:string;source:'import'|'agent'}>();
   return results.map(({body,...item})=>({...item,report:JSON.parse(body)}));
 }
 export async function lab(c:SiteContext,agent?:string){

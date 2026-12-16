@@ -13,7 +13,7 @@ function Report({data,used}:{data:BrowserCheck;used?:boolean}){
   return <div className="wx-inset wx-stack">
     <div className="wx-line">
       <strong>{r.device==='mobile'?'Mobile':'Desktop'} · {r.width} × {r.height}</strong>
-      {used?<span className="wx-tag good">Used in audit</span>:<small>{data.source==='agent'?'Agent report':'Owner import'}</small>}
+      {used?<span className="wx-tag good">Used in audit</span>:<small>{data.source==='agent'?'Agent report':'Imported report'}</small>}
     </div>
     <small>{time(r.capturedAt)} · Chromium {r.browser.split('.')[0]}</small>
     <div className="wx-lab-values">
