@@ -10,6 +10,7 @@ export interface Env {
   ASSETS?: Fetcher;
   APP_ENV?: string;
   ACCESS_AUD?: string;
+  VAULT_KEY?: string;
   WEBXNI_DB?: D1Database;
   MEDIA?: R2Bucket;
   SITE_FETCH?: SiteFetcher;

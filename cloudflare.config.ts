@@ -19,7 +19,7 @@ export default defineConfig((context) => ({
     env: {
       ASSETS: bindings.assets(),
       APP_ENV: bindings.text(context.mode === 'production' ? 'production' : context.mode === 'settings-test' ? 'test' : context.mode === 'development' ? 'development' : 'preview'),
-      ...(['preview', 'production'].includes(context.mode ?? '') ? { ACCESS_AUD: bindings.secret() } : {}),
+      ...(['preview', 'production'].includes(context.mode ?? '') ? { ACCESS_AUD: bindings.secret(), VAULT_KEY: bindings.secret() } : {}),
       WEBXNI_DB: bindings.d1({
         id:
           context.mode === 'production'
