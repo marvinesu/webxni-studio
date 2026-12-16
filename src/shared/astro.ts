@@ -19,7 +19,7 @@ const mediaRef = z.string().max(450).regex(/^(?:asset:[a-f0-9-]{36}|\/(?:[a-zA-Z
 const picture = z.object({ src:mediaRef, alt:short }).strict();
 const link = z.object({ label:short, href:safeLink }).strict();
 const base = z.object({id,heading:short,body:plain}).strict();
-const section = z.discriminatedUnion('type', [
+export const section = z.discriminatedUnion('type', [
   z.object({type:z.literal('original'),id,heading:z.string().max(260),body:plain}).strict(),
   base.extend({type:z.literal('text')}),
   base.extend({type:z.literal('cta'),link}),
@@ -35,7 +35,7 @@ export const pageSchema = z.object({
   schema:z.literal(1),path:publicPath,kind:z.enum(['existing','new','article']),
   title:z.string().trim().min(1).max(160), description:z.string().trim().max(320), headline:short,
   intro:z.string().trim().max(1500),hero:picture.nullable(),navigation:z.array(link).max(14),
-  sections:z.array(section).max(42), sources:z.array(z.url({protocol:/^https$/}).max(1000)).max(15),
+  sections:z.array(section).max(42), sources:z.array(z.url({protocol:/^https$/}).max(1000).refine(value=>{const u=new URL(value);return !u.username&&!u.password&&!u.port;})).max(15),
 }).strict().refine(p => new Set(p.sections.map(s => s.id)).size === p.sections.length, 'Repeated section')
   .refine(p => p.kind !== 'article' || (p.sources.length > 0 && p.path.startsWith('/blog/')), 'Articles require sources')
   .refine(p => p.kind === 'existing' || (p.path !== '/' && !p.sections.some(s => s.type === 'original')));
@@ -82,14 +82,14 @@ function model(html:string) {
   if(!headline) throw Error('This page has no editable heading');
   const intro=byClass(main,'lede');
   const banner=byClass(main,'banner-photo');
-  const hero=banner ? tag(banner,'img') : undefined;
+  const hero=banner ? tag(banner,'img') : all(main,e=>e.tagName==='img'&&attr(e,'data-studio-hero')==='true')[0];
   const content=main.childNodes.filter(isElement).filter(e=>!['script','style','link','template'].includes(e.tagName));
   const top=content.find(e=>e===headline || all(e,n=>n===headline).length);
   if(!top) throw Error('Missing primary section');
   const originals = new Map<string,{element:Element; heading?:Element; body?:Element}>();
   const sections:SectionData[]=[];
   for (const [i,element] of content.entries()) {
-    if(element===top) continue;
+    if(element===top||attr(element,'data-studio-references')==='true') continue;
     const custom=attr(element,'data-studio-block');
     if(custom) {
       const block=section.parse(JSON.parse(custom));
@@ -107,6 +107,11 @@ function model(html:string) {
   const navLinks=all(nav,e=>e.tagName==='a' && !attr(e,'href').startsWith('tel:'));
   const metas=all(head,e=>e.tagName==='meta');
   return {doc,head,main,headline,intro,hero,nav,navLinks,metas,content,top,originals,sections};
+}
+export function editableFields(html:string) {
+  const m=model(html);
+  return {intro:!!m.intro&&!m.intro.childNodes.some(isElement),hero:!!m.hero,
+    originals:Object.fromEntries([...m.originals].map(([id,item])=>[id,{heading:!!item.heading,body:!!item.body}]))};
 }
 export function readPage(html:string,path:string):PageData {
   const m=model(html);
@@ -154,7 +159,7 @@ export function resolveAssets(page: PageData, resolve: (id:string) => string) {
   return copy;
 }
 
-function blockMarkup(s:Exclude<SectionData,{type:'original'}>) {
+export function blockMarkup(s:Exclude<SectionData,{type:'original'}>) {
   const image = (p:Photo) => `<img loading="lazy" src="${escape(p.src)}" alt="${escape(p.alt)}">`;
   const link = (a: LinkData) => `<a class="outline" href="${escape(a.href)}">${escape(a.label)}</a>`;
   let widget='';
@@ -218,7 +223,7 @@ export function renderPage(html:string, input:PageData, domain:string, previewAs
     const schema=fragment('<script type="application/ld+json"></script>')[0];
     adapter.insertText(schema,JSON.stringify({'@context':'https://schema.org','@type':p.kind==='article'?'Article':'WebPage',url:canonical,headline:p.headline,description:p.description}).replaceAll('<','\\u003c'));
     adapter.appendChild(head,schema);
-    const hero=p.hero?`<img src="${escape(p.hero.src)}" alt="${escape(p.hero.alt)}">`:'';
+    const hero=p.hero?`<img data-studio-hero="true" src="${escape(p.hero.src)}" alt="${escape(p.hero.alt)}">`:'';
     adapter.appendChild(main,fragment(`<section class="page-hero studio-block"><div class="shell"><h1>${escape(p.headline)}</h1><p class="lede">${escape(p.intro)}</p>${hero}</div></section>`)[0]);
   }
   for(const s of p.sections) {
@@ -232,7 +237,11 @@ export function renderPage(html:string, input:PageData, domain:string, previewAs
       adapter.appendChild(main,fragment(blockMarkup(s))[0]);
     }
   }
-  if(!all(head,e=>e.tagName==='style' && e.attrs.some(a=>a.name==='data-studio-style')).length)
+  if(p.kind==='article'&&p.sources.length) {
+    const references=p.sources.map(url=>'<li><a href="'+escape(url)+'" rel="noopener noreferrer">'+escape(url)+'</a></li>').join('');
+    adapter.appendChild(main,fragment('<section class="section shell studio-block" data-studio-references="true"><h2>Sources</h2><ol style="overflow-wrap:anywhere">'+references+'</ol></section>')[0]);
+  }
+  if(!all(head,e=>e.tagName==='style'  && e.attrs.some(a=>a.name==='data-studio-style')).length)
     adapter.appendChild(head,fragment(blockStyles)[0]);
   return serialize(m.doc);
 }

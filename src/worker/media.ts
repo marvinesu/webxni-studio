@@ -135,6 +135,7 @@ export async function mediaRoute(request: Request, env: Env, session: Session, b
     if(asset.website_id&&!await db.prepare('SELECT 1 FROM operational_sites WHERE id=? AND business_id=?').bind(asset.website_id,b).first())fail(409,'Website unavailable');
     requireAccess(asset.website_id ? canSite(session,b,asset.website_id,'edit') : isOwner(session,b));
     const archive = action === 'archive';
+    if(archive&&asset.uses>0) fail(409,'This file is referenced by a saved revision. Keep it available for recovery.');
     if (archive !== (asset.status === 'active')) fail(409,'Media state changed. Reload the library.');
     if (!archive && !await bucket.head(asset.r2_key)) fail(404,'The original file is missing');
     if (!archive && await db.prepare("SELECT 1 FROM media_assets WHERE business_id=? AND website_id=? AND content_sha256=? AND status='active'")

@@ -1,9 +1,10 @@
+import {content} from './content';
 import { connections } from './connections';
 import { measurementRoute } from './measurements';
 import {wpList} from './wordpress';
 import type {Env} from './router';
 import {active, context, operations, portfolio} from './sites';
-import {fail, rate, type Session} from './policy';
+import {fail, rate, respond, type Session} from './policy';
 
 export const studioRoute=/^\/api\/businesses\/([a-z0-9-]+)\/websites\/([a-z0-9-]+)\/studio\/([a-z0-9/-]+)$/;
 
@@ -18,6 +19,11 @@ export async function studio(request:Request,env:Env,session:Session,match:RegEx
   if(action==='operations')return operations(c);
   if(action==='connections')return connections(c);
   active(c.site);
+  if(action==='discovery'&&request.method==='GET'){
+    const row=await c.db.prepare('SELECT report FROM discovery_reports WHERE website_id=? ORDER BY rowid DESC LIMIT 1').bind(c.id).first<string>('report');
+    return respond({discovery:row?JSON.parse(row):null});
+  }
+  if(action==='editor') return content(c);
   if(action==='measurements')return measurementRoute(c);
   if(action==='wordpress'&&request.method==='GET')return wpList(c);
   fail(404,'Unknown website action');

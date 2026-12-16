@@ -1156,6 +1156,13 @@ async function route(request: Request, env: Env): Promise<Response> {
         website,
         fetcher: env.SITE_FETCH ?? fetch,
       });
+      if(env.WEBXNI_DB && !session.service && canSite(session,businessId,websiteId,'edit')){
+        await env.WEBXNI_DB.batch([
+          env.WEBXNI_DB.prepare('INSERT INTO discovery_reports(id,website_id,requested_by,report) VALUES(?,?,?,?)')
+            .bind(crypto.randomUUID(),websiteId,session.userId,JSON.stringify(discovery)),
+          env.WEBXNI_DB.prepare('DELETE FROM discovery_reports WHERE website_id=? AND rowid NOT IN (SELECT rowid FROM discovery_reports WHERE website_id=? ORDER BY rowid DESC LIMIT 10)').bind(websiteId,websiteId)
+        ]);
+      }
       return json({ discovery });
     } catch {
       return json({ error: 'Public website discovery failed safely' }, 502);
