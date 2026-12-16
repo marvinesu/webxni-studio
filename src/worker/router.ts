@@ -1,3 +1,4 @@
+import {onboardingDraft,transitionOnboarding} from './registration';
 import { publicDomain } from './public-site';
 import {gateway} from './gateway';
 import {googleFinish,googleCallback} from './google';
@@ -1082,72 +1083,15 @@ async function route(request: Request, env: Env): Promise<Response> {
       if (repository && !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repository)) return json({ error: 'Repository must use owner/name format' }, 400);
       if (!/^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$/.test(productionBranch)||productionBranch.includes('..')||productionBranch.endsWith('/')||productionBranch.includes('//')) return json({ error: 'Enter a valid production branch' }, 400);
       if (!body?.adapter || !adapters.includes(body.adapter)) return json({ error: 'Choose a supported website adapter' }, 400);
-      const draftId = crypto.randomUUID();
-      try {
-        await env.WEBXNI_DB.batch([
-          env.WEBXNI_DB.prepare(
-            `INSERT INTO website_onboarding_drafts
-             (id, business_id, name, canonical_domain, repository_full_name, production_branch, adapter, created_by)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-          ).bind(draftId, businessId, name, canonicalDomain, repository, productionBranch, body.adapter, session.userId),
-          env.WEBXNI_DB.prepare(
-            `INSERT INTO audit_events
-             (id, organization_id, business_id, actor_id, actor_type, action, target_type, target_id, details_json)
-             VALUES (?, 'webxni', ?, ?, 'user', 'onboarding.create', 'website_onboarding', ?, ?)`,
-          ).bind(crypto.randomUUID(), businessId, session.userId, draftId, JSON.stringify({ canonicalDomain, repository })),
-        ]);
-      } catch { return json({ error: 'This domain already has an onboarding record' }, 409); }
+      await onboardingDraft(env.WEBXNI_DB,{business:businessId,actor:session.userId},
+        {name,canonicalDomain,repository,productionBranch,adapter:body.adapter});
       return json({ drafts: await readDrafts() }, 201);
     }
-
-    if (!hasBusinessRole(session, businessId, ['webxni_admin', 'business_owner'])) return json({ error: 'Onboarding approval permission denied' }, 403);
+    if (!isOwner(session,businessId)) return json({ error: 'Onboarding approval permission denied' },403);
     const [, , draftId, action] = onboardingActionPath!;
-    const draft = await env.WEBXNI_DB.prepare(
-      `SELECT id, name, canonical_domain, repository_full_name, production_branch, adapter, state
-       FROM website_onboarding_drafts WHERE id = ? AND business_id = ?`,
-    ).bind(draftId, businessId).first<{
-      id: string; name: string; canonical_domain: string; repository_full_name: string | null;
-      production_branch: string; adapter: 'astro-structured' | 'static-html' | 'node-astro' | 'custom'; state: string;
-    }>();
-    if (!draft) return json({ error: 'Onboarding draft not found' }, 404);
-    if (action === 'approve') {
-      if (draft.state !== 'draft') return json({ error: 'Only a draft can be approved' }, 409);
-      await env.WEBXNI_DB.batch([
-        env.WEBXNI_DB.prepare(
-          `UPDATE website_onboarding_drafts SET state = 'approved', approved_by = ?, approved_at = CURRENT_TIMESTAMP,
-           updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
-        ).bind(session.userId, draft.id),
-        env.WEBXNI_DB.prepare(
-          `INSERT INTO audit_events
-           (id, organization_id, business_id, actor_id, actor_type, action, target_type, target_id)
-           VALUES (?, 'webxni', ?, ?, 'user', 'onboarding.approve', 'website_onboarding', ?)`,
-        ).bind(crypto.randomUUID(), businessId, session.userId, draft.id),
-      ]);
-      return json({ drafts: await readDrafts() });
-    }
-    if (draft.state !== 'approved') return json({ error: 'Approve this onboarding draft before registration' }, 409);
-    if (!draft.repository_full_name && draft.adapter!=='custom') return json({ error: 'A verified repository is required before registration' }, 409);
-    const websiteId = `${businessId}-${crypto.randomUUID().slice(0, 8)}`;
-    try {
-      await env.WEBXNI_DB.batch([
-        env.WEBXNI_DB.prepare(
-          `INSERT INTO websites
-           (id, business_id, name, canonical_domain, repository_full_name, production_branch, adapter, status)
-           VALUES (?, ?, ?, ?, ?, ?, ?, 'setup')`,
-        ).bind(websiteId, businessId, draft.name, draft.canonical_domain, draft.repository_full_name??'', draft.production_branch, draft.adapter),
-        env.WEBXNI_DB.prepare(
-          `UPDATE website_onboarding_drafts SET state = 'registered', website_id = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
-        ).bind(websiteId, draft.id),
-        env.WEBXNI_DB.prepare(
-          `INSERT INTO audit_events
-           (id, organization_id, business_id, actor_id, actor_type, action, target_type, target_id, details_json)
-           VALUES (?, 'webxni', ?, ?, 'user', 'onboarding.register', 'website', ?, ?)`,
-        ).bind(crypto.randomUUID(), businessId, session.userId, websiteId, JSON.stringify({ onboardingId: draft.id, repository: draft.repository_full_name })),
-      ]);
-    } catch { return json({ error: 'Website registration conflicted with an existing domain or identifier' }, 409); }
-    return json({ drafts: await readDrafts(), websiteId }, 201);
+    const websiteId=await transitionOnboarding(env.WEBXNI_DB,{business:businessId,actor:session.userId},draftId,action);
+    return json({drafts:await readDrafts(),websiteId:websiteId??undefined},websiteId?201:200);
   }
-
   if (onboardingDiscoveryPath || onboardingMediaImportPath) {
     const [, businessId, websiteId] = (onboardingDiscoveryPath ?? onboardingMediaImportPath)!;
     if (!canAccessBusiness(session, businessId)) return json({ error: 'Business access denied' }, 403);
