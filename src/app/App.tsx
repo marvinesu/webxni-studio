@@ -4,7 +4,7 @@ import {
   BlogIcon, CheckIcon, ChevronIcon, CloseIcon, ExternalIcon, GlobeIcon,
   ImageIcon, LeadsIcon, MenuIcon, SettingsIcon, SparkIcon,
 } from './icons';
-import type { AgentFixtureData, AgentFixtureTask, BlogDraft, BlogStage, Business, Lead, LeadNote, MediaAsset, PublicationData, PublicationRevision, ReportingData, ReportingPeriod, ReportingProvider, ReportingState, SeoInsight, SeoKeyword, SettingsData, SettingsRole, Website, WebsiteDraft } from '../shared/types';
+import type { AgentFixtureData, AgentFixtureTask, BlogDraft, BlogStage, Business, Lead, LeadNote, MediaAsset, PublicationData, PublicationRevision, ReportingData, ReportingPeriod, ReportingProvider, ReportingState, SeoInsight, SeoKeyword, SettingsData, SettingsRole, SiteOnboardingDiscovery, Website, WebsiteDraft } from '../shared/types';
 
 type Section = 'website' | 'media' | 'blog' | 'leads' | 'settings';
 
@@ -162,6 +162,7 @@ function WebsiteSection({ workspace }: { workspace: Workspace }) {
         </article>)}
       </div>
     </section>
+    <OnboardingPanel workspace={workspace} onOpenEditor={openEditor} />
     {editingWebsite && <WebsiteEditor businessId={workspace.business.id} website={editingWebsite} onClose={() => setEditingWebsiteId(null)} />}
     <SeoMonitor workspace={workspace} />
     <ReportingPanel key={workspace.business.id} workspace={workspace} />
@@ -174,6 +175,110 @@ function WebsiteSection({ workspace }: { workspace: Workspace }) {
       </section>
     </div>
   </>;
+}
+
+function OnboardingPanel({ workspace, onOpenEditor }: { workspace: Workspace; onOpenEditor: (websiteId: string) => void }) {
+  const firstWebsiteId = workspace.websites[0]?.id ?? '';
+  const [websiteId, setWebsiteId] = useState(firstWebsiteId);
+  const [discovery, setDiscovery] = useState<SiteOnboardingDiscovery | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const [showNew, setShowNew] = useState(false);
+  const [newName, setNewName] = useState('');
+  const [newDomain, setNewDomain] = useState('');
+  const [newRepository, setNewRepository] = useState('');
+  const [newAdapter, setNewAdapter] = useState<Website['adapter']>('astro-structured');
+  const [manifest, setManifest] = useState<Record<string, unknown> | null>(null);
+
+  useEffect(() => {
+    setWebsiteId(workspace.websites[0]?.id ?? '');
+    setDiscovery(null);
+    setError('');
+    setShowNew(false);
+    setManifest(null);
+  }, [workspace.business.id, workspace.websites]);
+
+  const selectedWebsite = workspace.websites.find((website) => website.id === websiteId) ?? workspace.websites[0];
+  const trackedKeywords = workspace.seoKeywords.filter((keyword) => keyword.websiteId === selectedWebsite?.id);
+
+  async function inspectExisting() {
+    if (!selectedWebsite) return;
+    setLoading(true);
+    setError('');
+    setDiscovery(null);
+    try {
+      const result = await api.discoverWebsite(workspace.business.id, selectedWebsite.id);
+      setDiscovery(result.discovery);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Unable to inspect the public website');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  function prepareManifest(event: React.FormEvent) {
+    event.preventDefault();
+    const domain = newDomain.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/$/, '');
+    setManifest({
+      schemaVersion: 1,
+      status: 'onboarding-draft',
+      businessId: workspace.business.id,
+      name: newName.trim(),
+      canonicalDomain: domain,
+      repository: newRepository.trim() || null,
+      adapter: newAdapter,
+      environments: { preview: null, production: null },
+      capabilities: { pages: true, media: true, blog: true, leads: true, visualPreview: 'structured' },
+      note: 'Draft only. Review repository, ownership, DNS and deployment mappings before registration.',
+    });
+  }
+
+  function downloadManifest() {
+    if (!manifest) return;
+    const blob = new Blob([`${JSON.stringify(manifest, null, 2)}\n`], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'webxni.site.json';
+    link.click();
+    URL.revokeObjectURL(url);
+  }
+
+  return <section className="panel onboarding-panel">
+    <div className="panel-heading"><div><span className="eyebrow">Website onboarding</span><h2>Bring a website into Studio</h2><p>Inspect an existing public site or prepare a reviewed manifest for a new one.</p></div><button className="secondary-button" onClick={() => setShowNew((value) => !value)}>{showNew ? 'Inspect existing' : '＋ New website'}</button></div>
+    {!showNew ? <>
+      <div className="onboarding-controls">
+        <label><span>Existing website</span><select aria-label="Onboarding website" value={selectedWebsite?.id ?? ''} onChange={(event) => { setWebsiteId(event.target.value); setDiscovery(null); setError(''); }}>{workspace.websites.map((website) => <option key={website.id} value={website.id}>{website.name} · {website.domain}</option>)}</select></label>
+        <button className="primary-button" onClick={inspectExisting} disabled={loading || !selectedWebsite}>{loading ? 'Inspecting…' : 'Inspect public site'}</button>
+        {selectedWebsite && <button className="secondary-button" onClick={() => onOpenEditor(selectedWebsite.id)}>Open safe editor</button>}
+      </div>
+      <div className="onboarding-boundary"><strong>Read-only discovery</strong><span>Studio reads public HTML, robots and sitemaps only when requested. It does not change the website, infer Google rankings or copy media automatically.</span></div>
+      {error && <div className="editor-error onboarding-feedback" role="alert">{error}</div>}
+      {discovery && <div className="onboarding-results">
+        <div className="onboarding-summary">
+          <div><span>Status</span><strong>{discovery.state}</strong><small>Homepage {discovery.homepageStatus ?? 'unavailable'}</small></div>
+          <div><span>Pages found</span><strong>{discovery.pages.length}</strong><small>{discovery.limits.pagesSampled} sampled</small></div>
+          <div><span>Media references</span><strong>{discovery.media.length}</strong><small>Not copied to R2</small></div>
+          <div><span>Tracked keywords</span><strong>{trackedKeywords.length}</strong><small>{trackedKeywords.length ? 'Studio records' : 'Google connection required for metrics'}</small></div>
+        </div>
+        <div className="onboarding-grid">
+          <div><h3>Pages</h3><div className="discovery-list">{discovery.pages.slice(0, 12).map((page) => <article key={page.url}><div><strong>{page.title || page.path}</strong><span>{page.path}</span></div><small>{page.headline || 'Not sampled yet'}</small></article>)}</div>{discovery.pages.length > 12 && <p className="onboarding-more">+ {discovery.pages.length - 12} more URLs retained in this discovery response</p>}</div>
+          <div><h3>Media references</h3><div className="discovery-media">{discovery.media.slice(0, 8).map((asset) => <article key={asset.url}>{asset.url.match(/\.(?:png|jpe?g|webp|gif|avif)(?:\?|$)/i) ? <img src={asset.url} alt={asset.altText} loading="lazy" /> : <ImageIcon />}<div><strong>{asset.altText || 'Alt text missing'}</strong><a href={asset.url} target="_blank" rel="noreferrer">Review source <ExternalIcon /></a></div><span>{asset.sameHost ? 'site' : 'external CDN'}</span></article>)}</div>{discovery.media.length === 0 && <div className="lead-empty">No image references found in the sampled pages.</div>}</div>
+        </div>
+        <div className="onboarding-signals"><div><h3>Content signals — not ranking keywords</h3><p>Titles and headings found in sampled HTML. Search demand, clicks and position require verified Search Console data.</p></div><div>{discovery.contentSignals.slice(0, 12).map((signal) => <span key={signal}>{signal}</span>)}</div></div>
+        {trackedKeywords.length > 0 && <div className="onboarding-keywords"><h3>Studio keyword monitoring</h3>{trackedKeywords.map((keyword) => <span key={keyword.id}>{keyword.keyword}<small>{keyword.position === null ? 'Awaiting verified source' : `Position ${keyword.position}`}</small></span>)}</div>}
+        {discovery.errors.length > 0 && <details className="onboarding-errors"><summary>{discovery.errors.length} partial discovery note{discovery.errors.length === 1 ? '' : 's'}</summary>{discovery.errors.map((message) => <p key={message}>{message}</p>)}</details>}
+      </div>}
+    </> : <form className="onboarding-new" onSubmit={prepareManifest}>
+      <div><h3>Prepare a new website</h3><p>This creates a downloadable manifest draft only. It does not add DNS, connect GitHub or deploy a Worker.</p></div>
+      <label><span>Website name</span><input aria-label="New website name" value={newName} onChange={(event) => setNewName(event.target.value)} minLength={2} maxLength={100} required /></label>
+      <label><span>Canonical domain</span><input aria-label="New website domain" value={newDomain} onChange={(event) => setNewDomain(event.target.value)} placeholder="example.com" pattern="[A-Za-z0-9.-]+" required /></label>
+      <label><span>Repository (optional)</span><input aria-label="New website repository" value={newRepository} onChange={(event) => setNewRepository(event.target.value)} placeholder="owner/repository" /></label>
+      <label><span>Adapter</span><select aria-label="New website adapter" value={newAdapter} onChange={(event) => setNewAdapter(event.target.value as Website['adapter'])}><option value="astro-structured">Astro structured</option><option value="static-html">Static HTML</option><option value="node-astro">Node + Astro</option><option value="custom">Custom review</option></select></label>
+      <button className="primary-button">Prepare manifest draft</button>
+      {manifest && <div className="manifest-preview"><div><strong>Manifest draft ready</strong><span>Review before adding it to a repository.</span></div><pre>{JSON.stringify(manifest, null, 2)}</pre><button type="button" className="secondary-button" onClick={downloadManifest}>Download webxni.site.json</button></div>}
+    </form>}
+  </section>;
 }
 
 function WebsiteEditor({ businessId, website, onClose }: { businessId: string; website: Website; onClose: () => void }) {
@@ -214,7 +319,7 @@ function WebsiteEditor({ businessId, website, onClose }: { businessId: string; w
   return <section className="panel website-editor" id="website-editor">
     <div className="editor-heading"><div><span className="eyebrow">Safe draft editor</span><h2>{website.name}</h2><p>{website.domain} · {website.adapter.replace('-', ' ')} · {website.repository}</p></div><div><a className="secondary-button" href={`https://${website.domain}`} target="_blank" rel="noreferrer">View live site <ExternalIcon /></a><button className="icon-button" onClick={onClose} aria-label="Close editor"><CloseIcon /></button></div></div>
     <div className="editor-notice"><strong>Safe revision</strong><span>This saves a structured revision in Studio. The local fixture workflow below can preview, approve, publish and roll back without contacting GitHub or the live website.</span></div>
-    <form className="editor-form" onSubmit={saveDraft}>
+    <div className="editor-workbench"><form className="editor-form" onSubmit={saveDraft}>
       <label><span>Page path</span><input value={pagePath} onChange={(event) => setPagePath(event.target.value)} placeholder="/services/emergency-locksmith" required /></label>
       <label><span>Page title</span><input value={pageTitle} onChange={(event) => setPageTitle(event.target.value)} maxLength={160} required /><small>{pageTitle.length}/160</small></label>
       <label className="editor-wide"><span>Primary headline</span><input value={headline} onChange={(event) => setHeadline(event.target.value)} maxLength={200} placeholder="Describe the requested H1 change" /></label>
@@ -223,7 +328,7 @@ function WebsiteEditor({ businessId, website, onClose }: { businessId: string; w
       {error && <div className="editor-error">{error}</div>}
       {savedDraft && <div className="editor-success"><CheckIcon /><div><strong>Draft saved</strong><span>Revision {savedDraft.id.slice(0, 8)} is recorded with an audit event.</span></div></div>}
       <div className="editor-actions"><button type="button" className="secondary-button" onClick={onClose}>Close</button><button className="primary-button" disabled={saving || summary.trim().length < 5}>{saving ? 'Saving…' : 'Save draft'}</button></div>
-    </form>
+    </form><aside className="visual-draft"><div className="visual-browser"><i/><i/><i/><span>{website.domain}{pagePath}</span></div><div className="visual-hero"><small>Structured visual preview</small><h3>{headline || pageTitle || 'Primary headline'}</h3><p>{metaDescription || 'The meta description and supporting page summary will appear here while you edit.'}</p><button type="button">Primary call to action</button></div><div className="visual-search"><span>{pageTitle || website.name}</span><small>https://{website.domain}{pagePath}</small><p>{metaDescription || 'Add a meta description to preview the search result summary.'}</p></div><div className="visual-boundary"><strong>Preview only</strong><span>This mirrors structured fields. A full drag-and-drop editor requires a site adapter and isolated preview deployment.</span></div></aside></div>
     <PublicationWorkflow businessId={businessId} website={website} refreshKey={savedDraft?.id ?? ''} />
   </section>;
 }

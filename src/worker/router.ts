@@ -1,11 +1,13 @@
 import { blogDrafts, businesses, leads, settingsTestBusinesses, settingsTestWebsites, websites } from './seed';
 import { getSeoInsights, runSeoAudits } from './seo-auditor';
+import { discoverExistingWebsite, type SiteFetcher } from './site-onboarding';
 
 export interface Env {
   ASSETS?: Fetcher;
   APP_ENV?: string;
   WEBXNI_DB?: D1Database;
   MEDIA?: R2Bucket;
+  SITE_FETCH?: SiteFetcher;
 }
 
 interface MembershipRow {
@@ -917,6 +919,7 @@ export async function handleRequest(request: Request, env: Env = {}): Promise<Re
   const reportingTestStatePath = url.pathname.match(/^\/api\/businesses\/([a-z0-9-]+)\/reporting\/test-state$/);
   const agentTaskCollectionPath = url.pathname.match(/^\/api\/businesses\/([a-z0-9-]+)\/agent\/tasks$/);
   const agentTaskActionPath = url.pathname.match(/^\/api\/businesses\/([a-z0-9-]+)\/agent\/tasks\/([a-f0-9-]+)\/(approve|deny|revoke|fixture-apply)$/);
+  const onboardingDiscoveryPath = url.pathname.match(/^\/api\/businesses\/([a-z0-9-]+)\/websites\/([a-z0-9-]+)\/onboarding\/discovery$/);
 
   if (!url.pathname.startsWith('/api/')) {
     if (!env.ASSETS) return new Response('WebXNI Studio', { headers: { 'content-type': 'text/plain' } });
@@ -953,6 +956,22 @@ export async function handleRequest(request: Request, env: Env = {}): Promise<Re
       ? catalog
       : catalog.filter((business) => canAccessBusiness(session, business.id));
     return json({ businesses: allowedBusinesses });
+  }
+
+  if (onboardingDiscoveryPath) {
+    const [, businessId, websiteId] = onboardingDiscoveryPath;
+    if (!canAccessBusiness(session, businessId)) return json({ error: 'Business access denied' }, 403);
+    const website = websiteCatalog(env).find((candidate) => candidate.id === websiteId && candidate.businessId === businessId);
+    if (!website) return json({ error: 'Website not found for this business' }, 404);
+    try {
+      const discovery = await discoverExistingWebsite({
+        website,
+        fetcher: env.SITE_FETCH ?? fetch,
+      });
+      return json({ discovery });
+    } catch {
+      return json({ error: 'Public website discovery failed safely' }, 502);
+    }
   }
 
   if (seoKeywordPath) {

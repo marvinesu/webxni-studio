@@ -1,4 +1,4 @@
-import type { AgentFixtureData, AgentFixtureTool, BlogDraft, BlogStage, Business, Lead, LeadAssignee, LeadNote, MediaAsset, PublicationData, ReportingData, ReportingPeriod, ReportingProvider, ReportingState, SeoInsight, SeoKeyword, SettingsData, SettingsMember, SettingsRole, Website, WebsiteDraft } from '../shared/types';
+import type { AgentFixtureData, AgentFixtureTool, BlogDraft, BlogStage, Business, Lead, LeadAssignee, LeadNote, MediaAsset, PublicationData, ReportingData, ReportingPeriod, ReportingProvider, ReportingState, SeoInsight, SeoKeyword, SettingsData, SettingsMember, SettingsRole, SiteOnboardingDiscovery, Website, WebsiteDraft } from '../shared/types';
 
 export type Workspace = {
   business: Business;
@@ -31,6 +31,8 @@ export const api = {
   session: () => request<{ session: SessionInfo }>('/api/session'),
   businesses: () => request<{ businesses: Business[] }>('/api/businesses'),
   workspace: (businessId: string) => request<Workspace>(`/api/businesses/${businessId}/workspace`),
+  discoverWebsite: (businessId: string, websiteId: string) =>
+    request<{ discovery: SiteOnboardingDiscovery }>(`/api/businesses/${businessId}/websites/${websiteId}/onboarding/discovery`),
   createBlogPost: (businessId: string, input: {
     websiteId: string;
     title: string;

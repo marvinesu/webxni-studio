@@ -27,6 +27,35 @@ describe('WebXNI Studio API', () => {
     expect(body.websites.every((site) => site.businessId === 'daniels')).toBe(true);
   });
 
+  it('discovers only the registered website through an injected read-only fetcher', async () => {
+    const siteFetch = async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.endsWith('/robots.txt')) return new Response('User-agent: *\nAllow: /', { status: 200, headers: { 'content-type': 'text/plain' } });
+      if (url.endsWith('.xml')) return new Response('not found', { status: 404, headers: { 'content-type': 'text/plain' } });
+      return new Response('<html><head><title>Daniel Fixture</title></head><body><h1>Fixture Home</h1><img src="/fixture.webp" alt="Fixture image"></body></html>', {
+        status: 200, headers: { 'content-type': 'text/html' },
+      });
+    };
+    const response = await handleRequest(
+      new Request('https://studio.webxni.com/api/businesses/daniels/websites/daniels-main/onboarding/discovery'),
+      { SITE_FETCH: siteFetch },
+    );
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toMatchObject({
+      discovery: {
+        websiteId: 'daniels-main', domain: 'danielslockkey.com', homepageStatus: 200,
+        pages: [{ path: '/', title: 'Daniel Fixture', headline: 'Fixture Home' }],
+        media: [{ url: 'https://danielslockkey.com/fixture.webp', sameHost: true }],
+      },
+    });
+
+    const wrongBusiness = await handleRequest(
+      new Request('https://studio.webxni.com/api/businesses/caliview/websites/daniels-main/onboarding/discovery'),
+      { SITE_FETCH: siteFetch },
+    );
+    expect(wrongBusiness.status).toBe(404);
+  });
+
   it('rejects unknown businesses', async () => {
     const response = await handleRequest(new Request('https://studio.webxni.com/api/businesses/not-real/leads'));
     expect(response.status).toBe(404);

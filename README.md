@@ -6,6 +6,8 @@ WebXNI Studio is the independent management channel for WebXNI-built websites. I
 
 - Business selector with isolated account context.
 - Website editor that stores structured, audited D1 revisions in draft state without touching the live site.
+- Read-only onboarding discovery for registered public domains, including sitemap page inventory, sampled metadata, media references and content signals without claiming Google rankings.
+- New-website manifest drafts and a structured visual/search preview. Manifest creation does not connect DNS, GitHub or deploy a Worker.
 - Test-only GitHub fixture workflow that turns an existing revision into a repository-targeted diff, requires exact-revision approval, records simulated publication status and can auditably restore the prior good fixture release.
 - Tenant-scoped media library with validated uploads to R2, D1 metadata, protected previews and recoverable archive.
 - Tenant-scoped blog workspace with persistent D1 ideas, research notes, source URLs, SEO briefs, article content and draft-stage transitions.
@@ -51,6 +53,7 @@ WEBXNI_PREVIEW_URL=http://127.0.0.1:3000 npm run test:e2e:settings
 WEBXNI_PREVIEW_URL=http://127.0.0.1:3000 npm run test:e2e:reporting
 WEBXNI_PREVIEW_URL=http://127.0.0.1:3000 npm run test:e2e:publication
 WEBXNI_PREVIEW_URL=http://127.0.0.1:3000 npm run test:e2e:agent
+WEBXNI_PREVIEW_URL=http://127.0.0.1:3000 npm run test:e2e:onboarding
 ```
 
 ## Cloudflare deployment status

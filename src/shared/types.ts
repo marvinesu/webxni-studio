@@ -17,6 +17,38 @@ export type Website = {
   deployment: 'healthy' | 'attention' | 'setup';
 };
 
+export type DiscoveredPage = {
+  url: string;
+  path: string;
+  title: string | null;
+  headline: string | null;
+  metaDescription: string | null;
+  source: 'sitemap' | 'homepage-link' | 'homepage';
+};
+
+export type DiscoveredMedia = {
+  url: string;
+  sourcePage: string;
+  altText: string;
+  sameHost: boolean;
+};
+
+export type SiteOnboardingDiscovery = {
+  websiteId: string;
+  domain: string;
+  checkedAt: string;
+  state: 'ready' | 'partial' | 'unavailable';
+  homepageStatus: number | null;
+  robotsStatus: number | null;
+  robotsAllowsSampling: boolean;
+  sitemapUrls: string[];
+  pages: DiscoveredPage[];
+  media: DiscoveredMedia[];
+  contentSignals: string[];
+  errors: string[];
+  limits: { pagesReturned: number; pagesSampled: number; mediaReturned: number };
+};
+
 export type Lead = {
   id: string;
   businessId: string;
