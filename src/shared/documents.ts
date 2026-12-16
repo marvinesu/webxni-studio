@@ -1,8 +1,8 @@
 import type { PageData,SectionData } from './astro';
 
 export type Changes={field:string;before:string;after:string};
-export type Editable={intro:boolean;hero:boolean;originals:Record<string,{heading:boolean;body:boolean}>};
-export type EditorDoc={id:string;path:string;adapter:'astro'|'wordpress';title:string;sourceUrl:string;head:string|null;live:string|null;
+export type Editable={headingParts?:number;intro:boolean;hero:boolean;originals:Record<string,{heading:boolean;body:boolean}>};
+export type EditorDoc={id:string;path:string;adapter:'astro'|'wordpress'|'static';title:string;sourceUrl:string;head:string|null;live:string|null;
   updated:string;state:string|null;blogId?:string|null};
 export type Evidence={url:string;observation:string;source:string};
 export type Decision={decision:string;feedback:string;user:string;createdAt:string};
@@ -10,8 +10,8 @@ export type Version={id:string;authorType:'agent'|'user';author:string;requested
   hash:string;parent:string|null;restoredFrom:string|null;feedback:Decision[]};
 export type EditorState={doc:EditorDoc;page:PageData;original:PageData;editable:Editable;changes:Changes[];evidence:Evidence[];
   versions:Version[];revision:Version|null;html:string};
-export type Directory={documents:EditorDoc[];adapter:'astro'|'wordpress'|null;blocks:{id:string;label:string;block:SectionData}[]};
-export type Proposed={page:PageData;url:string;sourceHash:string;adapter:'astro'|'wordpress';path:string};
+export type Directory={layout?:{canCreate:boolean;headingParts:number;checked:string;links:number;fields:number;hero:boolean};documents:EditorDoc[];adapter:'astro'|'wordpress'|'static'|null;blocks:{id:string;label:string;block:SectionData}[]};
+export type Proposed={page:PageData;url:string;sourceHash:string;adapter:'astro'|'wordpress'|'static';path:string};
 
 export function changes(before:PageData,after:PageData){
   const differences:Changes[]=[];

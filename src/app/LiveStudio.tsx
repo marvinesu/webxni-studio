@@ -96,7 +96,7 @@ function SiteWorkspace({site,session,where,go,back,refresh}:{site:SiteRow;sessio
     if(tab==='team')return owner?<Team site={site}/>:noAccess;
     if(!workspace||!directory||loading)return !error&&<p className="wx wx-note" role="status">Opening {site.domain}…</p>;
     if(tab==='media')return <MediaLibrary site={site} edit={edit}/>;
-    if(tab==='blog')return <BlogSection workspace={workspace} readOnly={!edit} prepare={edit&&directory.adapter?prepare:undefined}/>;
+    if(tab==='blog')return <BlogSection workspace={workspace} readOnly={!edit} prepare={edit&&directory.adapter&&(directory.adapter!=='static'||directory.layout?.canCreate)?prepare:undefined}/>;
     if(tab==='leads')return edit?<LeadsSection workspace={workspace} site={site.id}/>:noAccess;
     if(tab==='agent')return <Assistant {...{site,directory,owner,edit,view,go}}/>;
     if(tab==='insights')return <Insights {...{site,directory,owner,edit,view,go}} auditId={where.audit}/>;

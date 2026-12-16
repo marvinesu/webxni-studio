@@ -9,6 +9,6 @@ export type ReleaseInfo={
   previous:string|null;canPreview:boolean;
   wordpress?:{draft:number;target:number;type:'pages'|'posts';preview:string;canPublish:boolean;reason:string|null};
 };
-export type ReleaseList={entries:ReleaseInfo[];app:boolean;adapter:'astro'|'wordpress'|null;environment:string;
+export type ReleaseList={entries:ReleaseInfo[];app:boolean;adapter:'astro'|'wordpress'|'static'|null;environment:string;
   canPublish:boolean;targetVerified:boolean;wordpress?:{publishPages:boolean;publishPosts:boolean;upload:boolean}};
 export type BuildView={html:string;head:string;digest:string;proof?:string;expires?:number};

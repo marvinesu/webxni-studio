@@ -49,7 +49,8 @@ export function Editor({site,initial,directory,edit,review,owner,onClose,onRelea
   const doc=data.doc,rev=data.revision;
   const current=(rev?.id??null)===doc.head;
   const dirty=JSON.stringify(page)!==JSON.stringify(data.page);
-  const wp=doc.adapter==='wordpress';
+  const wp=doc.adapter==='wordpress',portable=doc.adapter==='static';
+  const fixed=wp||portable;
   const historical=!current;
   const fetchMedia=()=>library(site).then(x=>setMedia(x.assets)).catch(e=>setError(errorMessage(e)));
   useEffect(()=>{void fetchMedia();},[site.id]);
@@ -119,10 +120,11 @@ export function Editor({site,initial,directory,edit,review,owner,onClose,onRelea
             {panel==='Content'&&<>
               <h3>Page content</h3>
               <Input label={wp?'Page title':'Main heading'} rows={2} limit={wp?160:200} value={page.headline} onChange={headline=>patch(wp?{headline,title:headline}:{headline})}/>
+              {portable&&data.editable.headingParts&&data.editable.headingParts>1&&<small>The heading uses {data.editable.headingParts} styled parts. Use at least that many words and check the line breaks in both views.</small>}
               {data.editable.intro?<Input label="Introduction" rows={4} limit={1500} value={page.intro} onChange={intro=>patch({intro})}/>:
                 page.intro&&<p>Linked introduction is preserved by the site template.</p>}
               {data.editable.hero&&<details className="wx-inset">
-                <summary>Hero image</summary>
+                <summary>{portable?'Feature image':'Hero image'}</summary>
                 {page.hero?<Picture media={media} item={page.hero} update={hero=>patch({hero})}/>:
                   <button className="wx-btn" onClick={()=>patch({hero:{src:'',alt:''}})}>Add hero image</button>}
                 {page.kind!=='existing'&&page.hero&&<button className="wx-btn" onClick={()=>patch({hero:null})}>Remove image</button>}
@@ -131,29 +133,29 @@ export function Editor({site,initial,directory,edit,review,owner,onClose,onRelea
               {!wp&&<Input label="SEO title" rows={2} limit={160} value={page.title} onChange={title=>patch({title})}/>}
               <Input label={wp?'Post excerpt':'Meta description'} rows={4} limit={320} value={page.description} onChange={description=>patch({description})}/>
               {!wp&&<div className="wx-snippet"><small>{site.domain}{doc.path}</small><strong>{page.title}</strong><p>{page.description}</p></div>}
-              {!wp&&<details className="wx-inset"><summary>Page navigation · {page.navigation.length} links</summary>
+              {!wp&&(!portable||page.navigation.length>0)&&<details className="wx-inset"><summary>Page navigation · {page.navigation.length} links</summary>
                 <p>These links appear on this page. Phone links are preserved.</p>
-                <Links items={page.navigation} update={navigation=>patch({navigation})}/></details>}
+                <Links fixed={portable} items={page.navigation} update={navigation=>patch({navigation})}/></details>}
               {page.kind==='article'&&<Input label="Source URLs, one per line" rows={4} value={page.sources.join('\n')} onChange={v=>patch({sources:v.split('\n')})}/>}
               <Input label="Revision summary" value={summary} onChange={setSummary} limit={300} placeholder="What did you change?"/>
             </>}
             {panel==='Sections'&&<>
               <div className="wx-line"><h3>Sections · {page.sections.length}</h3><button className="wx-btn" onClick={()=>setFiles(true)}>Media</button></div>
-              {wp&&<p>Original WordPress text keeps its position. New sections are appended below it.</p>}
+              {fixed&&<p>Original {wp?'WordPress':'page'} text keeps its position. New sections are appended below it.</p>}
               {page.sections.map((s,i)=><div className="wx-block" id={'block-'+s.id} key={s.id}>
                 <button className="wx-block-name" aria-expanded={active===s.id} onClick={()=>setActive(active===s.id?'':s.id)}>
                   <span>{String(i+1).padStart(2,'0')}</span><strong>{s.heading||s.body.slice(0,60)||'Original section'}</strong>
                   <small>{s.type==='original'?'Original':types[s.type]}</small></button>
                 {active===s.id&&<div className="wx-block-content wx-stack">
                   <BlockForm media={media} block={s} editable={data.editable} update={next=>patch({sections:page.sections.map(row=>row.id===s.id?next:row)})}/>
-                  {!(wp&&s.type==='original')&&<Order i={i-(wp?nativeCount:0)} total={page.sections.length-(wp?nativeCount:0)}
-                    move={to=>patch({sections:reorder(page.sections,i,to+(wp?nativeCount:0))})}
+                  {!(fixed&&s.type==='original')&&<Order i={i-(fixed?nativeCount:0)} total={page.sections.length-(fixed?nativeCount:0)}
+                    move={to=>patch({sections:reorder(page.sections,i,to+(fixed?nativeCount:0))})}
                     remove={()=>{patch({sections:page.sections.filter(row=>row.id!==s.id)});setActive('');}}/>}
                   {s.type!=='original'&&<button className="wx-btn" onClick={()=>void saveBlock(s)}>Save as reusable block</button>}
                 </div>}
               </div>)}
               <div className="wx-inset wx-stack">
-                <label className="wx-field">Block type<select value={kind} onChange={e=>setKind(e.target.value as Kind)}>{Object.entries(types).filter(([t])=>!wp||t!=='form').map(([t,label])=><option value={t} key={t}>{label}</option>)}</select></label>
+                <label className="wx-field">Block type<select value={kind} onChange={e=>setKind(e.target.value as Kind)}>{Object.entries(types).filter(([t])=>!fixed||t!=='form').map(([t,label])=><option value={t} key={t}>{label}</option>)}</select></label>
                 <button className="wx-btn primary" disabled={page.sections.length>=42} onClick={()=>addBlock(newSection(kind,media))}>Add section</button>
                 {!!blocks.length&&<label className="wx-field">Use saved block<select value="" onChange={e=>{
                   const item=blocks.find(b=>b.id===e.target.value);if(item)addBlock({...item.block,id:crypto.randomUUID()});
@@ -196,7 +198,7 @@ export function Editor({site,initial,directory,edit,review,owner,onClose,onRelea
             <button aria-pressed={!mobile} onClick={()=>setMobile(false)}>Desktop</button>
             <button aria-pressed={mobile} onClick={()=>setMobile(true)}>Mobile</button>
           </div>
-          <small>{wp?'WordPress content preview':'Site layout'} · {previewNote}</small>
+          <small>{wp?'WordPress content preview':portable?'Public layout · draft only':'Site layout'} · {previewNote}</small>
         </div>
         <Preview html={html} mobile={mobile} title="Page preview"/>
       </section>

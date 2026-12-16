@@ -1,3 +1,6 @@
+import {layout,profileStatement,verifyLayoutSource,staticRenderer} from './layout-profile';
+import {network} from './sites';
+import {getPage,pilot} from './documents';
 import {z} from 'zod';
 import {pageSchema,publicPath,section,type PageData} from '../shared/astro';
 import {changes,type Evidence,type Decision,type Version} from '../shared/documents';
@@ -11,6 +14,7 @@ const selectors={path:publicPath.default('/'),wp:z.object({type:z.enum(['posts',
 const description=z.string().trim().min(3).max(300);
 const create=z.object({action:z.literal('create'),path:publicPath,title:z.string().trim().min(2).max(150),kind:z.enum(['new','article']),sources:z.array(source).max(15).default([])});
 const actions=z.discriminatedUnion('action',[
+ z.object({action:z.literal('check-layout')}).strict(),
  z.object({action:z.literal('inspect'),...selectors}),
  z.object({action:z.literal('import'),...selectors,sourceHash:z.string().regex(/^[a-f0-9]{64}$/)}),
  create,
@@ -32,12 +36,13 @@ export async function revision(c:SiteContext,doc:Doc,id:string){
   return r;
 }
 async function list(c:SiteContext){
-  const rows=await c.db.prepare(`SELECT d.id,d.path,d.title,d.adapter,d.head_revision,d.live_revision,d.updated_at,d.origin_data,d.source_url,r.state
+  const rows=await c.db.prepare(`SELECT d.id,d.path,d.title,d.adapter,d.layout,d.head_revision,d.live_revision,d.updated_at,d.origin_data,d.source_url,r.state
     FROM site_documents d LEFT JOIN content_revisions r ON d.head_revision=r.id WHERE d.website_id=? ORDER BY d.updated_at DESC LIMIT 500`)
     .bind(c.id).all<Doc&{state:string|null}>();
   const blocks=await c.db.prepare('SELECT id,label,block_json FROM reusable_blocks WHERE website_id=? ORDER BY label LIMIT 150')
     .bind(c.id).all<{id:string;label:string;block_json:string}>();
-  return {adapter:await adapterFor(c),documents:rows.results.map(r=>docView(r,r.state)),
+  const adapter=await adapterFor(c);
+  return {adapter,layout:adapter==='static'?await layout(c):undefined,documents:rows.results.map(r=>docView(r,r.state)),
     blocks:blocks.results.map(r=>({id:r.id,label:r.label,block:JSON.parse(r.block_json)}))};
 }
 export async function readContent(c:SiteContext,d:Doc,selected?:string|null){
@@ -69,7 +74,7 @@ export async function writeRevision(c:SiteContext,d:Doc,data:PageData,parent:str
   description.parse(summary);
   if(new TextEncoder().encode(pageJson).length>230_000)fail(413,'Page is too large for a review');
   const {media}=await previewContent(c,d,page);
-  const hash=await digest(JSON.stringify([d.id,d.path,d.template_hash,d.source_hash,renderer,pageJson,
+  const hash=await digest(JSON.stringify([d.id,d.path,d.template_hash,d.source_hash,d.adapter==='static'?staticRenderer:renderer,pageJson,
     [...media.values()].map(a=>[a.id,a.content_sha256]).sort()]));
   const id=crypto.randomUUID();
   const statements=[c.db.prepare(`INSERT INTO content_revisions(id,website_id,document_id,parent_id,author_id,author_type,
@@ -128,6 +133,15 @@ export async function content(c:SiteContext){
   }
   requireAccess(c.edit,'Editor access required');
   switch(op.action){
+    case 'check-layout':{
+      network(c.site);
+      if(c.site.platform!=='repository'||pilot(c.site))fail(409,'This site uses another layout adapter.');
+      await rate(c.db,'layout:'+c.id,6,3600);
+      const sample=await verifyLayoutSource(await getPage(c,'/'),c.site.canonical_domain,'/');
+      await db.batch([profileStatement(db,id,c.site.canonical_domain,user,sample),
+        audit(db,b,user,'layout.verify','website',id,{renderer:staticRenderer,...sample.fields})]);
+      return respond(await list(c));
+    }
     case 'inspect':
     case 'import':{
       let sourceData;

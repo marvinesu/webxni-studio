@@ -41,11 +41,11 @@ function LinkInput({item,update}:{item:LinkData;update:(v:LinkData)=>void}){
     <Input label="Destination" placeholder="/contact/ or https://…" value={item.href} onChange={href=>update({...item,href})}/>
   </div>;
 }
-export function Links({items,update,max=14}:{items:LinkData[];update:(v:LinkData[])=>void;max?:number}){
+export function Links({items,update,max=14,fixed=false}:{items:LinkData[];update:(v:LinkData[])=>void;max?:number;fixed?:boolean}){
   return <div className="wx-stack">
     {items.map((item,i)=><div key={i} className="wx-inset wx-stack"><LinkInput item={item} update={v=>update(items.map((row,k)=>k===i?v:row))}/>
-      <Order i={i} total={items.length} move={to=>update(reorder(items,i,to))} remove={()=>update(items.filter((_,k)=>k!==i))}/></div>)}
-    <button className="wx-btn" type="button" disabled={items.length>=max} onClick={()=>update([...items,{label:'New link',href:'/'}])}>Add link</button>
+      {!fixed&&<Order i={i} total={items.length} move={to=>update(reorder(items,i,to))} remove={()=>update(items.filter((_,k)=>k!==i))}/>}</div>)}
+    {!fixed&&<button className="wx-btn" type="button" disabled={items.length>=max} onClick={()=>update([...items,{label:'New link',href:'/'}])}>Add link</button>}
   </div>;
 }
 export function ChooseFile({media,kind,src,select}:{media:MediaAsset[];kind:'image'|'video';src:string;select:(src:string,alt?:string)=>void}){

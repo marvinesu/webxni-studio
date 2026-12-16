@@ -1,3 +1,4 @@
+import {staticRenderer} from './layout-profile';
 import {audit,digest,fail,requireAccess,respond} from './policy';
 import type {ReleaseInfo,ReleaseKind,ReleaseList,ReleaseState} from '../shared/releases';
 import {adapterFor,document,pilot,previewContent,renderer} from './documents';
@@ -71,7 +72,7 @@ export async function accepted(c:SiteContext,input:Reviewed){
     fail(409,'Review and accept the current revision first.');
   const page=pageSchema.parse(JSON.parse(row.page_json));
   const {media}=await previewContent(c,doc,page);
-  const hash=await digest(JSON.stringify([doc.id,doc.path,doc.template_hash,doc.source_hash,renderer,JSON.stringify(page),
+  const hash=await digest(JSON.stringify([doc.id,doc.path,doc.template_hash,doc.source_hash,doc.adapter==='static'?staticRenderer:renderer,JSON.stringify(page),
     [...media.values()].map(a=>[a.id,a.content_sha256]).sort()]));
   if(hash!==input.hash)fail(409,'Review inputs have changed. Prepare a new revision.');
   const blogId=JSON.parse(doc.origin_data).blogId;

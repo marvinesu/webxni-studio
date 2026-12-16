@@ -21,6 +21,12 @@ export function Pages({site,edit,directory,open,scan=false,go}:Props){
   const [kind,setKind]=useState('pages'),[batch,setBatch]=useState(1),[wordpress,setWordpress]=useState<{items:WPItem[];more:boolean}|null>(null);
   const wp=directory.adapter==='wordpress';
   const canEdit=edit&&!!directory.adapter;
+  const canCreate=canEdit&&(directory.adapter!=='static'||!!directory.layout?.canCreate);
+  const canProbe=edit&&!!site.authorized&&site.platform==='repository'&&directory.adapter!=='astro';
+  const probe=()=>void run('Checking layout compatibility',async()=>{
+    const result=await within<Directory>(site,'editor',{action:'check-layout'});
+    if(result.adapter==='static')window.location.reload();
+  });
   useEffect(()=>{
     let alive=true;
     within<{discovery:SiteOnboardingDiscovery}>(site,'discovery').then(x=>{if(alive)setReport(x.discovery);}).catch(e=>{if(alive)setError(errorMessage(e));});
@@ -68,16 +74,23 @@ export function Pages({site,edit,directory,open,scan=false,go}:Props){
   const feedback=(working||message||error)&&<div role="status" className={'wx-feedback '+(error?'error':'')}>{error||working||message}</div>;
   const unsupported=!directory.adapter&&<div className="wx-note">
     <span>{site.platform==='wordpress'?'Connect the WordPress editor to import content.':'Editing stays locked until the site adapter has been verified. You can still review discovery results on verified domains.'}</span>
-    {site.platform==='wordpress'&&<button className="wx-btn" onClick={()=>go('settings')}>Connections</button>}</div>;
+    {site.platform==='wordpress'&&<button className="wx-btn" onClick={()=>go('connections')}>Connections</button>}
+    {canProbe&&<button className="wx-btn" onClick={probe}>Check layout</button>}</div>;
   return <div className="wx wx-stack">
     {!proposal&&!selection&&feedback}
     {!scan&&<>
       <div className="wx-line"><div><h2>Pages</h2><p>Start from a verified page or create a new draft.</p></div>
         <div className="wx-actions">
-          {canEdit&&<button className="wx-btn" onClick={()=>{setNew(true);setCustom(false);setPath('/');setTitle('');}}>New page</button>}
+          {canCreate&&<button className="wx-btn" onClick={()=>{setNew(true);setCustom(false);setPath('/');setTitle('');}}>New page</button>}
           <button className="wx-btn primary" onClick={()=>go('discovery')}>Discover content</button></div></div>
       {unsupported}
-      {canEdit&&newPage&&<form className="wx-card wx-stack" onSubmit={e=>{e.preventDefault();prepare({action:'create',title,path,kind:'new'});}}>
+      {directory.adapter==='static'&&directory.layout&&<details className="wx-inset wx-expand">
+        <summary>Page editing available · Drafts and previews</summary>
+        <p>Homepage checked {time(directory.layout.checked)}. Each page is checked again before import. The original template stays in place. Publication requires a separate, reviewed repository adapter.</p>
+        <p>{directory.layout.fields} text groups · {directory.layout.links} menu links{directory.layout.hero?' · Feature image':''}</p>
+        {canProbe&&<button className="wx-btn" disabled={disabled} onClick={probe}>Recheck layout</button>}
+      </details>}
+      {canCreate&&newPage&&<form className="wx-card wx-stack" onSubmit={e=>{e.preventDefault();prepare({action:'create',title,path,kind:'new'});}}>
         <h3>Create a page</h3><div className="wx-cols">
         <Input label="Page title" value={title} onChange={v=>{setTitle(v);if(!custom)setPath('/'+v.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/-$/,'')+'/');}}/>
         <Input label="New page path" value={path} placeholder="/new-page/" onChange={v=>{setCustom(!!v);setPath(v);}}/></div>
