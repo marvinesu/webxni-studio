@@ -98,7 +98,7 @@ function SiteWorkspace({site,session,where,go,back,refresh}:{site:SiteRow;sessio
     if(tab==='leads')return edit?<LeadsSection workspace={workspace} site={site.id}/>:noAccess;
     if(tab==='agent')return <Assistant {...{site,directory,owner,edit,view,go}}/>;
     if(tab==='insights')return <Insights {...{site,directory,owner,edit,view,go}} auditId={where.audit}/>;
-    if(tab==='releases')return <Releases {...{site,directory,owner,view}} selected={where.doc}/>;
+    if(tab==='releases')return <Releases {...{site,directory,owner,view,go}} selected={where.doc}/>;
     return <Pages key={tab} site={site} edit={edit} directory={directory} open={open} scan={tab==='discovery'} go={go}/>;
   }
   if(editor&&directory&&!inactive&&tab==='pages'&&where.doc===editor.doc.id){

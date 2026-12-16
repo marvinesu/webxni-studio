@@ -91,10 +91,13 @@ export async function installation(c:SiteContext,write=false) {
   const token=await remote<{token:string;repositories?:{full_name:string}[]}>(c.env,'GitHub repository grant',
     api+'/app/installations/'+install.id+'/access_tokens',{method:'POST',headers,body:JSON.stringify({
       repositories:[repo.split('/')[1]],permissions:write?appPermissions:{...appPermissions,contents:'read',pull_requests:'read'}})});
-  if(!token.token||token.repositories?.length!==1||token.repositories[0].full_name.toLowerCase()!==repo.toLowerCase())fail(403,'Repository grant mismatch');
+  if(!token.token)fail(403,'No GitHub repository token returned.');
   const auth=ghHeaders(token.token);
+  const visible=token.repositories??(await remote<{repositories:{full_name:string}[]}>(c.env,'Installation scope',
+    api+'/installation/repositories?per_page=2',{headers:auth})).repositories;
+  if(visible?.length!==1||visible[0].full_name.toLowerCase()!==repo.toLowerCase())fail(403,'Repository grant mismatch');
   return {repo,url,installId:install.id,auth,request:<T>(path:string,method='GET',data?:unknown,limit?:number)=>{
     if(!path.startsWith('/')||path.includes('..')||(!write&&method!=='GET'))fail(403,'Repository operation denied');
-    return remote<T>(c.env,'GitHub',url+path,{method,headers:auth,body:data===undefined?undefined:JSON.stringify(data)},limit);
+    return remote<T>(c.env,'GitHub',url+(path==='/'?'':path),{method,headers:auth,body:data===undefined?undefined:JSON.stringify(data)},limit);
   }};
 }

@@ -1,4 +1,4 @@
-import {parse,serialize,defaultTreeAdapter as tree,type DefaultTreeAdapterMap} from 'parse5';
+import {parse,parseFragment,serialize,defaultTreeAdapter as tree,type DefaultTreeAdapterMap} from 'parse5';
 import {inScope,publicDomain} from './public-site';
 import {fail} from './policy';
 
@@ -43,6 +43,13 @@ export function safeFrame(html:string,domain:string,origin:string,mediaFolder:st
           return true;
         }catch{return false;}
       });
+      // This adapter normally constructs the icon during hydration. Preserve
+      // the collapsed mobile appearance without running client JavaScript.
+      if(domain==='danielslockkey.com'&&tag==='button'&&attr('aria-controls')==='nav'&&attr('class')?.split(/\s+/).includes('menu')){
+        const icon=parseFragment('<span class="hamburger-lines" aria-hidden="true"><i></i><i></i><i></i></span>');
+        node.childNodes=[];tree.appendChild(node,icon.childNodes[0]);
+        node.attrs.push({name:'aria-label',value:'Navigation menu'});
+      }
       if(tag==='form'){node.tagName='div';node.nodeName='div';}
       if(['input','select','button','textarea'].includes(tag))node.attrs.push({name:'disabled',value:''});
       sanitize(node,depth+1);
