@@ -34,7 +34,7 @@ type AssetRow = {
   media_type:MediaAsset['mediaType']; created_at:string; metadata_json:string; status:'active'|'archived';
   uses:number; r2_key:string; content_sha256:string|null;
 };
-const select = `SELECT a.*,(SELECT count(*) FROM media_usages u WHERE u.media_asset_id=a.id) AS uses FROM media_assets a`;
+const select = `SELECT a.*,(SELECT count(*) FROM media_usages u WHERE u.media_asset_id=a.id) AS uses FROM (SELECT * FROM media_assets WHERE website_id IS NULL OR website_id IN (SELECT id FROM websites WHERE status!='archived')) a`;
 function view(b: string, a: AssetRow): MediaAsset {
   const metadata = JSON.parse(a.metadata_json);
   return {
@@ -49,7 +49,7 @@ export async function saveAsset(env: Env, session: Session, b: string, websiteId
   filename: string, mime: string, alt: string, metadata: Record<string, string> = {}) {
   const db = env.WEBXNI_DB!, bucket = env.MEDIA!;
   requireAccess(canSite(session, b, websiteId, 'edit'));
-  if (!await db.prepare("SELECT 1 FROM websites WHERE business_id=? AND id=? AND status!='archived'").bind(b,websiteId).first())
+  if (!await db.prepare("SELECT 1 FROM operational_sites WHERE business_id=? AND id=?").bind(b,websiteId).first())
     fail(404,'Website not found');
   const ext = mediaExtension(mime);
   const type = mime.startsWith('image/') ? 'image' : mime.startsWith('video/') ? 'video' : 'document';
@@ -132,6 +132,7 @@ export async function mediaRoute(request: Request, env: Env, session: Session, b
       return new Response(object.body,{status:range ? 206 : 200,headers});
     }
     if (request.method !== 'POST' || !['archive','restore'].includes(action ?? '')) fail(405,'Method not allowed');
+    if(asset.website_id&&!await db.prepare('SELECT 1 FROM operational_sites WHERE id=? AND business_id=?').bind(asset.website_id,b).first())fail(409,'Website unavailable');
     requireAccess(asset.website_id ? canSite(session,b,asset.website_id,'edit') : isOwner(session,b));
     const archive = action === 'archive';
     if (archive !== (asset.status === 'active')) fail(409,'Media state changed. Reload the library.');
@@ -147,7 +148,7 @@ export async function mediaRoute(request: Request, env: Env, session: Session, b
   }
   if (request.method === 'GET') {
     const status = url.searchParams.get('archived') === '1' ? 'archived' : 'active';
-    const assets = await db.prepare(`${select} WHERE business_id=? AND status=? AND (? IS NULL OR website_id=?) ORDER BY a.rowid DESC`)
+    const assets = await db.prepare(`${select} WHERE business_id=? AND status=? AND (? IS NULL OR website_id=?) ORDER BY a.created_at DESC,a.id`)
       .bind(b,status,selected,selected).all<AssetRow>();
     return respond({assets:assets.results.filter(a => canRead(a.website_id)).map(a => view(b,a))});
   }

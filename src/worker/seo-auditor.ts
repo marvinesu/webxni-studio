@@ -149,8 +149,9 @@ export async function runSeoAudits(env: OptimizerEnv, options: { businessId?: st
 
   const websites = await env.WEBXNI_DB.prepare(
     `SELECT id, business_id, name, canonical_domain
-     FROM websites
-     WHERE status = 'active' AND (? IS NULL OR business_id = ?)
+     FROM operational_sites w
+     WHERE EXISTS(SELECT 1 FROM site_permissions p WHERE p.website_id=w.id AND p.authorized_host=w.canonical_domain)
+     AND status = 'active' AND (? IS NULL OR business_id = ?)
      ORDER BY id`,
   ).bind(options.businessId ?? null, options.businessId ?? null).all<WebsiteRow>();
 

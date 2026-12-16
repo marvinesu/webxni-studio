@@ -1,3 +1,4 @@
+import { studio, studioRoute } from './studio';
 import { importReviewed, mediaRoute } from './media';
 import { businessWide, canSite, scoped, isAdmin, isOwner, HttpError, rate, type Session } from './policy';
 import { ZodError } from 'zod';
@@ -144,8 +145,8 @@ async function getBlogPosts(env: Env, businessId: string) {
     `SELECT p.id, w.business_id, p.website_id, w.name AS website_name, p.title, p.slug,
             p.stage, p.brief_json, p.research_json, p.content_json, p.updated_at
      FROM blog_posts p
-     JOIN websites w ON w.id = p.website_id
-     WHERE w.business_id = ? AND p.stage IN ('idea', 'research', 'draft', 'review')
+     JOIN websites w ON w.id = p.website_id AND w.status!='archived'
+     WHERE w.status!='archived' AND w.business_id = ? AND p.stage IN ('idea', 'research', 'draft', 'review')
      ORDER BY p.updated_at DESC`,
   ).bind(businessId).all<BlogPostRow>();
   return result.results.map(mapBlogPost);
@@ -415,7 +416,7 @@ const leadSelect = `SELECT l.id, l.business_id, l.website_id, w.name AS website_
   (SELECT COUNT(*) FROM lead_notes n WHERE n.lead_id = l.id) AS note_count,
   l.created_at, l.updated_at
   FROM leads l
-  JOIN websites w ON w.id = l.website_id
+  JOIN websites w ON w.id = l.website_id AND w.status!='archived'
   LEFT JOIN users u ON u.id = l.assigned_to`;
 
 async function getLeads(env: Env, businessId: string) {
@@ -951,7 +952,8 @@ async function route(request: Request, env: Env): Promise<Response> {
     return env.ASSETS.fetch(request);
   }
 
-  const isAllowedPost = request.method === 'POST' && (url.pathname === '/api/agent/plan' || agentTaskCollectionPath || agentTaskActionPath || seoKeywordPath || seoAuditPath || revisionPath || fixtureRevisionActionPath || fixtureRollbackPath || mediaCollectionPath || mediaArchivePath || blogCollectionPath || blogItemPath || leadItemPath || leadNotePath || settingsMemberCollectionPath || settingsMemberPath || settingsMemberRevokePath || settingsConnectionPath || reportingTestStatePath || onboardingMediaImportPath || onboardingCollectionPath || onboardingActionPath);
+  const studioPath=url.pathname.match(studioRoute);
+  const isAllowedPost = request.method === 'POST' && (studioPath || url.pathname === '/api/agent/plan' || agentTaskCollectionPath || agentTaskActionPath || seoKeywordPath || seoAuditPath || revisionPath || fixtureRevisionActionPath || fixtureRollbackPath || mediaCollectionPath || mediaArchivePath || blogCollectionPath || blogItemPath || leadItemPath || leadNotePath || settingsMemberCollectionPath || settingsMemberPath || settingsMemberRevokePath || settingsConnectionPath || reportingTestStatePath || onboardingMediaImportPath || onboardingCollectionPath || onboardingActionPath);
   if (request.method !== 'GET' && !isAllowedPost) {
     return json({ error: 'Method not allowed' }, 405);
   }
@@ -994,6 +996,13 @@ async function route(request: Request, env: Env): Promise<Response> {
   const explicitSite = url.pathname.match(/\/websites\/([a-z0-9-]+)\//)?.[1] || url.searchParams.get('websiteId');
   if (explicitSite && businessRoute && !canSite(session, targetBusiness, explicitSite)) return json({ error: 'Website access denied' }, 403);
   if (session.service && request.method !== 'GET') return json({ error: 'Read-only service identity' }, 403);
+  if(studioPath || url.pathname==='/api/portfolio')return studio(request,env,session,studioPath);
+  if(explicitSite && businessRoute && env.WEBXNI_DB) {
+    const found=await env.WEBXNI_DB.prepare(`SELECT w.status,EXISTS(SELECT 1 FROM operational_sites s WHERE s.id=w.id) enabled
+        FROM websites w WHERE w.id=? AND w.business_id=?`).bind(explicitSite,targetBusiness).first<{status:string;enabled:number}>();
+    if(found?.status==='archived')return json({error:'Website not found'},404);
+    if(found&&!found.enabled&&(request.method==='POST'||onboardingDiscoveryPath))return json({error:'Website paused in Studio'},409);
+  }
   if (request.method === 'POST' && businessRoute) {
     if (!hasBusinessRole(session, targetBusiness, ['webxni_admin','business_owner','editor']) ||
         (explicitSite && !canSite(session, targetBusiness, explicitSite, 'edit'))) return json({ error: 'Editor access required' }, 403);
@@ -1102,7 +1111,7 @@ async function route(request: Request, env: Env): Promise<Response> {
       return json({ drafts: await readDrafts() });
     }
     if (draft.state !== 'approved') return json({ error: 'Approve this onboarding draft before registration' }, 409);
-    if (!draft.repository_full_name) return json({ error: 'A verified repository is required before registration' }, 409);
+    if (!draft.repository_full_name && draft.adapter!=='custom') return json({ error: 'A verified repository is required before registration' }, 409);
     const websiteId = `${businessId}-${crypto.randomUUID().slice(0, 8)}`;
     try {
       await env.WEBXNI_DB.batch([
@@ -1110,7 +1119,7 @@ async function route(request: Request, env: Env): Promise<Response> {
           `INSERT INTO websites
            (id, business_id, name, canonical_domain, repository_full_name, production_branch, adapter, status)
            VALUES (?, ?, ?, ?, ?, ?, ?, 'setup')`,
-        ).bind(websiteId, businessId, draft.name, draft.canonical_domain, draft.repository_full_name, draft.production_branch, draft.adapter),
+        ).bind(websiteId, businessId, draft.name, draft.canonical_domain, draft.repository_full_name??'', draft.production_branch, draft.adapter),
         env.WEBXNI_DB.prepare(
           `UPDATE website_onboarding_drafts SET state = 'registered', website_id = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
         ).bind(websiteId, draft.id),
@@ -1539,7 +1548,7 @@ async function route(request: Request, env: Env): Promise<Response> {
         const row = await env.WEBXNI_DB.prepare(
           `SELECT p.id, w.business_id, p.website_id, w.name AS website_name, p.title, p.slug,
                   p.stage, p.brief_json, p.research_json, p.content_json, p.updated_at
-           FROM blog_posts p JOIN websites w ON w.id = p.website_id
+           FROM blog_posts p JOIN websites w ON w.id = p.website_id AND w.status!='archived'
            WHERE p.id = ? AND w.business_id = ? AND p.stage IN ('idea', 'research', 'draft', 'review')`,
         ).bind(postId, businessId).first<BlogPostRow>();
         return row && canSite(session, businessId, row.website_id) ? json({ post: mapBlogPost(row) }) : json({ error: 'Blog post not found' }, 404);
@@ -1550,6 +1559,7 @@ async function route(request: Request, env: Env): Promise<Response> {
     const parsed = validateBlogPostInput(await request.json().catch(() => null) as BlogPostInput | null);
     if ('error' in parsed) return json({ error: parsed.error }, 400);
     const input = parsed.value;
+    if (!await env.WEBXNI_DB.prepare('SELECT 1 FROM operational_sites WHERE id=? AND business_id=?').bind(input.websiteId,businessId).first()) return json({error:'Website unavailable'},409);
     if (!canSite(session, businessId, input.websiteId, 'edit')) return json({ error: 'Website access denied' }, 403);
     const website = await env.WEBXNI_DB.prepare(
       'SELECT id, name FROM websites WHERE id = ? AND business_id = ?',
@@ -1640,6 +1650,7 @@ async function route(request: Request, env: Env): Promise<Response> {
     const row = await env.WEBXNI_DB.prepare(
       `${leadSelect} WHERE l.id = ? AND l.business_id = ?`,
     ).bind(leadId, businessId).first<LeadRow>();
+    if (row && request.method==='POST' && !await env.WEBXNI_DB.prepare('SELECT 1 FROM operational_sites WHERE id=? AND business_id=?').bind(row.website_id,businessId).first())return json({error:'Website unavailable'},409);
     if (!row || !canSite(session, businessId, row.website_id, 'leads')) return json({ error: 'Lead not found' }, 404);
 
     if (leadNotePath) {
