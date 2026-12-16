@@ -1,3 +1,6 @@
+import { connections } from './connections';
+import { measurementRoute } from './measurements';
+import {wpList} from './wordpress';
 import type {Env} from './router';
 import {active, context, operations, portfolio} from './sites';
 import {fail, rate, type Session} from './policy';
@@ -13,6 +16,9 @@ export async function studio(request:Request,env:Env,session:Session,match:RegEx
   const c=await context(request,env,session,business,website);
   if(request.method==='POST')await rate(c.db,'studio:'+c.user+':'+c.id,90);
   if(action==='operations')return operations(c);
+  if(action==='connections')return connections(c);
   active(c.site);
+  if(action==='measurements')return measurementRoute(c);
+  if(action==='wordpress'&&request.method==='GET')return wpList(c);
   fail(404,'Unknown website action');
 }

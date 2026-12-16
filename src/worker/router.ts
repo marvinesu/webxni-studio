@@ -1,3 +1,5 @@
+import {googleFinish,googleCallback} from './google';
+import {githubFinish,githubCallback} from './github-app';
 import { studio, studioRoute } from './studio';
 import { importReviewed, mediaRoute } from './media';
 import { businessWide, canSite, scoped, isAdmin, isOwner, HttpError, rate, type Session } from './policy';
@@ -15,6 +17,7 @@ export interface Env {
   WEBXNI_DB?: D1Database;
   MEDIA?: R2Bucket;
   SITE_FETCH?: SiteFetcher;
+  PROVIDER_FETCH?: SiteFetcher;
 }
 
 interface MembershipRow {
@@ -989,7 +992,16 @@ async function route(request: Request, env: Env): Promise<Response> {
   const session = await authenticate(request, env);
   if (session instanceof Response) return session;
 
-  if (url.pathname === '/api/session') return json({ session });
+  if (url.pathname === '/api/session') {
+    if (!local && env.WEBXNI_DB && !session.service) {
+      await env.WEBXNI_DB.prepare(`INSERT OR IGNORE INTO audit_events(id,organization_id,actor_type,actor_id,action,target_type,target_id)
+        VALUES('session-'||?||'-'||date('now'),'webxni','user',?,'session.verified','account',?)`)
+        .bind(session.userId,session.userId,session.userId).run();
+    }
+    return json({session});
+  }
+  if (url.pathname===googleCallback) return googleFinish(request,env,session);
+  if (url.pathname===githubCallback) return githubFinish(request,env,session);
   const businessRoute = /^\/api\/businesses\/([a-z0-9-]+)\//.exec(url.pathname);
   const targetBusiness = businessRoute?.[1] ?? '';
   if (businessRoute && !canAccessBusiness(session, targetBusiness)) return json({ error: 'Business access denied' }, 403);
