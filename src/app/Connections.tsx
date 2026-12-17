@@ -232,7 +232,10 @@ export function Connections({site,onUpdate}:{site:SiteRow;onUpdate?:()=>void}){
 
 export function SetupPage(){
   const [sites,setSites]=useState<SiteRow[]>([]);
-  const [selected,setSelected]=useState(new URLSearchParams(location.search).get('site')||'daniels-main');
+  const query=new URLSearchParams(location.search);
+  const provider=query.get('setup')||'1';
+  const choose=['wordpress','clarity','openai','anthropic'].includes(provider);
+  const [selected,setSelected]=useState(query.get('site')||'');
   const [account,setAccount]=useState(''),[error,setError]=useState('');
   useEffect(()=>{
     Promise.all([api.session(),call<{sites:SiteRow[]}>('/api/portfolio')]).then(([{session},inventory])=>{
@@ -240,18 +243,26 @@ export function SetupPage(){
       setSites(inventory.sites.filter(x=>x.state!=='deleted'&&session.memberships.some(m=>m.role==='webxni_admin'||m.businessId===x.businessId&&m.role==='business_owner')));
     }).catch(e=>setError(errorMessage(e)));
   },[]);
-  const site=sites.find(x=>x.id===selected)||sites[0];
+  // Never fall back to another customer after a restricted or stale deep link.
+  const site=selected?sites.find(x=>x.id===selected):choose?undefined:sites.find(x=>x.id==='daniels-main')||sites[0];
+  const choices=provider==='wordpress'?[...sites].sort((a,b)=>Number(b.platform==='wordpress')-Number(a.platform==='wordpress')):sites;
   return <div className="wx wx-setup">
     <header><a href={'/?site='+(site?.id||'')}><span className="brand-mark">W</span>WebXNI Studio</a>
       <span>{account}</span></header>
     <div className="wx-setup-main">
       <a href={'/?site='+(site?.id||'')}>← Back to workspace</a>
       <div className="wx-line"><div><h1>Connections</h1><p>Manage the accounts Studio can use for this website.</p></div>
-        {site&&<label className="wx-field">Website<select aria-label="Website" value={site.id} onChange={e=>{
-          setSelected(e.target.value);history.replaceState(null,'','/?setup=1&site='+e.target.value);
-        }}>{sites.map(s=><option key={s.id} value={s.id}>{s.domain}</option>)}</select></label>}
+        {!!sites.length&&<label className="wx-field">Website<select aria-label="Website" value={site?.id||''} onChange={e=>{
+          const id=e.target.value;
+          setSelected(id);history.replaceState(null,'','/?'+new URLSearchParams({setup:provider,site:id}));
+        }}>{!site&&<option value="" disabled>Choose a website</option>}
+          {choices.map(s=><option key={s.id} value={s.id}>{s.domain}{provider==='wordpress'&&s.platform==='wordpress'?' · WordPress':''}</option>)}
+        </select></label>}
       </div>
-      {error?<p className="wx-error">{error}</p>:site?<Connections key={site.id} site={site}/>:account?<p>Owner access is required.</p>:<p>Checking access…</p>}
+      {error?<p className="wx-error">{error}</p>:site?<Connections key={site.id} site={site}/>:sites.length?
+        <p className="wx-note" role="status">{selected?'This website is unavailable or you do not have owner access. Choose a website to continue.':
+          'Choose the website that owns this connection before entering credentials.'}</p>
+        :account?<p>Owner access is required.</p>:<p>Checking access…</p>}
       <footer><CheckIcon/> Only verified owners can change these settings.</footer>
     </div>
   </div>;
