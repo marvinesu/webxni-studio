@@ -76,7 +76,7 @@ export async function accepted(c:SiteContext,input:Reviewed){
   if(hash!==input.hash)fail(409,'Review inputs have changed. Prepare a new revision.');
   const blogId=JSON.parse(doc.origin_data).blogId;
   if(blogId&&!await c.db.prepare(`SELECT 1 FROM blog_posts WHERE id=? AND website_id=?
-    AND (stage='published' OR (stage='review' AND updated_at<=?))`).bind(blogId,c.id,row.created_at).first())
+    AND stage IN ('review','published') AND draft_version=?`).bind(blogId,c.id,row.article_version??null).first())
     fail(409,'The article changed. Prepare the current blog draft again.');
   return {doc,row,page,media};
 }

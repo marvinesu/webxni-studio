@@ -1,3 +1,4 @@
+import {articleSections,researchUrl} from '../shared/article-text';
 import {layout,profileStatement,verifyLayoutSource,staticRenderer} from './layout-profile';
 import {network} from './sites';
 import {getPage,pilot} from './documents';
@@ -20,7 +21,7 @@ const actions=z.discriminatedUnion('action',[
  z.object({action:z.literal('inspect'),...selectors}),
  z.object({action:z.literal('import'),...selectors,sourceHash:z.string().regex(/^[a-f0-9]{64}$/)}),
  create,
- z.object({action:z.literal('article'),postId:uuid}),
+ z.object({action:z.literal('article'),postId:uuid,version:z.number().int().positive().optional()}),
  z.object({action:z.literal('preview'),doc:uuid,page:pageSchema}),
  z.object({action:z.literal('save'),doc:uuid,page:pageSchema,summary:description,parent:uuid.nullable()}),
  z.object({action:z.literal('restore'),doc:uuid,revision:uuid.nullable(),parent:uuid.nullable()}),
@@ -29,7 +30,7 @@ const actions=z.discriminatedUnion('action',[
    decision:z.enum(['review','accepted','changes','declined']),feedback:z.string().trim().max(1200).default('')}),
 ]);
 export type Row={id:string;document_id:string;parent_id:string|null;author_id:string;author_type:'user'|'agent';requested_by:string;
-  state:string;summary:string;review_hash:string;page_json:string;evidence_json:string;created_at:string;restored_from:string|null};
+  state:string;summary:string;review_hash:string;page_json:string;evidence_json:string;created_at:string;restored_from:string|null;article_version?:number|null};
 export type Author={type:'user'|'agent';id:string;requester:string;evidence?:Evidence[]};
 export async function revision(c:SiteContext,doc:Doc,id:string){
   const r=await c.db.prepare('SELECT * FROM content_revisions WHERE id=? AND website_id=? AND document_id=?')
@@ -53,7 +54,7 @@ export async function readContent(c:SiteContext,d:Doc,selected?:string|null){
   const original=pageSchema.parse(JSON.parse(d.original));
   const page=row?pageSchema.parse(JSON.parse(row.page_json)):original;
   const rows=await c.db.prepare(`SELECT r.id,r.parent_id,r.author_type,r.author_id,r.requested_by,r.state,r.summary,
-    r.review_hash,r.created_at,r.restored_from,coalesce(u.display_name,a.label,r.author_id) actor
+    r.review_hash,r.created_at,r.restored_from,r.article_version,coalesce(u.display_name,a.label,r.author_id) actor
     FROM content_revisions r LEFT JOIN users u ON u.id=r.author_id AND r.author_type='user'
     LEFT JOIN site_agents a ON a.id=r.author_id AND a.website_id=r.website_id
     WHERE r.document_id=? AND r.website_id=? ORDER BY r.rowid DESC LIMIT 100`).bind(d.id,c.id).all<Row&{actor:string}>();
@@ -61,7 +62,7 @@ export async function readContent(c:SiteContext,d:Doc,selected?:string|null){
     FROM content_decisions x JOIN content_revisions r ON r.id=x.revision_id JOIN users u ON u.id=x.user_id
     WHERE r.website_id=? AND r.document_id=? ORDER BY x.rowid DESC LIMIT 300`).bind(c.id,d.id).all<Decision&{revision_id:string}>();
   const versions:Version[]=rows.results.map(v=>({id:v.id,parent:v.parent_id,summary:v.summary,author:v.actor,
-    authorType:v.author_type,requestedBy:v.requested_by,restoredFrom:v.restored_from,hash:v.review_hash,createdAt:v.created_at,
+    authorType:v.author_type,requestedBy:v.requested_by,restoredFrom:v.restored_from,articleVersion:v.article_version??undefined,hash:v.review_hash,createdAt:v.created_at,
     state:v.state,feedback:decisions.results.filter(x=>x.revision_id===v.id)}));
   const live=d.live_revision&&d.live_revision!==row?.id?JSON.parse((await revision(c,d,d.live_revision)).page_json):original;
   const {html}=await previewContent(c,d,page);
@@ -69,7 +70,7 @@ export async function readContent(c:SiteContext,d:Doc,selected?:string|null){
     revision:versions.find(v=>v.id===id)??null,versions,changes:changes(live,page),evidence:row?JSON.parse(row.evidence_json):[]};
 }
 export async function writeRevision(c:SiteContext,d:Doc,data:PageData,parent:string|null,summary:string,
-  author:Author={type:'user',id:c.user,requester:c.user},restoredFrom:string|null=null) {
+  author:Author={type:'user',id:c.user,requester:c.user},restoredFrom:string|null=null,articleVersion?:number) {
   if(author.type==='user')requireAccess(c.edit);
   if(parent!==d.head_revision)fail(409,'A newer revision exists. Reload and compare before saving.');
   const page=pageSchema.parse(data), pageJson=JSON.stringify(page);
@@ -78,23 +79,26 @@ export async function writeRevision(c:SiteContext,d:Doc,data:PageData,parent:str
   const {media}=await previewContent(c,d,page);
   const hash=await digest(reviewedInput(d,page,media));
   const id=crypto.randomUUID();
+  const pin=JSON.parse(d.origin_data).blogId ? articleVersion??(parent?(await revision(c,d,parent)).article_version:null) : null;
   const statements=[c.db.prepare(`INSERT INTO content_revisions(id,website_id,document_id,parent_id,author_id,author_type,
-    requested_by,summary,review_hash,page_json,evidence_json,restored_from) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`)
-    .bind(id,c.id,d.id,parent,author.id,author.type,author.requester,summary,hash,pageJson,JSON.stringify(author.evidence??[]),restoredFrom),
+    requested_by,summary,review_hash,page_json,evidence_json,restored_from,article_version) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+    .bind(id,c.id,d.id,parent,author.id,author.type,author.requester,summary,hash,pageJson,JSON.stringify(author.evidence??[]),restoredFrom,pin??null),
     audit(c.db,c.b,author.id,restoredFrom?'content.restore':'content.draft','content_revision',id,
-      {websiteId:c.id,doc:d.id,parent,restoredFrom,hash,requestedBy:author.requester},author.type)];
+      {websiteId:c.id,doc:d.id,parent,restoredFrom,articleVersion:pin??undefined,hash,requestedBy:author.requester},author.type)];
   for(const asset of media.values())statements.push(c.db.prepare(`INSERT INTO media_usages(id,media_asset_id,website_id,usage_type,usage_reference)
     VALUES(?,?,?,?,?)`).bind(crypto.randomUUID(),asset.id,c.id,page.kind==='article'?'blog':'page','revision:'+id));
   try{await c.db.batch(statements);}catch(e){
+    if(String(e).includes('Article preparation is stale'))fail(409,'The article has changed. Prepare the current version from Blog.');
     if(String(e).includes('Stale content head'))fail(409,'Revision changed. Reload the latest version.');throw e;}
   return {id,hash};
 }
-async function article(c:SiteContext,postId:string){
-  const post=await c.db.prepare(`SELECT title,slug,research_json,content_json,stage,updated_at FROM blog_posts
+async function article(c:SiteContext,postId:string,version?:number){
+  const post=await c.db.prepare(`SELECT title,slug,research_json,content_json,draft_version FROM blog_posts
     WHERE website_id=? AND id=? AND stage='review'`).bind(c.id,postId)
-    .first<{title:string;slug:string;research_json:string;content_json:string;updated_at:string}>();
+    .first<{title:string;slug:string;research_json:string;content_json:string;draft_version:number}>();
   if(!post)fail(409,'Move the current article to review before preparing a page');
-  const links=z.array(z.object({url:source})).min(1).max(15).safeParse(JSON.parse(post.research_json).sources);
+  if(version!==undefined&&post.draft_version!==version)fail(409,'The article has changed. Reopen the current version from Blog.');
+  const links=z.array(z.object({url:source.refine(value=>researchUrl(value,true))})).min(1).max(15).safeParse(JSON.parse(post.research_json).sources);
   if(!links.success)fail(422,'Add one to 15 public HTTPS sources before preparing the article.');
   const sources=links.data.map(x=>x.url);
   const article=z.object({body:z.string().trim().min(10).max(100000),metaTitle:z.string().optional(),metaDescription:z.string().optional()}).safeParse(JSON.parse(post.content_json));
@@ -104,17 +108,14 @@ async function article(c:SiteContext,postId:string){
   const prior=await c.db.prepare('SELECT id,origin_data FROM site_documents WHERE website_id=? AND path=?').bind(c.id,path)
     .first<{id:string;origin_data:string}>();
   if(prior&&JSON.parse(prior.origin_data).blogId!==postId)fail(409,'A different page already uses this address');
-  const sections=content.body.split(/\n(?=## )/).map((part,i)=>{
-    const match=part.match(/^## (.{1,180})\r?\n([\s\S]*)$/);
-    return {id:'article-'+i,type:'text' as const,heading:match?.[1]??'Overview',body:match?.[2]??part};
-  });
+  const sections=articleSections(content.body);
   if(!z.array(section).max(42).safeParse(sections).success)
     fail(422,'Split long text using ## headings. Use up to 42 sections with at most 6,000 characters each.');
   const d=prior?await document(c,prior.id):await addDoc(c,await createSource(c,path,post.title,'article',sources,postId));
   const page=pageSchema.parse({...JSON.parse(d.original),title:d.adapter==='wordpress'?post.title:content.metaTitle||post.title,headline:post.title,
     description:content.metaDescription||'',sections,sources});
   await writeRevision(c,d,page,d.head_revision,'Article ready for review',{type:'user',id:c.user,requester:c.user,
-    evidence:sources.map(url=>({source:'Article research',url,observation:'Source selected by the author'}))});
+    evidence:sources.map(url=>({source:'Article research',url,observation:'Source selected by the author'}))},null,post.draft_version);
   return readContent(c,await document(c,d.id));
 }
 export async function content(c:SiteContext){
@@ -160,7 +161,7 @@ export async function content(c:SiteContext){
       return respond(await readContent(c,await addDoc(c,sourceData)),201);
     }
     case 'create':return respond(await readContent(c,await addDoc(c,await createSource(c,op.path,op.title,op.kind,op.sources))),201);
-    case 'article':return respond(await article(c,op.postId),201);
+    case 'article':return respond(await article(c,op.postId,op.version),201);
     case 'block':{
       if(op.block.type==='original')fail(409,'Original sections belong to one page. Save a new block instead.');
       if(JSON.stringify(op.block).length>20000)fail(413,'Reusable block is too large');

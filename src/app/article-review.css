@@ -1,0 +1,85 @@
+.blog-editor .article-tools, .article-history .article-timeline > li, .article-context {
+  display: flex;
+  align-items: center;
+  gap: .65rem;
+  flex-wrap: wrap;
+}
+.blog-editor .article-tools {
+  padding: 1rem clamp(.85rem, 2vw, 1.5rem);
+  border-bottom: 1px solid #dce6e5;
+}
+.blog-editor .article-tools > span { margin-right: auto; font-size: .875rem; color: #425866; }
+.blog-editor .article-tools button, .blog-editor .article-review button {
+  background: white;
+  color: #1c5049;
+  border: 1px solid #becfcc;
+  border-radius: .6rem;
+  padding: .64rem .9rem;
+  min-height: 42px;
+  font-size: .9rem;
+  font-weight: 700;
+  white-space: normal;
+}
+.blog-editor button[aria-pressed="true"],
+.blog-editor button[aria-pressed="true"]:hover { background: #185c54; color: white; border-color: #185c54; }
+.blog-editor :is(button, summary, a):focus-visible { outline: 3px solid #2c6eb2; outline-offset: 3px; }
+.blog-editor .editor-heading p { color: #445966; font-size: .875rem; }
+.article-review {
+  padding: clamp(1rem, 2.25vw, 2rem);
+  color: #233c47;
+  overflow-wrap: anywhere;
+  line-height: 1.58;
+  font-size: 1rem;
+}
+.article-review h3, .article-review h4 { line-height: 1.28; margin: 0 0 .65em; }
+.article-review p { margin: .4rem 0 .9rem; white-space: pre-line; }
+.article-context {
+  background: #eef8f5;
+  border-left: 4px solid #196459;
+  padding: .85rem 1rem;
+  color: #174b44;
+  line-height: 1.45;
+  gap: .3rem 1.25rem;
+  font-size: .92rem;
+}
+.article-context p { margin: 0; flex: 1 0 100%; }
+.article-columns, .article-pair { display: grid; gap: 1.5rem; }
+.article-columns { margin-top: 1.75rem; grid-template-columns: minmax(0, 1fr) minmax(16rem, 32%); }
+.article-page { width: 100%; max-width: 69ch; margin-inline: auto; font-size: 1.0625rem; line-height: 1.75; }
+.article-page h3 { font-size: clamp(1.45rem, 2.1vw, 2rem); color: #142f3a; letter-spacing: -.025em; }
+.article-page h4 { font-size: 1.15em; margin-top: 1.45em; color: #174e49; }
+.article-annotations { font-size: .9rem; color: #465d68; }
+.article-annotations section { border: 1px solid #d9e5e5; border-radius: .75rem; margin-bottom: 1rem; padding: 1rem; }
+.article-annotations ol, .article-annotations ul { padding-left: 1.25rem; }
+.article-annotations li { margin-bottom: .65rem; }
+.article-annotations a { color: #116459; text-decoration: underline; text-underline-offset: .17em; }
+.article-snippet { border-bottom: 1px solid #d9e5e5; margin-bottom: .75rem; }
+.article-snippet strong { display: block; color: #244d91; font-size: 1.12rem; font-weight: 600; line-height: 1.35; }
+.article-review summary { cursor: pointer; color: #115950; padding: .45rem 0; font-weight: 700; }
+.article-history .article-timeline { list-style: none; padding: 0; max-height: 28rem; overflow: auto; }
+.article-history .article-timeline > li { padding: .95rem .5rem; justify-content: space-between; border-bottom: 1px solid #dbe5e5; }
+.article-timeline div { flex: 1 0 min(16rem, 100%); }
+.article-timeline span { display: block; color: #475f6a; font-size: .9rem; }
+.article-selected { margin-top: 1.5rem; }
+.article-compare { margin-top: 1.2rem; }
+.article-pair { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .7rem; margin-bottom: 1rem; }
+.article-pair > div { padding: .9rem; border-radius: .5rem; background: #f3f6f8; border: 1px solid #dbe5e5; }
+.article-pair > div:last-child { background: #eef8f5; }
+.article-pair p { margin-bottom: .1rem; white-space: pre-wrap; }
+.article-selected .article-review { padding-inline: 0; }
+.blog-editor .article-alert { padding: .8rem 1.3rem; color: #822a16; background: #fff3eb; }
+@media (max-width: 960px) {
+  .article-columns { grid-template-columns: minmax(0,1fr); }
+  .article-annotations { max-width: 73ch; margin-inline: auto; width: 100%; }
+}
+@media (max-width: 640px) {
+  .article-pair { grid-template-columns: minmax(0,1fr); }
+  .blog-editor .article-tools > span { flex-basis: 100%; }
+  .blog-editor .article-tools button { flex: 1 1 auto; padding: .6rem .7rem; }
+  .article-page { font-size: 1rem; }
+}
+.article-overlap .article-warning { background: #fff5de; color: #75400a; padding: .75rem; border-radius: .4rem; }
+.article-overlap span, .article-overlap strong { display: block; }
+.article-overlap > span { font-size: .835rem; }
+.article-overlap li strong { color: #75400a; }
+.article-overlap > a { display: inline-block; margin-top: .6rem; }

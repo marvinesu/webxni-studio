@@ -1,4 +1,4 @@
-import {Component,lazy,Suspense,useEffect,useState,type ReactNode} from 'react';
+import {Component,lazy,Suspense,useEffect,useState,useRef,type ReactNode,type RefObject} from 'react';
 import {api,type Workspace,type SessionInfo} from './api';
 import {call,within,errorMessage,type SiteRow} from './live';
 import {Portfolio,SiteSettings,Team,canOwn} from './Portfolio';
@@ -64,7 +64,7 @@ function narrow(w:Workspace,id:string):Workspace{
 }
 const noAccess=<div className="wx wx-empty"><strong>Access restricted</strong><p>Ask an owner for access to this feature.</p></div>;
 
-function SiteWorkspace({site,session,where,go,back,refresh}:{site:SiteRow;session:SessionInfo;where:Destination;go:Go;back:()=>void;refresh:()=>void}){
+function SiteWorkspace({site,session,where,go,back,refresh,leaveGuard}:{leaveGuard:RefObject<(()=>boolean)|null>;site:SiteRow;session:SessionInfo;where:Destination;go:Go;back:()=>void;refresh:()=>void}){
   const [workspace,setWorkspace]=useState<Workspace>();
   const [directory,setDirectory]=useState<Directory>();
   const [editor,setEditor]=useState<EditorState>();
@@ -103,9 +103,9 @@ function SiteWorkspace({site,session,where,go,back,refresh}:{site:SiteRow;sessio
   useEffect(()=>{document.title=site.name+' · WebXNI Studio';},[site.name]);
   const open=(value:EditorState)=>{setEditor(value);go('pages',{doc:value.doc.id});};
   const view=(doc:string,revision?:string)=>go('pages',{doc,revision});
-  async function prepare(postId:string){
+  async function prepare(postId:string,version?:number){
     setError('');
-    try{open(await within<EditorState>(site,'editor',{action:'article',postId}));}
+    try{open(await within<EditorState>(site,'editor',{action:'article',postId,version}));}
     catch(e){setError(errorMessage(e));}
   }
   function content(){
@@ -116,7 +116,7 @@ function SiteWorkspace({site,session,where,go,back,refresh}:{site:SiteRow;sessio
     if(tab==='team')return owner?<Team site={site}/>:noAccess;
     if(!workspace||!directory||loading)return !error&&<p className="wx wx-note" role="status">Opening {site.domain}…</p>;
     if(tab==='media')return <MediaLibrary site={site} edit={edit}/>;
-    if(tab==='blog')return <BlogSection workspace={workspace} selected={where.post} readOnly={!edit} prepare={edit&&directory.adapter&&(directory.adapter!=='static'||directory.layout?.canCreate)?prepare:undefined}/>;
+    if(tab==='blog')return <BlogSection workspace={workspace} leaveGuard={leaveGuard} selected={where.post} readOnly={!edit} prepare={edit&&directory.adapter&&(directory.adapter!=='static'||directory.layout?.canCreate)?prepare:undefined}/>;
     if(tab==='leads')return edit?<>{owner&&<ExistingInbox site={site} compact/>}<LeadsSection workspace={workspace} site={site.id}/></>:noAccess;
     if(tab==='agent')return <Assistant {...{site,directory,owner,edit,view,go}}/>;
     if(tab==='insights')return <Insights {...{site,directory,owner,edit,view,go}} auditId={where.audit}/>;
@@ -161,12 +161,19 @@ export function LiveStudio(){
   const [data,setData]=useState<{session:SessionInfo;sites:SiteRow[]}>();
   const [error,setError]=useState('');
   const [seq,bump]=useState(0);
-  function route(to:Destination,replace=false){navigate(to,replace);setWhere(to);}
+  const leaveGuard=useRef<(()=>boolean)|null>(null);
+  function route(to:Destination,replace=false){
+    if(leaveGuard.current && !leaveGuard.current())return false;
+    navigate(to,replace);setWhere(to);return true;
+  }
   useEffect(()=>{
-    const onBack=()=>setWhere(readLocation());
+    const onBack=()=>{
+      if(leaveGuard.current && !leaveGuard.current()){navigate(where);return;}
+      setWhere(readLocation());
+    };
     window.addEventListener('popstate',onBack);
     return ()=>window.removeEventListener('popstate',onBack);
-  },[]);
+  },[where]);
   useEffect(()=>{
     let mounted=true;
     setError('');
@@ -179,9 +186,9 @@ export function LiveStudio(){
   },[seq]);
   const site=data?.sites.find(x=>x.id===where.site);
   const refresh=()=>bump(n=>n+1);
-  if(data&&site)return <SiteWorkspace key={site.id} site={site} session={data.session} where={where} refresh={refresh}
+  if(data&&site)return <SiteWorkspace key={site.id} site={site} session={data.session} where={where} leaveGuard={leaveGuard} refresh={refresh}
     go={(tab,params)=>route({site:site.id,tab,...params},!!where.doc)}
-    back={()=>{document.title='WebXNI Studio';refresh();route({site:'',tab:'pages'});}}/>;
+    back={()=>{if(route({site:'',tab:'pages'})){document.title='WebXNI Studio';refresh();}}}/>;
   return <div className="wx-portfolio">
     <header><Brand/>{data&&<Account session={data.session}/>}</header>
     <main>

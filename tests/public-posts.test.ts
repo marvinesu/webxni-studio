@@ -79,3 +79,33 @@ it('follows at most five fixed pages and excludes arbitrary off-domain input',as
   },domain);
   expect(pages).toEqual([1,2,3,4,5]);expect(data.rows.length).toBe(100);expect(data.reportedTotal).toBe(120);
 });
+
+it('uses approved site paths and verified same-site WordPress samples for article comparisons without new requests',async()=>{
+  const {refresh,api,sqlite,calls}=fixture();
+  expect((await refresh()).status).toBe(200);
+  const endpoint='businesses/daniels/blog/posts?topics='+site;
+  const scan={websiteId:site,domain,state:'ready',checkedAt:'2026-12-01T00:00:00Z',pages:[
+    {url:'https://'+domain+'/topic-1/',path:'/topic-1/',title:'From discovery'},
+    {url:'https://www.'+domain+'/more-info/',path:'/more-info/',title:'A similar topic'},
+    {url:'https://invalid.example/other/',path:'/other/',title:'Outside site'},
+    {url:'https://'+domain+'/private/',path:'/private/',title:'Non-public'},
+    {url:'https://'+domain+'/wp-admin/',path:'/wp-admin/',title:'Non-public'},
+    {url:'https://'+domain+'/more/?key=example',path:'/more/',title:'Query'},
+  ]};
+  sqlite.prepare('INSERT INTO discovery_reports(id,website_id,requested_by,report) VALUES(?,?,?,?)').run('sample',site,admin,JSON.stringify(scan));
+  const result=await api(endpoint);
+  expect(result.status).toBe(200);
+  const topics=await result.json<import('../src/shared/article-text').TopicIndex>();
+  expect(topics.pages).toHaveLength(3);
+  expect(topics.pages[0]).toMatchObject({path:'/topic-1/',postIds:[1,2],repeatedText:true});
+  expect(topics.pages[1]).toMatchObject({path:'/more-info/',postIds:[],repeatedText:false});
+  expect(JSON.stringify(topics)).not.toMatch(/Outside site|Non-public|Query|Sensitive content|@|secret/);
+  expect((await api(endpoint.replace('daniels/','demo-alpha/'))).status).toBe(404);
+  sqlite.prepare('UPDATE wordpress_public_reports SET checksum=?').run('0'.repeat(64));
+  const old=await (await api(endpoint)).json<import('../src/shared/article-text').TopicIndex>();
+  expect(old.wordpressDate).toBeNull();
+  expect(old.pages[0].postIds).toEqual([]);
+  sqlite.prepare('DELETE FROM site_permissions WHERE website_id=?').run(site);
+  expect((await api(endpoint)).status).toBe(404);
+  expect(calls).toEqual(['/robots.txt','/wp-json/wp/v2/posts']);
+});

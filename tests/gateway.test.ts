@@ -257,6 +257,8 @@ it.each(['openai','anthropic'])('keeps long %s article requests editable and tra
   const blog='businesses/daniels/blog/posts/'+second.result?.articleId;
   const {post:article}=await (await api(blog)).json<{post:import('../src/shared/types').BlogDraft}>();
   expect(article.stage).toBe('draft');
+  expect(article.version).toBe(1);
+  expect(await (await api(blog+'?history=1')).json()).toMatchObject({versions:[{version:1,origin:'agent',editor:null}]});
   expect(article.brief.intent.length).toBeLessThanOrEqual(300);
   expect(article.research.notes).toContain(prompt);
   const urls=['https://danielslockkey.com/','https://danielslockkey.com/locations/'];

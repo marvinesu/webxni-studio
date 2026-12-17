@@ -251,7 +251,7 @@ export function Editor({site,initial,directory,edit,review,owner,onClose,onRelea
             <h3>Revision history</h3>
             {edit&&doc.head&&<button disabled={busy||dirty} className="wx-btn" onClick={()=>void send({action:'restore',revision:null,parent:doc.head},'Source restored to a new draft')}>Restore original as draft</button>}
             {data.versions.map(v=><div className="wx-stack wx-inset" key={v.id}><span className="wx-tag">{v.state}</span>
-              <strong>{v.summary}</strong><small>{time(v.createdAt)} · {v.author}</small>
+              <strong>{v.summary}</strong>{v.articleVersion&&<small>Prepared from Blog version {v.articleVersion}</small>}<small>{time(v.createdAt)} · {v.author}</small>
               <div className="wx-actions"><button className="wx-btn" disabled={busy||rev?.id===v.id} onClick={()=>load(v.id)}>View</button>
               {edit&&v.id!==doc.head&&<button className="wx-btn" disabled={busy||dirty} onClick={()=>void send({action:'restore',revision:v.id,parent:doc.head},'Restored as a new draft')}>Restore as draft</button>}</div>
             </div>)}
