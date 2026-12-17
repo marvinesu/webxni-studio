@@ -1,30 +1,41 @@
-# Real-domain read-only audit
+# Portfolio verification
 
-Checked on 2026-12-16 with public `GET` requests only. No form, API mutation, DNS, repository or Cloudflare setting was changed.
+As of December 17, 2026, the full site list, aliases, repositories and provider state are kept in the protected [Connections by website](https://studio.webxni.com/?tab=coverage) view. Owners can filter and export their own rows. A website record can describe a preview, an unavailable host or a site still awaiting verification. Each entry has one canonical host. An alias, another branch, a duplicate prototype and an older Worker are separate evidence for the same site until an independent business site is confirmed.
 
-## Result
+## Checks and counts
 
-| Domain | Homepage | robots.txt | Declared sitemap |
-| --- | ---: | ---: | ---: |
-| caliviewbuilders.com | 200 | 200 | 200 |
-| caliviewlandscape.com | 200 (redirects to www) | 200 | 200 |
-| cvroofingwaterproofing.com | 200 | 200 | 200 |
-| danielslockkey.com | 200 | 200 | 200 |
-| vmgpaintingnremodelingllc.com | 200 | 200 | 200 |
-| marvinsolis.com | 200 | 200 | 200 |
-| unlockedpros.com | 200 | 200 | 200 |
-| 724locksmithservices.com | 200 | 200 | 200 |
-| 247lockoutpasadena.com | 200 | 200 | 200 |
-| webxni.com | 200 | 200 | 200 |
-| royalchimneysweeprepair.com | 200 | 200 | 200 |
-| gabislocksmithservices.com | not verified | not verified | not verified |
+| Scope | Evidence | Remaining boundary |
+| --- | --- | --- |
+| 37 records | 17 repository-backed entries, 17 WordPress candidates, one preview, one parked domain and one unresolved host | Only 32 domains have an active discovery grant |
+| 32 discoveries | Public reads of the homepage, crawl policy, sitemaps, page signals and media references | Links are candidates. An owner must authorize material to copy to the library |
+| 32 homepage audits | Public HTML plus 64 Chromium desktop and mobile lab reports | A profile is a point-in-time sample. It does not measure field traffic, indexing, sitelinks or AI citations |
+| 15 imported homepages | Source and snapshot hashes checked after reopening the documents in production. The pilot has a structured adapter. The 14 additional layouts have static HTML checks | Static layouts support reviewed proposals. They have no approved live deployment adapter |
+| Nine repository commits | Eight have both a commit and a confirmed deployment in the inventory | Mapping, current authorization, adapter capability and publication approval remain independent |
+| Six other source candidates | An isolated rebuild compared six pages per candidate with public responses. Five sites matched on all six. One differed across all six in a stylesheet reference and an extra CSS rule | Source candidates never set a verified commit or enable a release |
+| Three existing inbox links | Explicit source bindings in production, with separate website and domain checks | Mixed production and preview submissions need a decision before entering the active inbox. Imports never send notifications |
 
-All eleven reachable domains declare a same-site sitemap in `robots.txt`, and every declared sitemap returned HTTP 200 with an XML content type. Several sites intentionally use `/sitemap-index.xml`; a 404 from the conventional `/sitemap.xml` path is therefore not an SEO error.
+## Deployed discovery
 
-`gabislocksmithservices.com` could not be verified from this execution environment because its outbound tunnel returned HTTP 403 before reaching the origin. This result does not prove that the public site is down and should be rechecked from Cloudflare or a normal external network.
+The preview Worker fetched the pilot and two other authorized domains. These were actual Worker requests. A limited identity received denial before and after each temporary site grant.
 
-## Evidence boundary
+| Site | Homepage and robots | Page candidates | Media candidates |
+| --- | --- | ---: | ---: |
+| Daniel’s Lock & Key | 200 and 200 | 58 | 18 |
+| Cali View Landscape | 200 and 200, with the public www redirect | 10 | 12 |
+| WordPress installation | 200 and 200 | 18 | 50 |
 
-This audit confirms public reachability and discoverability files only. It does not establish Google indexing, ranking, search demand, clicks, conversions or Analytics data. Those metrics require an authorized, read-only Search Console/GA4 connection mapped to the exact website.
+The other successful discovery checks used the same scanner with an operator-controlled public GET transport and site-specific records. Consult the stored timestamps and URLs before using the results. Counts vary as a website changes. Check the sitemap declared in robots.txt before treating a missing conventional sitemap as an issue.
 
-The local Cloudflare development runtime also could not make outbound requests through this environment's proxy. Scanner behavior is therefore covered by deterministic unit/integration tests, the panel is covered by a browser UI test, and the public-domain observations above were collected independently from the host network.
+The Gabis crawl policy could not be read through the public transport or the deployed Worker. The scanner stopped without importing pages. This does not establish a public outage. A separate TLS failure, an unconfirmed domain assignment, a parked host and a preview remain outside active discovery. Correct the underlying mapping or access issue, verify the exact hostname and run discovery again. Never weaken a robots restriction or use authenticated administrator pages as scanner input.
+
+## Reproducing source checks
+
+1. Read the canonical hostname, project route, active version weights and GitHub branch. Check the head, tree and matching deployment record. Check a migration branch before choosing a repository's default branch.
+2. When a version lacks a complete source reference, fetch that candidate commit in a separate directory. Verify the lockfile and registry integrity fields. Disable dependency scripts. Build with no credentials, deployment tools, local developer files or network access.
+3. Observe only authorized, crawlable paths. Compare the public response and built HTML using SHA-256. Compare stylesheet contents separately if filenames differ. Record the sample size, exact matches, deviations, version, candidate SHA and check time. The public GET responses used for the exact matches required no HTML normalization.
+4. Keep partial evidence under the inventory's observed fields. An inventory check supersedes a sample when the head, branch or deployed version changes. Preserve the historic audit record. Verify the actual deployment and target independently before marking a release source as confirmed.
+5. Repeat the read-only desktop and mobile checks after a deployment. Check the final URL, canonical, visible content and working route. Use [the testing guide](testing.md) and [the pilot receipt](daniels-pilot-verification.md) for release verification.
+
+## Provider boundaries
+
+Legacy WordPress paths can survive an Astro migration. Classify a WordPress candidate using the current REST index, then verify the credential and capabilities on the exact installation. Public tag identifiers, report emails and responsive pages do not establish Google or Clarity API authorization. Imported historical reports are labeled separately. Use the [owner checklist](morning-authorization-checklist.md) for live connections, property selection and comparison with provider records.

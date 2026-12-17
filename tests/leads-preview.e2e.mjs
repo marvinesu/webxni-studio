@@ -7,7 +7,7 @@ if (!baseUrl) throw new Error('WEBXNI_PREVIEW_URL is required');
 
 const leadName = 'Fictitious Preview Lead';
 const noteText = `Synthetic follow-up note ${Date.now().toString(36)} added through the Leads interface.`;
-const browser = await chromium.launch({ executablePath: '/usr/bin/chromium', headless: true });
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH ?? '/usr/bin/chromium', headless: true });
 
 try {
   const page = await browser.newPage({ viewport: { width: 1440, height: 1200 } });

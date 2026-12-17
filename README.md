@@ -1,94 +1,59 @@
 # WebXNI Studio
 
-WebXNI Studio is the independent management channel for WebXNI-built websites. It edits content through adapters, creates revisions and previews, and publishes approved changes through GitHub. Public websites keep serving their last successful Cloudflare deployment even when Studio is unavailable.
+A private, multi-business CMS for independently hosted websites. Use [Studio](https://studio.webxni.com/) to edit content and review drafts. Use the [protected preview](https://webxni-studio-preview.emarketwizdigit.workers.dev/) for validation with fictional records. Each deployment has its own data, Access application and encrypted credentials.
 
-## MVP included
+## Start with the website
 
-- Business selector with isolated account context.
-- Website editor that stores structured, audited D1 revisions in draft state without touching the live site.
-- Read-only onboarding discovery for registered public domains, including sitemap page inventory, sampled metadata, media references and content signals without claiming Google rankings.
-- Reviewed same-domain image import into the tenant's R2 library, with HTTPS/redirect/type/size validation, required alt text and audit history.
-- Persistent D1 onboarding with separate draft, owner approval and website registration states. Registration does not change DNS or deploy a Worker.
-- Adapter-aware visual block editing for `astro-structured` sites plus structured search preview. Other adapters remain preview-only until an explicit mapping is reviewed.
-- Test-only GitHub fixture workflow that turns an existing revision into a repository-targeted diff, requires exact-revision approval, records simulated publication status and can auditably restore the prior good fixture release.
-- Tenant-scoped media library with validated uploads to R2, D1 metadata, protected previews and recoverable archive.
-- Tenant-scoped blog workspace with persistent D1 ideas, research notes, source URLs, SEO briefs, article content and draft-stage transitions.
-- Tenant-scoped lead inbox with contact detail, pipeline status, assignment, internal notes, protected CSV export and audit events.
-- Tenant-scoped Settings for team access, owner/editor roles, immediate revocation, audited connection management and a test-only OAuth simulator that never handles real credentials.
-- Website, Media, Blog, Leads and Settings areas.
-- Test-only deterministic WebXNI Agent workflow with per-business/website tasks, a server allowlist, exact-proposal human review, revocation and a complete audit trail. It cannot execute or publish.
-- Daniel's read-only integration contract and mock snapshot for a selected-repository GitHub App, minimum Search Console/GA4 scopes and a proposal-only monitoring agent. It contains no provider credentials and enables no live connection.
-- Isolated preview-only GitHub installation-token and Google OAuth callback cores with injected fixture providers, one-time nonce/state, PKCE S256, exact allowlists/scopes and AES-GCM refresh-token storage. They expose no route and contact no provider until real owner authorization and persistent secret/state adapters exist.
-- Initial Daniel's Lock & Key and Cali View Builders manifests.
-- Cloudflare Worker API and Static Assets UI.
-- Initial D1 schema for tenants, websites, revisions, media, blogs, leads, integrations, agent profiles and audit events.
-- SEO keyword monitoring per business and website, with verified-source snapshots for rankings and Search Console metrics.
-- Per-website Search Console and GA4 reporting model with explicit property mappings, separate metric definitions, freshness states and a test-only fixture UI. No real Google grant or credential is stored.
-- Daily background optimizer plus on-demand audits for technical SEO, structured data and AI-agent visibility signals.
-- Worker API tests covering health, tenant isolation, missing businesses and agent proposal mode.
-- `CLAUDE.md` provides durable product, architecture, security and roadmap context for Claude and other coding agents.
+[Connections by website](https://studio.webxni.com/?tab=coverage) shows the authorized portfolio, pending mappings, active imports, analytics status and release prerequisites. Filter by domain, alias or repository. Owners can export the visible rows. **Add website** saves an onboarding draft. An owner approves and registers it. Domain verification and publication checks are separate steps.
 
-## Local development
+| Workspace | Common tasks |
+| --- | --- |
+| Website | Discover pages, review imports, edit sections, compare desktop and mobile, check SEO, run an assistant task and review releases |
+| Media | Upload project photos and videos, describe files, build ordered galleries, inspect sources, archive unused originals and restore them |
+| Blog | Collect sources, prepare an article, move it to review and open the resulting page revision |
+| Leads | Review form or call events, assign work, add notes and see delivery status. Owners can export the scoped inbox |
+| Settings | Manage annual renewal dates, public availability, connections, team permissions, tracking proposals and forms |
 
-```sh
-npm install
-npm run dev
-```
+**Editing a site** starts with its adapter. Select an existing page or inspect an import before saving. Work on a new revision, compare the diff and preview, then request review. A reviewer or owner can accept it or request changes. Restoring an earlier version creates another draft. An owner authorizes a specific release separately.
 
-The Vite/Cloudflare development server starts at `http://localhost:3000`.
+| Adapter | Editing and release boundary |
+| --- | --- |
+| Astro pilot | Structured pages and articles, reusable sections, media, navigation and metadata. Publishing requires the selected-repository GitHub App, a verified target, a successful build and owner approval of the exact commit and artifact. |
+| Public HTML | Only pages passing a lossless layout check. Original slots stay in place. New pages depend on a reusable main layout. Owners can download an accepted change request for a repository review. Live release needs a tested build adapter. |
+| WordPress | Connect a dedicated account on a root HTTPS installation. Edit supported blocks and append approved sections. Check the native draft preview and its actual permalink. Publish rights depend on the account. Use the native editor for unsupported builder content. |
+| Unverified | Discovery requires a registered, authorized domain. Editing and publishing stay unavailable until verified. |
 
-## Validation
+An owner's **Review → Private change request** ZIP contains structured before and after files, differences, a checksum manifest and the exact input to the review hash. Original media are opt-in. Treat the files as private, untrusted data. The archive confers no publishing authority.
+
+## Operate safely
+
+- A Studio pause stops changes, assistant access and scheduled work. A subscription can follow a manually entered domain date. Live maintenance has its own explicit approval. Moving a website to Trash retains its history and clears site credentials. Restore starts paused. Hosting, repositories and DNS stay in place.
+- The [owner checklist](docs/morning-authorization-checklist.md) covers Google, Clarity, GitHub, Hostinger, WordPress, model providers and alerts. Use Settings for credentials. Keep private data out of this repository.
+- The [agent guide](public/agent-guide.md), [OpenAPI 3.1 contract](public/openapi.json) and [Node example](examples/review-site.mjs) describe a site-scoped API. Agents can prepare work for review. Only humans can make release decisions.
+- The [operator runbook](docs/live-integrations-readiness.md) covers deployments, recovery, limits and costs. See [the pilot record](docs/daniels-pilot-verification.md) and [inventory methodology](docs/real-domain-readonly-audit.md) for the evidence and outstanding checks.
+
+## Development
+
+Use Node 24, npm and the checked-in lockfile. No production credential is needed for the build or unit tests.
 
 ```sh
+npm ci
+npm run api:check
+node --test tests/production-inboxes.mjs
 npm run typecheck
 npm test
+npm run build:preview
 npm run build
 ```
 
-Deployed preview UI checks use the system Chromium browser and require an explicit preview URL:
+For a **loopback-only** test workspace, run the following commands from the repository. The database identifier selects the project binding. Keep `--local`. A temporary key works for a single test session. For persistent encrypted local fixtures, reuse a separate local test key outside Git.
 
 ```sh
-WEBXNI_PREVIEW_URL=https://preview.example npm run test:e2e:blog
-WEBXNI_PREVIEW_URL=https://preview.example npm run test:e2e:leads
-WEBXNI_PREVIEW_URL=http://127.0.0.1:3000 npm run test:e2e:media
-WEBXNI_PREVIEW_URL=http://127.0.0.1:3000 npm run test:e2e:settings
-WEBXNI_PREVIEW_URL=http://127.0.0.1:3000 npm run test:e2e:reporting
-WEBXNI_PREVIEW_URL=http://127.0.0.1:3000 npm run test:e2e:publication
-WEBXNI_PREVIEW_URL=http://127.0.0.1:3000 npm run test:e2e:agent
-WEBXNI_PREVIEW_URL=http://127.0.0.1:3000 npm run test:e2e:onboarding
+npx --no-install cf d1 migrations apply 382feecf-e844-455d-9ce7-cc4aee85bf06 --mode settings-test --local
+export WEBXNI_TEST_VAULT_KEY="$(node -p "require('node:crypto').randomBytes(32).toString('base64url')")"
+npm run dev:test -- --port 3100 --strictPort
 ```
 
-## Cloudflare deployment status
+Use `http://127.0.0.1:3100/`. Never expose this test server through a public tunnel. The fixture suite uses `?legacy=1` exclusively in the local test build. See [test instructions](docs/testing.md) for Chromium, Docker, real-service gates and disposable data. `npm run connectors` packages the reviewed [Cloudflare module](integrations/cloudflare/README.md) and [WordPress plugin](integrations/wordpress/webxni-studio-link) for download. Packaging does not install either connector.
 
-The canonical preview is available at:
-
-```text
-https://webxni-studio-preview.emarketwizdigit.workers.dev
-```
-
-Cloudflare now has separate preview and production resources:
-
-- D1: `webxni-studio-preview` and `webxni-studio-production`.
-- R2: `webxni-studio-media-preview` and `webxni-studio-media-production`.
-- Migrations `0001_initial.sql` through `0005_media_library.sql` are applied to both databases.
-- `0006_lead_operations.sql` is applied to preview only while the Leads workflow is validated; production has not changed.
-- Migrations `0007_reporting_integrations.sql` through `0009_agent_fixture_tasks.sql` are applied to preview only; production has not changed.
-- Settings and disconnected provider-reporting reads are live in preview. The mock OAuth simulator, publication fixture mutations and deterministic fixture agent remain unavailable because preview runs with `APP_ENV=development`; no test identity or credential was deployed.
-- Preview mode binds only the preview resources; production mode binds only the production resources.
-- Production is deployed at `studio.webxni.com` behind Cloudflare Access.
-- Cloudflare Access currently allows only the WebXNI administrator account and uses an eight-hour session.
-- The Worker also fails closed in production when Access identity headers or a D1 membership are missing.
-
-The canonical preview was promoted through commit `5b5753e` on December 12, 2026 and verified in Chromium against the deployed Worker. Website drafts and Blog drafts persisted in preview D1; Media, Leads and Settings loaded successfully; the synthetic audit records were removed immediately afterward. The former `foundation-webxni-studio-preview` hostname remains an older deployment and should not be used for current validation.
-
-GitHub App credentials, real Search Console/GA4 grants and verified SERP connections still need to be authorized before remote publishing or external performance insights are enabled. The proposed Google scopes are read-only: `webmasters.readonly` and `analytics.readonly`. The currently connected GitHub account exposes the three Cali View repositories but not the `marvinesu` repositories; this connector is not a substitute for the product's own per-installation GitHub App.
-
-The production optimizer runs daily at `12:17 UTC`. Recommendations are evidence-based and retain their audit history. Optional signals such as `llms.txt` and named AI-crawler policies are presented as opportunities, not guaranteed ranking factors.
-
-Do not add placeholder production IDs or secrets to `wrangler.jsonc`.
-
-## Current safety boundary
-
-Website drafts, blog research/content, SEO monitoring, media uploads and preview lead operations use authenticated mutations with business scoping and audit events. Lead export is limited to owners and WebXNI administrators. Settings enforces server-side owner/admin boundaries; role changes, revocation and connections are audited without returning secret references. The impersonation header, OAuth simulator, reporting fixtures, GitHub fixture adapter and deterministic fixture agent are accepted only when `APP_ENV=test`. The publication fixture derives the repository from the scoped website, permits editors to prepare previews, restricts approval/publication/rollback to owners and administrators, rejects stale or unapproved revisions and preserves the current release after a controlled failure. The agent accepts only local read/preview/draft-proposal tools from a server allowlist, treats prompt/source content only as data, requires an exact proposal digest for review and denies execution even after approval. Blog stages deliberately stop at review. Real model calls, provider tools, GitHub writes and production publishing remain disabled.
-
-Live form intake, notification delivery and retry logs remain unresolved Leads follow-ups. Search Console and GA4 now have a tenant-scoped local fixture adapter and UI, but real OAuth, property discovery, refresh jobs and verified Google data have not started.
+Before changing the authorization, rendering or publishing contract, read [CLAUDE.md](CLAUDE.md).

@@ -30,6 +30,8 @@
     "pretest:wordpress": "npm run connectors",
     "test:wordpress": "node tests/wordpress/run.mjs",
     "audit:browser": "node scripts/browser-audit.mjs",
+    "pretest:browser": "npm run connectors",
+    "test:browser": "node scripts/test-browser.mjs",
     "test:runtime": "node tests/runtime.e2e.mjs",
     "api:generate": "node scripts/agent-openapi.mjs",
     "api:check": "node scripts/agent-openapi.mjs --check"
