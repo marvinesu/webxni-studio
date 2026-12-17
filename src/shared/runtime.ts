@@ -1,0 +1,13 @@
+export type RuntimeKind='wordpress'|'worker';
+export type RuntimeTags={analytics:string;ads:string;clarity:string;meta:string};
+export type RuntimePolicy={paused:boolean;pauseOn:string|null;tags:RuntimeTags};
+export const cleanPolicy=():RuntimePolicy=>({paused:false,pauseOn:null,tags:{analytics:'',ads:'',clarity:'',meta:''}});
+export const hasTags=(tags:RuntimeTags)=>Object.values(tags).some(Boolean);
+export const unavailable=(p:RuntimePolicy,now=new Date())=>p.paused||!!p.pauseOn&&p.pauseOn<=now.toISOString().slice(0,10);
+export type RuntimeLink={host:string;kind:RuntimeKind;version:string;policy:RuntimePolicy;checked:string;
+  publicStatus:number|null;visible:boolean;error:string|null};
+export type RuntimeChange={id:string;purpose:'tracking'|'availability';before:RuntimePolicy;after:RuntimePolicy;
+  fingerprint:string;host:string;created:string;expires:number;createdBy:string;approvedBy:string|null;confirmed:string|null;
+  state:'ready'|'applying'|'confirmed'|'uncertain'|'stale'|'discarded'};
+export type RuntimeSummary={allowed:boolean;paired:RuntimeLink|null;changes:RuntimeChange[]};
+export const tagLabels:Record<keyof RuntimeTags,string>={analytics:'Google Analytics 4',ads:'Google Ads',clarity:'Microsoft Clarity',meta:'Meta Pixel'};

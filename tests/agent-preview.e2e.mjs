@@ -35,7 +35,7 @@ async function createProposal(page, requestText, sourceContent = '') {
 
 try {
   const admin = await browser.newPage({ viewport: { width: 1440, height: 1100 } });
-  await admin.goto(baseUrl, { waitUntil: 'networkidle' });
+  await admin.goto(new URL('/?legacy=1',baseUrl).href, { waitUntil: 'networkidle' });
   await selectBusiness(admin, 'demo-alpha');
   await openAgent(admin);
   await admin.getByLabel('Agent website').selectOption('demo-alpha-main');
@@ -125,7 +125,7 @@ try {
 
   const editorContext = await browser.newContext({ extraHTTPHeaders: { 'x-webxni-test-user-id': 'fixture-agent-editor' } });
   const editor = await editorContext.newPage({ viewport: { width: 1280, height: 900 } });
-  await editor.goto(baseUrl, { waitUntil: 'networkidle' });
+  await editor.goto(new URL('/?legacy=1',baseUrl).href, { waitUntil: 'networkidle' });
   await openAgent(editor);
   const requestC = `Editor proposes a reviewed service introduction ${runKey}`;
   const cardC = await createProposal(editor, requestC);
@@ -147,7 +147,7 @@ try {
 
   const ownerContext = await browser.newContext({ extraHTTPHeaders: { 'x-webxni-test-user-id': 'fixture-agent-owner' } });
   const owner = await ownerContext.newPage({ viewport: { width: 1280, height: 900 } });
-  await owner.goto(baseUrl, { waitUntil: 'networkidle' });
+  await owner.goto(new URL('/?legacy=1',baseUrl).href, { waitUntil: 'networkidle' });
   await openAgent(owner);
   const ownerCard = owner.locator('.agent-task').filter({ hasText: requestC });
   await ownerCard.getByRole('button', { name: 'Approve exact proposal' }).click();

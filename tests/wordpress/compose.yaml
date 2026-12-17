@@ -1,0 +1,52 @@
+x-environment: &wp
+  WORDPRESS_DB_HOST: database
+  WORDPRESS_DB_USER: qa
+  WORDPRESS_DB_NAME: qa
+  WORDPRESS_DB_PASSWORD: ${WP_QA_PASSWORD:?Temporary isolated password required}
+  WORDPRESS_CONFIG_EXTRA: |
+    define('WP_HTTP_BLOCK_EXTERNAL', true);
+    define('DISABLE_WP_CRON', true);
+    define('DISALLOW_FILE_EDIT', true);
+    define('WP_ENVIRONMENT_TYPE', 'local');
+    $$_SERVER['HTTPS']='on';
+    $$_SERVER['SERVER_PORT']='443';
+services:
+  database:
+    image: mariadb:11.4@sha256:a106fece95d9c406df814614fb6c7922df0687a04b38810c794223e12758eca0
+    environment:
+      MARIADB_DATABASE: qa
+      MARIADB_USER: qa
+      MARIADB_PASSWORD: ${WP_QA_PASSWORD:?}
+      MARIADB_RANDOM_ROOT_PASSWORD: '1'
+    healthcheck:
+      test: ['CMD', 'healthcheck.sh', '--connect', '--innodb_initialized']
+      interval: 2s
+      timeout: 5s
+      retries: 15
+    tmpfs: ['/var/lib/mysql']
+  site:
+    image: wordpress:php8.3-apache@sha256:4970ecc8fd82e1372e52efe925e438ab9dbe53059778a1607954802c07cf4b5b
+    depends_on:
+      database:
+        condition: service_healthy
+    environment: *wp
+    healthcheck:
+      test: ["CMD", "test", "-s", "/var/www/html/wp-config.php"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+    volumes: ['wpfiles:/var/www/html']
+  tools:
+    image: wordpress:cli-php8.3@sha256:dbb5ddcecb07aa47c4e016d27fda4d6a070f89f1d2eb5f420e541fb4bb78bb27
+    depends_on:
+      site:
+        condition: service_healthy
+    user: '33:33'
+    volumes: ['wpfiles:/var/www/html']
+    environment: *wp
+    entrypoint: ['tail','-f','/dev/null']
+volumes:
+  wpfiles:
+networks:
+  default:
+    internal: true

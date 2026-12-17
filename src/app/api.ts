@@ -8,14 +8,15 @@ export type Workspace = {
   seoKeywords: SeoKeyword[];
   seoInsights: SeoInsight[];
   leadAssignees: LeadAssignee[];
-  permissions: { leadUpdate: boolean; leadExport: boolean };
+  fixtureMode: boolean;
+  permissions: { owner: boolean; admin: boolean; businessWide: boolean; leadUpdate: boolean; leadExport: boolean };
 };
 
 export type SessionInfo = {
   userId: string;
   email: string;
   displayName: string;
-  memberships: Array<{ role: SettingsRole; businessId: string | null }>;
+  memberships: Array<{ role: SettingsRole; businessId: string | null; websiteId?:string|null }>;
 };
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -30,7 +31,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 export const api = {
   session: () => request<{ session: SessionInfo }>('/api/session'),
   businesses: () => request<{ businesses: Business[] }>('/api/businesses'),
-  workspace: (businessId: string) => request<Workspace>(`/api/businesses/${businessId}/workspace`),
+  workspace: (businessId: string,websiteId?:string) => request<Workspace>(`/api/businesses/${businessId}/workspace`+(websiteId?'?websiteId='+encodeURIComponent(websiteId):'')),
   discoverWebsite: (businessId: string, websiteId: string) =>
     request<{ discovery: SiteOnboardingDiscovery }>(`/api/businesses/${businessId}/websites/${websiteId}/onboarding/discovery`),
   importDiscoveredMedia: (businessId: string, websiteId: string, sourceUrl: string, altText: string) =>
@@ -89,7 +90,7 @@ export const api = {
     }),
   leadExportUrl: (businessId: string) => `/api/businesses/${businessId}/leads/export.csv`,
   settings: (businessId: string) => request<SettingsData>(`/api/businesses/${businessId}/settings`),
-  inviteMember: (businessId: string, input: { name: string; email: string; role: Exclude<SettingsRole, 'webxni_admin'> }) =>
+  inviteMember: (businessId: string, input: { name: string; email: string; websiteId?: string; role: Exclude<SettingsRole, 'webxni_admin'> }) =>
     request<{ member: SettingsMember }>(`/api/businesses/${businessId}/settings/members`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -160,8 +161,9 @@ export const api = {
   rollbackFixtureRelease: (businessId: string, websiteId: string, releaseId: string) =>
     request<PublicationData>(`/api/businesses/${businessId}/websites/${websiteId}/releases/${releaseId}/fixture-rollback`, { method: 'POST' }),
   media: (businessId: string) => request<{ assets: MediaAsset[] }>(`/api/businesses/${businessId}/media`),
-  uploadMedia: (businessId: string, file: File, altText: string) => {
+  uploadMedia: (businessId: string, file: File, altText: string, websiteId:string) => {
     const body = new FormData();
+    body.set('websiteId',websiteId);
     body.set('file', file);
     body.set('altText', altText);
     return request<{ asset: MediaAsset }>(`/api/businesses/${businessId}/media`, { method: 'POST', body });

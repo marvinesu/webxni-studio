@@ -7,3 +7,12 @@ dist/
 *.tsbuildinfo
 .DS_Store
 artifacts/
+
+.dev.vars.*
+.env*
+*.pem
+*.key
+
+public/connectors/
+integrations/clarity/clarity-*.json
+integrations/clarity/studio-websites.json

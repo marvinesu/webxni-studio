@@ -20,7 +20,7 @@ async function selectBusiness(page, businessId) {
 
 try {
   const admin = await browser.newPage({ viewport: { width: 1440, height: 1400 } });
-  await admin.goto(baseUrl, { waitUntil: 'networkidle' });
+  await admin.goto(new URL('/?legacy=1',baseUrl).href, { waitUntil: 'networkidle' });
   await selectBusiness(admin, 'demo-alpha');
   await admin.getByText('Fixture data — not verified Google reporting', { exact: true }).waitFor();
   for (const provider of ['search_console', 'ga4']) {
@@ -80,7 +80,7 @@ try {
 
   const editorContext = await browser.newContext({ extraHTTPHeaders: { 'x-webxni-test-user-id': 'fixture-report-editor' } });
   const editor = await editorContext.newPage();
-  await editor.goto(baseUrl, { waitUntil: 'networkidle' });
+  await editor.goto(new URL('/?legacy=1',baseUrl).href, { waitUntil: 'networkidle' });
   await editor.getByRole('heading', { name: 'Search & Analytics reporting' }).waitFor();
   assert.equal(await editor.getByLabel('Business').inputValue(), 'demo-alpha');
   assert.equal(await editor.locator('.fixture-control').count(), 0, 'Editors may read reports but not mutate fixture state');

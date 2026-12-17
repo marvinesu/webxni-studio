@@ -1,149 +1,41 @@
-# Morning authorization checklist — Daniel's preview
+# Owner connection checklist
 
-Prepared for Marvin's review. Nothing in this checklist has been installed, authorized, connected or deployed.
+Start at [Studio](https://studio.webxni.com/). Use the email allowed by the organization's Access policy. Confirm the correct website and **production** label before saving a credential. Open a separate private application and OAuth client for preview. Do not send passwords, API keys, private keys, JSON files or one-time codes in a chat or a ticket.
 
-## Stop conditions
+## 1. Access and scope
 
-Do not enter an App ID, private key, OAuth client secret, refresh token or model API key until the corresponding callback/token exchange and encrypted secret storage are implemented. Do not install anything on production, select another repository, test a write request, publish, deploy, roll back, change DNS or send a message.
+- Confirm the account in the sidebar. Open a website, check the Administrator or Owner badge, then open Settings → Team & activity. A Cloudflare login alone does not confer a Studio membership.
+- Add only approved team members. Reviewers can read and decide on content without access to leads, publishing or credentials. Editors can draft and work on leads for their assigned site. Owners control the business. Keep owner sign-in in place when testing a restricted identity.
+- If a test service is needed, approve its exact environment, application, role, website and expiry in advance. Test allowed and denied operations and remove the temporary identity, policy and client afterward.
 
-## 1. GitHub App — Daniel's repository read only
+## 2. Google Search Console and Analytics
 
-### Exact requested scope
+1. Open [Google setup in Studio](https://studio.webxni.com/?setup=google&site=daniels-main). In the intended [Google Cloud project](https://console.cloud.google.com/apis/library), enable **Google Search Console API**, **Google Analytics Admin API** and **Google Analytics Data API**.
+2. Configure the consent screen. Grant only `https://www.googleapis.com/auth/webmasters.readonly` and `https://www.googleapis.com/auth/analytics.readonly`. When using a test audience, add the intended account. Testing grants can expire. For durable production use, complete Google's audience and verification requirements for the project.
+3. Create a [Web application OAuth client](https://console.cloud.google.com/auth/clients). Register exactly `https://studio.webxni.com/api/integrations/google/callback`. A separate preview client uses `https://webxni-studio-preview.emarketwizdigit.workers.dev/api/integrations/google/callback`.
+4. In Studio choose the downloaded web client JSON and **Check and save client**, or enter the ID and secret directly. Choose **Continue with Google**, select the account with read access to both services and approve the two requested scopes. Studio uses a one-time state and PKCE. A browser session at Google alone cannot refresh metrics in the Worker.
+5. Open [Connections by website](https://studio.webxni.com/?tab=coverage) and match properties. Check each property and HTTPS stream, especially a shared domain or multiple GA4 properties. Select the right matches and explicitly choose whether to sync daily. A selection expires after 20 minutes. A refresh revalidates access. Unmatched entries remain pending.
+6. Open Website → SEO & insights, sync both services, compare one date range with Google's own reports and check the last sync time. Use **Keyword targets** to check a phrase on a single page. Only the selected period is queried. Search Console average position combines search observations across devices and locations. The target market label is a planning aid.
 
-| Setting | Preview value |
-|---|---|
-| Installation owner | Personal account owner `marvinesu` |
-| Repository access | **Only select repositories** → `daniellock-key` |
-| Repository metadata | Read-only; GitHub includes this mandatory permission |
-| Repository contents | Read-only |
-| Pull requests, actions, checks, deployments, administration, secrets, webhooks | No access |
-| Account/organization permissions | None |
-| Webhook | Inactive |
-| Subscribed events | None; the first proof uses explicit GET requests, so no event is required |
+## 3. GitHub and releases
 
-The owner of the personal account `marvinesu` must create/install the App. If the repository moves to an organization, an organization owner or administrator allowed to manage GitHub App installations must approve it. `marvinesu/daniellock-key` is the repository recorded in the current platform plan; it has not been confirmed as a dedicated preview/test repository. If Marvin wants a separate test repository, that repository must be created and substituted in the contract before any installation.
+In [GitHub setup](https://studio.webxni.com/?setup=github&site=daniels-main) choose **Register with GitHub**. An authorized GitHub account owner creates the private App. Install it using **Only select repositories**, starting with `marvinesu/daniellock-key`. The manifest requests contents and pull requests write, metadata, Actions, checks and statuses read. It requests no webhooks or organization access. The UI also accepts a dedicated existing App with those exact permissions.
 
-### Exact owner UI steps — do not execute yet
+Open Website → Releases and check the live target. A marked-up source, reviewed document, passing repository workflow and preserved build marker must agree. Select an accepted revision only when the files are authorized for the selected repository. A public branch exposes the content and assets immediately. Build review, exact authorization, publication and post-deployment verification are separate steps. The previous pilot approval applies solely to the [recorded release](daniels-pilot-verification.md).
 
-1. GitHub → avatar → **Settings** → **Developer settings** → **GitHub Apps** → **New GitHub App**.
-2. Create a private preview App with a unique name such as `WebXNI Studio Preview Read Only`.
-3. Leave **Request user authorization during installation** off; the first proof needs an installation token, not user identity.
-4. Leave **Webhook → Active** off and select no events.
-5. Under **Repository permissions**, choose only **Contents: Read-only**. Confirm **Metadata: Read-only** and leave every other permission at **No access**.
-6. Under installation availability, limit installation to the owning account.
-7. Install the App using **Only select repositories** and select only `marvinesu/daniellock-key`.
-8. Stop. Do not generate or paste credentials into Studio until preview secret storage and the installation-token exchange are implemented.
+## 4. Hostinger, WordPress and live controls
 
-### Later verification after implementation and approval
+- In [Hostinger setup](https://studio.webxni.com/?setup=hostinger) connect a dedicated token from [hPanel](https://hpanel.hostinger.com/profile/api). Include registrar dates or Agency plans only if authorized. The administrator checks matches, aliases and unregistered sites. New entries go through onboarding. A hosting inventory match alone gives no WordPress editing credentials.
+- In [WordPress setup](https://studio.webxni.com/?setup=wordpress) select the right site, then its exact root hostname. Use a dedicated least-privileged editor and a revocable WordPress **application password** created under its profile. Studio verifies HTTPS, REST API, host, installation and capabilities before showing supported actions. Verify posts, pages, revisions, media rights and the native preview. A WordPress media upload can make an original publicly accessible. Get explicit authorization first.
+- In Settings → Site & renewal, enter a manual annual date or align it with the confirmed domain expiration. Choose automatic Studio pause only if appropriate. The date does not bill the customer or renew a domain. Restore from Trash returns to paused state. Review grants, notifications, schedules and keys before resuming.
+- For live availability or tracking, use Settings → Live site. Install only a reviewed connector through the site's existing deployment or WordPress administrator. Check the downloadable SHA-256, pair the exact host and inspect its policy. Review the proposed differences, consent behavior and recovery path before confirming a change. Hostinger maintenance is a separate option for a uniquely verified WordPress installation. Confirm the expected live state afterward.
 
-- Exchange the App JWT server-side for an installation token without logging either value.
-- `GET /repos/marvinesu/daniellock-key` must return HTTP 200 and the exact `full_name` plus default branch.
-- `GET /repos/marvinesu/daniellock-key/contents/` must return HTTP 200. Read only the manifest or the minimum path required for inventory.
-- Inspect the installation-token permission map server-side: it must equal `metadata: read` and `contents: read` and contain no write permission.
-- Confirm the installed-repository list contains exactly `marvinesu/daniellock-key`.
-- Do **not** verify denial by sending PUT, POST, PATCH or DELETE to the live repository. The permission map is the live proof; isolated tests already deny those methods.
+## 5. Clarity, assistant and leads
 
-Official references checked:
-
-- [Choosing GitHub App permissions](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/choosing-permissions-for-a-github-app)
-- [REST permissions for GitHub Apps](https://docs.github.com/en/rest/authentication/permissions-required-for-github-apps)
-- [Repository contents endpoint](https://docs.github.com/en/rest/repos/contents#get-repository-content)
-
-### Preview versus production
-
-Preview uses its own App/installation and secret references `GITHUB_APP_ID_PREVIEW` and `GITHUB_APP_PRIVATE_KEY_PREVIEW`. Production remains disabled and should later use a separate App/installation plus different secrets. Never reuse the preview private key in production.
-
-Current boundary: a preview-only installation-token exchange is implemented and tested only against injected fixture signer/provider responses. It enforces the installation owner, installation ID, repository ID/name, selected-repository mode, exact read permissions, one-time exchange nonce and a maximum one-hour token lifetime. No real signer, provider transport, secret binding or persistent replay store is wired. Owner action still stops at reviewing the requested scope.
-
-## 2. Google Search Console and GA4 — reporting read only
-
-### Minimum scopes
-
-```text
-https://www.googleapis.com/auth/webmasters.readonly
-https://www.googleapis.com/auth/analytics.readonly
-```
-
-The Analytics Data API and Search Analytics queries use POST for read-only report bodies; method alone does not imply a provider write. Studio still denies account/property mutations and credential reads.
-
-### Exact owner UI steps — do not execute yet
-
-1. Choose or create a Google Cloud project dedicated to **WebXNI Studio Preview**.
-2. Enable Search Console API, Google Analytics Data API and Google Analytics Admin API.
-3. Configure the OAuth consent screen with Marvin as a test user while the integration remains in preview, and review the two scopes above and no others.
-4. Stop. Do not create the Web application OAuth client yet because the preview callback and encrypted refresh-token storage are not implemented.
-
-After implementation, create a preview-only Web application OAuth client using this intended callback:
-
-```text
-https://webxni-studio-preview.emarketwizdigit.workers.dev/api/integrations/google/callback
-```
-
-Production must use a separate OAuth client and secret with this distinct callback:
-
-```text
-https://studio.webxni.com/api/integrations/google/callback
-```
-
-### Property selection after real authorization
-
-- Search Console: call `sites.list`, display only properties accessible to the signed-in account, then Marvin explicitly selects the property for `danielslockkey.com`. Prefer the verified domain property when available, but do not assume its key or permission level.
-- GA4: list accessible properties and let Marvin select the numeric GA4 property for Daniel's. Do not infer it from a tag found in public HTML.
-- Persist only the property key, display label, permission state, last sync and encrypted token reference. Never return tokens to the browser.
-
-### Later verification
-
-- Search Console property listing returns the selected property and permission level.
-- A 28-day Search Analytics read returns a successful response or an honest empty state. Query/page rows are processed only when needed and are not stored by the mock contract.
-- GA4 property lookup and a minimal 28-day `runReport` return a successful response or honest empty state. Store aggregates only; no user-level export.
-- Revocation makes both providers show `revoked` and prevents refresh.
-- Search Console clicks/impressions remain distinct from GA4 users/sessions/key events.
-
-Official references checked:
-
-- [Search Console API authorization](https://developers.google.com/webmaster-tools/v1/how-tos/authorizing)
-- [GA4 runReport authorization scope](https://developers.google.com/analytics/devguides/reporting/data/v1/rest/v1beta/properties/runReport)
-- [OAuth 2.0 security best practices](https://developers.google.com/identity/protocols/oauth2/resources/best-practices)
-
-Current boundary: the callback core is implemented and tested only with `example.test` endpoints, fixture client values and an injected mock token response. It uses five-minute one-time state, PKCE S256, exact scope validation and AES-GCM encryption with context-bound authenticated data. Only encrypted records reach the injected store. No public callback route, real Google transport, Cloudflare secret binding, persistent atomic state/token store, property discovery/mapping or revocation job is wired. The real Search Console and GA4 property IDs remain unresolved owner selections.
-
-## 3. Monitoring agent — read and propose only
-
-Initial allowed tools:
-
-- `read_public_site_health`
-- `read_reporting_summary`
-- `propose_recommendation`
-
-Explicitly denied:
-
-- content or settings writes
-- publish, deploy or rollback
-- GitHub writes
-- credential or secret access
-- shell and browser control
-- email, chat, webhook or other messages
-- autonomous external actions
-
-The mock provider returns only fixture aggregates and a local recommendation. It stores no query-level Search Console rows, GA4 user-level rows, contact details, tokens or model prompts containing secrets. A future provider must use a preview-only secret, fixed model, monthly budget and account-scoped context. Every recommendation remains evidence-linked and requires a human to create any separate draft.
-
-Current owner decisions: provider, model, monthly budget and whether provider retention can be disabled. No API key should be entered until those decisions and server-side secret storage are complete.
-
-## 4. Local evidence prepared
-
-- Contract: `src/worker/integration-readiness.ts`
-- Preview-only exchange/callback core: `src/worker/integration-security.ts`
-- Safe configuration template: `examples/integrations/daniels.readonly.preview.json`
-- Tests: `tests/integration-readiness.test.ts` and `tests/integration-security.test.ts`
-
-The tests allow only Daniel's GitHub metadata/content reads, the two Google reporting scopes and three proposal-only agent tools. They deny GitHub writes, deployments, other repositories, all-repository installations, elevated permissions, excessive token lifetimes, Google credential access, other websites, extra scopes, real/production endpoints, expired or replayed state and every external/action tool. They also verify ciphertext tamper detection and that serialized results contain neither installation nor OAuth tokens. The mock snapshot contains no credentials or personal data.
-
-## Morning decisions required from Marvin
-
-1. Confirm that `marvinesu/daniellock-key` is the only preview repository for the first GitHub proof.
-2. Confirm separate GitHub Apps and secrets for preview versus production.
-3. Identify the Google account that owns or can read Daniel's Search Console and GA4 properties, without sharing its credentials.
-4. After property discovery is implemented, select the exact Search Console property and GA4 property ID.
-5. Choose the monitoring model/provider, retention preference and monthly budget, or keep the mock provider.
-
-Until those decisions and callback/secret components exist, the safe state is disconnected.
+- For one website, open [Cloudflare Analytics setup](https://studio.webxni.com/?setup=cloudflare). Select a website and enter a dedicated token with Zone Read and Analytics Read for its zone. For browser measurements add Account Analytics Read on the owning account. Check the hostnames and dates under SEO & insights. The existing dated reports work without saving this token.
+- For a group of zones, administrators can use [Connections by website](https://studio.webxni.com/?tab=coverage) → **Match Cloudflare zones**. Restrict the token to the intended zones. Check each site and its exact reporting hostnames, choose whether to refresh daily, then connect the selections. The check uses up to 500 active zones and skips existing connections. Choices expire in 20 minutes. Studio encrypts the grant separately per website. A Studio disconnect affects one website and stops its schedule. Revoking the token in Cloudflare affects all websites using it.
+- In [Microsoft Clarity](https://clarity.microsoft.com/projects), select the exact matching project. Use Settings → Data Export to generate its token. Enter the project ID and token in [Clarity setup](https://studio.webxni.com/?setup=clarity). Verify the observed URL and device data. A project email, similar name or script identifier alone cannot prove a mapping. This data connection does not add scripts to a site.
+- For a reviewed Clarity report, follow [the local sign-in guide](../integrations/clarity/README.md). The account reminder under Agency accounts is private to the administrator who saved it.
+- Choose [OpenAI](https://studio.webxni.com/?setup=openai) or [Anthropic](https://studio.webxni.com/?setup=anthropic). For a private site key, supply a dedicated API key, model ID and daily run cap. To share it, use [Agency accounts](https://studio.webxni.com/?tab=coverage&section=agency). Review the domains and billing choice. An empty shared daily limit leaves charges subject to provider limits. The administrator can review usage and withdraw grants separately. Confirm provider billing and applicable data handling before use. In Website → Assistant select the provider, approved facts, voice, restrictions and allowed tools. Begin with one manual audit. Inspect its evidence, request a draft and confirm the diff. Enable only the chosen schedules. External service clients use the [agent guide](../public/agent-guide.md).
+- In Settings → Forms & alerts, connect the relevant signed server source. Use a fictional event in preview. Real call tracking requires a call provider. Choose a team recipient and authorize email separately after verifying the sender domain. Inspect provider delivery before retrying. Review any existing mixed-source queue from Leads. Imported events never trigger alerts.
+- If a site does not need an integration, leave it disconnected. Revoke any unused grant in both Studio and its provider. Confirm that the related scheduled runs have stopped.

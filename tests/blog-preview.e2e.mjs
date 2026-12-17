@@ -6,11 +6,11 @@ if (!baseUrl) throw new Error('WEBXNI_PREVIEW_URL is required');
 
 const slug = process.env.WEBXNI_TEST_SLUG ?? `ui-verification-${Date.now()}`;
 const title = `UI verification ${slug.slice(-13)}`;
-const browser = await chromium.launch({ executablePath: '/usr/bin/chromium', headless: true });
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH ?? '/usr/bin/chromium', headless: true });
 
 try {
   const page = await browser.newPage({ viewport: { width: 1440, height: 1100 } });
-  await page.goto(baseUrl, { waitUntil: 'networkidle' });
+  await page.goto(new URL('/?legacy=1',baseUrl).href, { waitUntil: 'networkidle' });
   await page.getByRole('button', { name: 'Blog' }).click();
   await page.getByRole('button', { name: 'Research a topic' }).click();
 

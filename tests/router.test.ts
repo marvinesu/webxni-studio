@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { handleRequest } from '../src/worker/router';
+import { handleRequest as route, type Env } from '../src/worker/router';
+
+const handleRequest = (req: Request, env: Env = {}) => route(req, { APP_ENV: 'development', ...env });
 
 describe('WebXNI Studio API', () => {
   it('reports health with hardened API headers', async () => {
-    const response = await handleRequest(new Request('https://studio.webxni.com/api/health'));
+    const response = await handleRequest(new Request('http://localhost:3000/api/health'));
     expect(response.status).toBe(200);
     expect(response.headers.get('x-robots-tag')).toBe('noindex,nofollow');
     await expect(response.json()).resolves.toMatchObject({ ok: true, service: 'webxni-studio' });
@@ -11,7 +13,7 @@ describe('WebXNI Studio API', () => {
 
   it('fails closed in production without Cloudflare Access identity headers', async () => {
     const response = await handleRequest(
-      new Request('https://studio.webxni.com/api/businesses'),
+      new Request('http://localhost:3000/api/businesses'),
       { APP_ENV: 'production' },
     );
 
@@ -20,7 +22,7 @@ describe('WebXNI Studio API', () => {
   });
 
   it('isolates workspace data by business', async () => {
-    const response = await handleRequest(new Request('https://studio.webxni.com/api/businesses/daniels/workspace'));
+    const response = await handleRequest(new Request('http://localhost:3000/api/businesses/daniels/workspace'));
     const body = await response.json() as { websites: Array<{ businessId: string }> };
     expect(response.status).toBe(200);
     expect(body.websites.length).toBe(1);
@@ -37,7 +39,7 @@ describe('WebXNI Studio API', () => {
       });
     };
     const response = await handleRequest(
-      new Request('https://studio.webxni.com/api/businesses/daniels/websites/daniels-main/onboarding/discovery'),
+      new Request('http://localhost:3000/api/businesses/daniels/websites/daniels-main/onboarding/discovery'),
       { SITE_FETCH: siteFetch },
     );
     expect(response.status).toBe(200);
@@ -50,19 +52,19 @@ describe('WebXNI Studio API', () => {
     });
 
     const wrongBusiness = await handleRequest(
-      new Request('https://studio.webxni.com/api/businesses/caliview/websites/daniels-main/onboarding/discovery'),
+      new Request('http://localhost:3000/api/businesses/caliview/websites/daniels-main/onboarding/discovery'),
       { SITE_FETCH: siteFetch },
     );
     expect(wrongBusiness.status).toBe(404);
   });
 
   it('rejects unknown businesses', async () => {
-    const response = await handleRequest(new Request('https://studio.webxni.com/api/businesses/not-real/leads'));
+    const response = await handleRequest(new Request('http://localhost:3000/api/businesses/not-real/leads'));
     expect(response.status).toBe(404);
   });
 
   it('keeps agent work in proposal mode', async () => {
-    const response = await handleRequest(new Request('https://studio.webxni.com/api/agent/plan', {
+    const response = await handleRequest(new Request('http://localhost:3000/api/agent/plan', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ businessId: 'daniels', prompt: 'Draft a blog post about residential rekeying.' }),
@@ -73,7 +75,7 @@ describe('WebXNI Studio API', () => {
 
   it('fails closed for fixture agent tasks outside isolated test mode', async () => {
     const read = await handleRequest(
-      new Request('https://studio.webxni.com/api/businesses/daniels/agent/tasks?websiteId=daniels-main'),
+      new Request('http://localhost:3000/api/businesses/daniels/agent/tasks?websiteId=daniels-main'),
       { APP_ENV: 'development' },
     );
     expect(read.status).toBe(403);
@@ -82,14 +84,14 @@ describe('WebXNI Studio API', () => {
     });
 
     const apply = await handleRequest(
-      new Request('https://studio.webxni.com/api/businesses/daniels/agent/tasks/abc/fixture-apply', { method: 'POST' }),
+      new Request('http://localhost:3000/api/businesses/daniels/agent/tasks/abc/fixture-apply', { method: 'POST' }),
       { APP_ENV: 'development' },
     );
     expect(apply.status).toBe(403);
   });
 
   it('does not accept SEO writes when persistent storage is unavailable', async () => {
-    const response = await handleRequest(new Request('https://studio.webxni.com/api/businesses/daniels/seo/keywords', {
+    const response = await handleRequest(new Request('http://localhost:3000/api/businesses/daniels/seo/keywords', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
@@ -106,7 +108,7 @@ describe('WebXNI Studio API', () => {
 
   it('does not run the optimizer through a GET request', async () => {
     const response = await handleRequest(
-      new Request('https://studio.webxni.com/api/businesses/daniels/seo/audit'),
+      new Request('http://localhost:3000/api/businesses/daniels/seo/audit'),
     );
 
     expect(response.status).toBe(405);
@@ -114,7 +116,7 @@ describe('WebXNI Studio API', () => {
 
   it('does not accept website drafts when revision storage is unavailable', async () => {
     const response = await handleRequest(new Request(
-      'https://studio.webxni.com/api/businesses/daniels/websites/daniels-main/revisions',
+      'http://localhost:3000/api/businesses/daniels/websites/daniels-main/revisions',
       {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
@@ -134,7 +136,7 @@ describe('WebXNI Studio API', () => {
 
   it('fails closed for the GitHub fixture adapter outside isolated test mode', async () => {
     const read = await handleRequest(
-      new Request('https://studio.webxni.com/api/businesses/daniels/websites/daniels-main/publication'),
+      new Request('http://localhost:3000/api/businesses/daniels/websites/daniels-main/publication'),
       { APP_ENV: 'development' },
     );
     expect(read.status).toBe(403);
@@ -143,7 +145,7 @@ describe('WebXNI Studio API', () => {
     });
 
     const publish = await handleRequest(
-      new Request('https://studio.webxni.com/api/businesses/daniels/websites/daniels-main/revisions/abc/fixture-publish', {
+      new Request('http://localhost:3000/api/businesses/daniels/websites/daniels-main/revisions/abc/fixture-publish', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ simulateFailure: false }),
@@ -155,7 +157,7 @@ describe('WebXNI Studio API', () => {
 
   it('fails safely when media storage is unavailable', async () => {
     const response = await handleRequest(
-      new Request('https://studio.webxni.com/api/businesses/daniels/media'),
+      new Request('http://localhost:3000/api/businesses/daniels/media'),
     );
 
     expect(response.status).toBe(503);
@@ -164,7 +166,7 @@ describe('WebXNI Studio API', () => {
 
   it('does not accept blog drafts when persistent storage is unavailable', async () => {
     const response = await handleRequest(new Request(
-      'https://studio.webxni.com/api/businesses/daniels/blog/posts',
+      'http://localhost:3000/api/businesses/daniels/blog/posts',
       {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
@@ -186,7 +188,7 @@ describe('WebXNI Studio API', () => {
 
   it('does not allow unsupported blog publication methods', async () => {
     const response = await handleRequest(new Request(
-      'https://studio.webxni.com/api/businesses/daniels/blog/posts/example',
+      'http://localhost:3000/api/businesses/daniels/blog/posts/example',
       { method: 'DELETE' },
     ));
     expect(response.status).toBe(405);
@@ -194,13 +196,13 @@ describe('WebXNI Studio API', () => {
 
   it('fails closed for lead detail and mutations without persistent storage', async () => {
     const detail = await handleRequest(new Request(
-      'https://studio.webxni.com/api/businesses/daniels/leads/lead-test',
+      'http://localhost:3000/api/businesses/daniels/leads/lead-test',
     ));
     expect(detail.status).toBe(503);
     await expect(detail.json()).resolves.toMatchObject({ error: 'Lead storage unavailable' });
 
     const update = await handleRequest(new Request(
-      'https://studio.webxni.com/api/businesses/daniels/leads/lead-test',
+      'http://localhost:3000/api/businesses/daniels/leads/lead-test',
       {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
@@ -210,7 +212,7 @@ describe('WebXNI Studio API', () => {
     expect(update.status).toBe(503);
 
     const note = await handleRequest(new Request(
-      'https://studio.webxni.com/api/businesses/daniels/leads/lead-test/notes',
+      'http://localhost:3000/api/businesses/daniels/leads/lead-test/notes',
       {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
@@ -222,7 +224,7 @@ describe('WebXNI Studio API', () => {
 
   it('does not export leads without persistent storage', async () => {
     const response = await handleRequest(new Request(
-      'https://studio.webxni.com/api/businesses/daniels/leads/export.csv',
+      'http://localhost:3000/api/businesses/daniels/leads/export.csv',
     ));
     expect(response.status).toBe(503);
     await expect(response.json()).resolves.toMatchObject({ error: 'Lead storage unavailable' });
@@ -230,13 +232,13 @@ describe('WebXNI Studio API', () => {
 
   it('fails closed for Settings without persistent storage', async () => {
     const read = await handleRequest(new Request(
-      'https://studio.webxni.com/api/businesses/daniels/settings',
+      'http://localhost:3000/api/businesses/daniels/settings',
     ));
     expect(read.status).toBe(503);
     await expect(read.json()).resolves.toMatchObject({ error: 'Settings storage unavailable' });
 
     const connect = await handleRequest(new Request(
-      'https://studio.webxni.com/api/businesses/daniels/settings/connections/mock_oauth/connect',
+      'http://localhost:3000/api/businesses/daniels/settings/connections/mock_oauth/connect',
       {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
@@ -248,7 +250,7 @@ describe('WebXNI Studio API', () => {
 
   it('requires test authentication storage before impersonating a scoped user', async () => {
     const response = await handleRequest(
-      new Request('https://studio.webxni.com/api/businesses', {
+      new Request('http://localhost:3000/api/businesses', {
         headers: { 'x-webxni-test-user-id': 'fictitious-user' },
       }),
       { APP_ENV: 'test' },
@@ -259,13 +261,13 @@ describe('WebXNI Studio API', () => {
 
   it('fails closed for provider reporting without persistent storage', async () => {
     const read = await handleRequest(new Request(
-      'https://studio.webxni.com/api/businesses/daniels/reporting?websiteId=daniels-main&period=28d',
+      'http://localhost:3000/api/businesses/daniels/reporting?websiteId=daniels-main&period=28d',
     ));
     expect(read.status).toBe(503);
     await expect(read.json()).resolves.toMatchObject({ error: 'Reporting storage unavailable' });
 
     const fixtureMutation = await handleRequest(new Request(
-      'https://studio.webxni.com/api/businesses/daniels/reporting/test-state',
+      'http://localhost:3000/api/businesses/daniels/reporting/test-state',
       {
         method: 'POST',
         headers: { 'content-type': 'application/json' },

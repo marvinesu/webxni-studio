@@ -31,7 +31,7 @@ try {
       contentUrl: '/api/businesses/daniels/media/fixture-import/content',
     } }) });
   });
-  await page.goto(baseUrl, { waitUntil: 'networkidle' });
+  await page.goto(new URL('/?legacy=1',baseUrl).href, { waitUntil: 'networkidle' });
   await page.getByRole('heading', { name: 'Bring a website into Studio' }).waitFor();
 
   await page.getByRole('button', { name: 'Inspect public site' }).click();

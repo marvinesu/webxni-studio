@@ -13,7 +13,7 @@ const accountLabel = 'Fictitious OAuth Workspace';
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH ?? '/usr/bin/chromium', headless: true });
 
 async function openSettings(page) {
-  await page.goto(baseUrl, { waitUntil: 'networkidle' });
+  await page.goto(new URL('/?legacy=1',baseUrl).href, { waitUntil: 'networkidle' });
   await page.getByLabel('Business').selectOption('demo-alpha');
   await page.getByRole('button', { name: 'Settings' }).click();
   await page.getByRole('heading', { name: 'Connections' }).waitFor();
@@ -78,7 +78,7 @@ try {
 
   const ownerContext = await browser.newContext({ extraHTTPHeaders: { 'x-webxni-test-user-id': owner.userId } });
   const ownerPage = await ownerContext.newPage();
-  await ownerPage.goto(baseUrl, { waitUntil: 'networkidle' });
+  await ownerPage.goto(new URL('/?legacy=1',baseUrl).href, { waitUntil: 'networkidle' });
   await openScopedSettings(ownerPage);
   assert.equal(await ownerPage.getByLabel('Business').inputValue(), 'demo-alpha');
   assert.equal(await ownerPage.getByLabel(`Role for ${editorName}`).count(), 0, 'Owners must not see role-change controls');
@@ -92,7 +92,7 @@ try {
 
   const editorContext = await browser.newContext({ extraHTTPHeaders: { 'x-webxni-test-user-id': editor.userId } });
   const editorPage = await editorContext.newPage();
-  await editorPage.goto(baseUrl, { waitUntil: 'networkidle' });
+  await editorPage.goto(new URL('/?legacy=1',baseUrl).href, { waitUntil: 'networkidle' });
   await openScopedSettings(editorPage);
   await editorPage.locator('button').filter({ hasText: 'Team management unavailable' }).waitFor();
   assert.equal(await editorPage.locator('button').filter({ hasText: 'Connect mock OAuth' }).isDisabled(), true);
@@ -110,7 +110,7 @@ try {
 
   const revokedContext = await browser.newContext({ extraHTTPHeaders: { 'x-webxni-test-user-id': owner.userId } });
   const revokedPage = await revokedContext.newPage();
-  const revokedResponse = await revokedPage.goto(baseUrl, { waitUntil: 'networkidle' });
+  const revokedResponse = await revokedPage.goto(new URL('/?legacy=1',baseUrl).href, { waitUntil: 'networkidle' });
   assert.equal(revokedResponse?.status(), 200);
   await revokedPage.getByText('Unable to load this business.').waitFor();
   await revokedPage.getByText('Account access is not assigned').waitFor();
