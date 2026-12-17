@@ -1,3 +1,4 @@
+import {Keywords} from './Keywords';
 import {Impact} from './Impact';
 import type {ImpactRow} from '../shared/impact';
 import {Digests} from './Digests';
@@ -140,6 +141,7 @@ export function Insights({site,directory,edit,owner,go,view,auditId}:WorkProps&{
           </div>;
         })}
       </section>
+      <Keywords {...{site,owner,edit,directory,view,days}}/>
       {metrics&&<Digests site={site} owner={owner} rows={metrics.imports??[]} refresh={()=>bump(n=>n+1)}/>}
       <div className="wx-card wx-stack">
         <h3>Page audit</h3>

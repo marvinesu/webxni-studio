@@ -6,7 +6,7 @@ import {inScope,hostKey} from './public-site';
 import type {Env} from './router';
 import type {Metrics,Numbers} from './measurements';
 const asNumber=(x:unknown)=>Number.isFinite(Number(x))?Number(x):0;
-type Narrow={totalsOnly?:boolean;path?:string};
+type Narrow={totalsOnly?:boolean;path?:string;query?:string};
 const plain=(x:string)=>x.replace(/[\r\n\t]/g,' ').slice(0,170);
 function pathFor(value:string,host:string) {
   try {const url=new URL(value);return inScope(url,host)?plain(url.pathname):null;}catch{return null;}
@@ -24,13 +24,14 @@ export async function searchConsole(env:Env,host:string,property:string,token:st
   const get=async(dimensions:string[])=>remote<{rows?:GscRow[]}>(env,'Search Console',url,{method:'POST',headers:bearer(token),
     body:JSON.stringify({startDate:period.starts,endDate:period.ends,dimensions,type:'web',rowLimit:100,
       dimensionFilterGroups:[{filters:[{dimension:'page',operator:'includingRegex',
-        expression:'^https://(www\\.)?'+hostKey(host).replace(/\./g,'\\.')+suffix}]}]})});
+        expression:'^https://(www\\.)?'+hostKey(host).replace(/\./g,'\\.')+suffix},
+        ...(filter.query?[{dimension:'query',operator:'equals',expression:filter.query}]:[])]}]})});
   const totals=await get([]);
   if(filter.totalsOnly)return {totals:totals.rows?.[0]?gscMetrics(totals.rows[0]):{},segments:[]};
   const breakdown=await get(['page','query','device','country']);
   const segments=(breakdown.rows??[]).flatMap(row=>{
     const path=pathFor(row.keys?.[0]??'',host);
-    if(!path)return [];
+    if(!path||filter.path&&path!==filter.path||filter.query&&row.keys?.[1]!==filter.query)return [];
     return [{path,query:plain(row.keys?.[1]??''),device:plain(row.keys?.[2]??''),country:plain(row.keys?.[3]??''),...gscMetrics(row)}];
   });
   return {totals:totals.rows?.[0]?gscMetrics(totals.rows[0]):{},segments};

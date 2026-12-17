@@ -398,6 +398,10 @@ async function getSeoKeywords(env: Env, businessId: string) {
        SELECT latest.id
        FROM seo_keyword_snapshots latest
        WHERE latest.keyword_id = k.id
+         AND (latest.source <> 'search_console' OR EXISTS (
+           SELECT 1 FROM site_connections conn WHERE conn.website_id=k.website_id AND conn.provider='gsc'
+           AND conn.state<>'disconnected' AND json_extract(conn.public_config,'$.property')=json_extract(latest.details_json,'$.property')
+           AND k.target_url=json_extract(latest.details_json,'$.target')))
        ORDER BY latest.checked_at DESC
        LIMIT 1
      )
@@ -1148,7 +1152,7 @@ async function route(request: Request, env: Env): Promise<Response> {
     if (location.length > 100) return json({ error: 'Location is too long' }, 400);
 
     const website = await env.WEBXNI_DB.prepare(
-      'SELECT id, name, canonical_domain FROM websites WHERE id = ? AND business_id = ?',
+      'SELECT id, name, canonical_domain FROM websites WHERE id = ? AND business_id = ? AND id IN (SELECT id FROM operational_sites)',
     ).bind(body.websiteId, businessId).first<{ id: string; name: string; canonical_domain: string }>();
     if (!website) return json({ error: 'Website not found for this business' }, 404);
 
@@ -1160,10 +1164,12 @@ async function route(request: Request, env: Env): Promise<Response> {
     }
     const canonicalHost = website.canonical_domain.replace(/^www\./, '').toLowerCase();
     const targetHost = targetUrl.hostname.replace(/^www\./, '').toLowerCase();
-    if (targetUrl.protocol !== 'https:' || targetHost !== canonicalHost) {
+    if (targetUrl.protocol !== 'https:' || targetHost !== canonicalHost || targetUrl.username || targetUrl.password || targetUrl.port || targetUrl.hash || targetUrl.search || targetUrl.href.length>2048) {
       return json({ error: 'Target URL must use HTTPS on the selected website domain' }, 400);
     }
 
+    if(await env.WEBXNI_DB.prepare('SELECT 1 FROM seo_keywords WHERE website_id=? LIMIT 1 OFFSET 299').bind(website.id).first())
+      return json({error:'This website already has 300 keyword targets.'},409);
     const id = crypto.randomUUID();
     try {
       await env.WEBXNI_DB.batch([

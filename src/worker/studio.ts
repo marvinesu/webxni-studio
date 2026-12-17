@@ -1,3 +1,4 @@
+import {keywords} from './keywords';
 import {editMediaDetails} from './media';
 import {googlePortfolio} from './google-match';
 import {existingInbox} from './existing-inboxes';
@@ -51,6 +52,7 @@ export async function studio(request:Request,env:Env,session:Session,match:RegEx
     const row=await c.db.prepare('SELECT report FROM discovery_reports WHERE website_id=? ORDER BY rowid DESC LIMIT 1').bind(c.id).first<string>('report');
     return respond({discovery:row?JSON.parse(row):null});
   }
+  if(action==='keywords')return keywords(c);
   if(action==='media-details'&&request.method==='POST')return editMediaDetails(c);
   if(action==='digests'&&request.method==='POST')return importDigests(c);
   if(action==='lab')return lab(c);
