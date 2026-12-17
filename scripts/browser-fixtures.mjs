@@ -151,3 +151,16 @@ export async function seedPriorities(mf){
   await post('agent',{action:'profile',profile:{provider:'anthropic',enabled:true,facts:'',voice:'',restrictions:'',tools:['research','assist','audit']}});
   await post('agent',{action:'run',task:{kind:'audit'}});
 }
+
+export async function seedBuilder(mf){
+  const db=await mf.getD1Database('WEBXNI_DB');
+  const run=(sql,...values)=>db.prepare(sql).bind(...values).run();
+  const id='wp-builder-example',domain='builder.example.org';
+  await run(`INSERT INTO websites(id,business_id,name,canonical_domain,repository_full_name,adapter,status)
+    VALUES(?,'daniels','Garden design',?,'','custom','active')`,id,domain);
+  await run(`INSERT INTO site_inventory(website_id,platform,domain_verified_at) VALUES(?,'wordpress',CURRENT_TIMESTAMP)`,id);
+  await run(`INSERT INTO site_permissions(website_id,authorized_host,authorized_by) VALUES(?,?,'user-webxni-admin')`,id,domain);
+  const response=await mf.dispatchFetch('http://127.0.0.1:3100/api/businesses/daniels/websites/'+id+'/studio/connections',
+    {method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:'wordpress',username:'studio-qa',host:domain,password:'0123456789abcdefghijklmn'})});
+  if(!response.ok)throw Error('Verify WordPress fixture '+response.status+' '+(await response.text()).slice(0,120));
+}

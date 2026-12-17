@@ -1,14 +1,15 @@
-import {useEffect,useState} from 'react';
+import {useEffect,useState,type RefObject} from 'react';
 import type {Directory,EditorState,Proposed} from '../shared/documents';
 import type {DiscoveredMedia,SiteOnboardingDiscovery} from '../shared/types';
 import {api} from './api';
 import {errorMessage,within,time,call,type SiteRow} from './live';
 import {ChevronIcon,ExternalIcon,GlobeIcon} from './icons';
+import {ElementorDrafts} from './ElementorDrafts';
 import {Input} from './Blocks';
 
-type Props={site:SiteRow;edit:boolean;directory:Directory;open:(x:EditorState)=>void;scan?:boolean;go:(tab:string)=>void};
-type WPItem={id:number;title:string;url:string;status:string};
-export function Pages({site,edit,directory,open,scan=false,go}:Props){
+type Props={site:SiteRow;leaveGuard:RefObject<(()=>boolean)|null>;edit:boolean;owner:boolean;review:boolean;directory:Directory;open:(x:EditorState)=>void;scan?:boolean;go:(tab:string)=>void};
+type WPItem={id:number;title:string;url:string;status:string;builder?:boolean};
+export function Pages({site,leaveGuard,edit,owner,review,directory,open,scan=false,go}:Props){
   const [report,setReport]=useState<SiteOnboardingDiscovery|null>(null);
   const [newPage,setNew]=useState(false);
   const [path,setPath]=useState('/'),[custom,setCustom]=useState(false);
@@ -19,6 +20,7 @@ export function Pages({site,edit,directory,open,scan=false,go}:Props){
   const [proposal,setProposal]=useState<{data:Proposed;selector:object}|null>(null);
   const [selection,setSelection]=useState<DiscoveredMedia|null>(null),[alt,setAlt]=useState('');
   const [kind,setKind]=useState('pages'),[batch,setBatch]=useState(1),[wordpress,setWordpress]=useState<{items:WPItem[];more:boolean}|null>(null);
+  const [selectedBuilder,setBuilder]=useState<{page:number}>();
   const wp=directory.adapter==='wordpress';
   const canEdit=edit&&!!directory.adapter;
   const canCreate=canEdit&&(directory.adapter!=='static'||!!directory.layout?.canCreate);
@@ -89,6 +91,8 @@ export function Pages({site,edit,directory,open,scan=false,go}:Props){
           <p>Review sample content, repeated articles and links before connecting an editor.</p></div>
         <a className="wx-btn" href={'/?site='+encodeURIComponent(site.id)+'&tab=insights#wordpress-posts'}>Review public posts</a>
       </div>}
+      {site.platform==='wordpress'&&!!site.authorized&&(edit||review)&&<ElementorDrafts key={site.id} leaveGuard={leaveGuard}
+        site={site} edit={edit} owner={owner} review={review} connected={wp} selected={selectedBuilder}/>}
       {directory.adapter==='static'&&directory.layout&&<details className="wx-inset wx-expand">
         <summary>Page editing available · Drafts and previews</summary>
         <p>Homepage checked {time(directory.layout.checked)}. Each page is checked again before import. Owners can prepare test files from an accepted revision and the matching original HTML. Publication requires a separate, reviewed repository adapter.</p>
@@ -108,7 +112,10 @@ export function Pages({site,edit,directory,open,scan=false,go}:Props){
           <button className="wx-btn" disabled={disabled} onClick={()=>inspectWordPress(1)}>Read WordPress</button>
         </div></div>
         {wordpress?.items.map(x=><div className="wx-row" key={x.id}><div className="wx-grow"><strong>{x.title}</strong><small>{x.url} · {x.status}</small></div>
-          <button className="wx-btn" onClick={()=>inspect({wp:{type:kind,postId:x.id}})}>Review import</button></div>)}
+          {x.builder?(x.status==='publish'&&kind==='pages'?
+            <button className="wx-btn" onClick={()=>setBuilder({page:x.id})}>Open Elementor widgets</button>:
+            <span className="wx-tag">Use the native editor</span>):
+            <button className="wx-btn" onClick={()=>inspect({wp:{type:kind,postId:x.id}})}>Review import</button>}</div>)}
         {wordpress&&<div className="wx-actions"><button className="wx-btn" disabled={batch<2} onClick={()=>inspectWordPress(batch-1)}>Previous</button>
           <span>Page {batch}</span><button disabled={!wordpress.more} className="wx-btn" onClick={()=>inspectWordPress(batch+1)}>Next</button></div>}
       </div>}

@@ -35,6 +35,18 @@ The article history suite checks keyboard-accessible reading and version compari
 
 The Docker test creates a separate project and internal network, installs WordPress, MariaDB and the generated connector, and uses a temporary application password. It checks authenticated import, media, a native draft, release and restoration plus signed availability and consent behavior. It does not use a customer host. Keep the generated QA credentials off disk and out of test logs.
 
+## Test Elementor drafts
+
+Run `npm run test:browser -- elementor` to check the private selection link, keyboard controls, gallery, missing previews, unsaved edits, comparison, explicit owner acknowledgment and verification in a local browser. This suite injects the synthetic transport only on a fictional site inside the disposable harness. The normal test server cannot send native drafts.
+
+For a real isolated WordPress round trip, obtain the official unmodified [Elementor ZIP](https://wordpress.org/plugins/elementor/advanced/) for one of the versions in [the checksum list](../tests/wordpress/elementor-checksums.json). Validate updates against the WordPress.org file checksums before extending this list. These archives are test inputs. Keep customer installations on maintained releases and keep downloaded plugin code outside this repository.
+
+```sh
+WEBXNI_ELEMENTOR_ZIP=/absolute/path/to/elementor.4.4.3.zip npm run test:elementor
+```
+
+Docker Compose uses pinned images, a private network and no published ports. The runner checks the archive hash, builds the draft connector, creates a temporary Editor and posts only fictional content to the isolated installation. It verifies the raw editor lock, media picker, heading, paragraph, image, telephone and button changes, intact formatted content, owner review, original hash and rendered draft. It also checks anonymous access, mismatched requests, duplicate submission, independent native edits, disconnection and stale approvals. Confirm the `WORDPRESS_BUILDER_PASS` line and a successful exit. The project and its test volumes are removed at the end.
+
 ## Test an accepted static layout
 
 Use an isolated checkout and a trusted build of the same site. Never select HTML supplied by a visitor or use a production output directory for testing. A review ZIP is a data record. The separate test build ZIP contains executable site HTML and requires the same handling as source code.

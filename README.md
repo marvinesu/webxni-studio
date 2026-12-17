@@ -23,6 +23,7 @@ Open [Site priorities](https://studio.webxni.com/?tab=priorities) to review lead
 | Astro pilot | Structured pages and articles, reusable sections, media, navigation and metadata. Publishing requires the selected-repository GitHub App, a verified target, a successful build and owner approval of the exact commit and artifact. |
 | Public HTML | Only pages passing a lossless layout check. Original slots stay in place. New pages depend on a reusable main layout. Owners can download an accepted change request for a repository review. Live release needs a tested build adapter. |
 | WordPress | Connect a dedicated account on a root HTTPS installation. Edit supported blocks and append approved sections. Check the native draft preview and its actual permalink. Publish rights depend on the account. Use the native editor for unsupported builder content. |
+| Elementor | Optional [draft connector](docs/elementor-drafts.md) for supported widgets on published pages. Review exact fields in Studio. An owner may authorize a separate private copy. Live edits remain in Elementor. |
 | Unverified | Discovery requires a registered, authorized domain. Editing and publishing stay unavailable until verified. |
 
 An owner's **Review → Private change request** ZIP contains structured before and after files, differences, a checksum manifest and the exact input to the review hash. Original media are opt-in. Treat the files as private, untrusted data. The archive confers no publishing authority.

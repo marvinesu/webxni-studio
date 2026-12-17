@@ -122,7 +122,7 @@ function SiteWorkspace({site,session,where,go,back,refresh,leaveGuard}:{leaveGua
     if(tab==='agent')return <Assistant {...{site,directory,owner,edit,view,go}}/>;
     if(tab==='insights')return <Insights {...{site,directory,owner,edit,view,go}} auditId={where.audit}/>;
     if(tab==='releases')return <Panel><Releases {...{site,directory,owner,view,go}} selected={where.doc}/></Panel>;
-    return <Pages key={tab} site={site} edit={edit} directory={directory} open={open} scan={tab==='discovery'} go={go}/>;
+    return <Pages key={tab} leaveGuard={leaveGuard} site={site} edit={edit} owner={owner} review={review} directory={directory} open={open} scan={tab==='discovery'} go={go}/>;
   }
   if(editor&&directory&&!inactive&&tab==='pages'&&where.doc===editor.doc.id){
     return <Panel><Editor key={editor.doc.id} site={site} directory={directory} initial={editor} edit={edit} review={review} owner={owner}

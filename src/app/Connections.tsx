@@ -230,6 +230,11 @@ export function Connections({site,onUpdate}:{site:SiteRow;onUpdate?:()=>void}){
         <Field label="Username" name="username"/><Field label="Application password" name="password" type="password"/>
         <button className="wx-btn primary">Check access</button>
       </form>
+      {site.platform==='wordpress'&&!!site.authorized&&<div className="wx-inset wx-stack">
+        <strong>Editing an Elementor page?</strong>
+        <p>Prepare changes to supported widgets and preview an unpublished copy with the optional draft connector.</p>
+        <div><a className="wx-btn" href={'/?site='+encodeURIComponent(site.id)+'&tab=pages&builder=1'}>Open Elementor drafts</a></div>
+      </div>}
       {host?.wordpress===1&&<details className="wx-inset">
         <summary>Live maintenance mode · {host.maintenance||'status unknown'}</summary>
         <p>Maintenance mode affects visitors to {site.domain}. It is independent of your Studio subscription.</p>
