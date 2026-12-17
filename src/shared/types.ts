@@ -183,8 +183,19 @@ export type ReportingData = {
 
 export type BlogStage = 'idea' | 'research' | 'draft' | 'review';
 
+export type BlogVersionInfo = {
+  version: number;
+  title: string;
+  stage: BlogStage;
+  origin: 'baseline' | 'agent' | 'user' | 'restored';
+  editor: string | null;
+  restoredFrom: number | null;
+  savedAt: string;
+};
+
 export type BlogDraft = {
   id: string;
+  version?: number;
   businessId: string;
   websiteId: string;
   websiteName: string;

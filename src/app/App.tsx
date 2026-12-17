@@ -1,3 +1,4 @@
+import { ArticleReader, ArticleHistory } from './ArticleReview';
 import { useEffect, useMemo, useState } from 'react';
 import { api, type SessionInfo, type Workspace } from './api';
 import {
@@ -708,7 +709,7 @@ function MediaSection({ business, websites }: { business: Business; websites: Wo
   </>;
 }
 
-export function BlogSection({ workspace, prepare, readOnly=false, selected }: { workspace: Workspace; selected?:string; readOnly?:boolean; prepare?:(id:string)=>void }) {
+export function BlogSection({ workspace, prepare, readOnly=false, selected, leaveGuard }: { workspace: Workspace; leaveGuard?:React.RefObject<(()=>boolean)|null>; selected?:string; readOnly?:boolean; prepare?:(id:string,version?:number)=>void }) {
   const stages: BlogStage[] = ['idea', 'research', 'draft', 'review'];
   const blank = () => ({
     websiteId: workspace.websites[0]?.id ?? '', title: '', slug: '', stage: 'idea' as BlogStage,
@@ -718,11 +719,36 @@ export function BlogSection({ workspace, prepare, readOnly=false, selected }: { 
   const [posts, setPosts] = useState(workspace.drafts);
   const [editingId, setEditingId] = useState<string | 'new' | null>(null);
   const [form, setForm] = useState(blank);
+  const [mode,setMode] = useState<'edit'|'read'|'history'>(readOnly?'read':'edit');
+  const [dirty,setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
 
+  const active = posts.find(post=>post.id===editingId);
+  const domain = workspace.websites.find(site=>site.id===form.websiteId)?.domain || '';
+  const input = {
+    websiteId: form.websiteId, title: form.title, slug: form.slug, stage: form.stage,
+    brief: { audience: form.audience, intent: form.intent, primaryKeyword: form.primaryKeyword, outline: form.outline.split('\n').map((line) => line.trim()).filter(Boolean) },
+    research: { notes: form.researchNotes, sources: form.sources.split('\n').map((line) => line.trim()).filter(Boolean).map((url) => ({ url })) },
+    content: { body: form.body, metaTitle: form.metaTitle, metaDescription: form.metaDescription },
+  };
+
   useEffect(() => {
+    if (!leaveGuard) return;
+    leaveGuard.current = saving || dirty ? canLeave : null;
+    return () => { leaveGuard.current = null; };
+  }, [leaveGuard,dirty,saving]);
+
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = true; };
+    window.addEventListener('beforeunload',warn);
+    return () => window.removeEventListener('beforeunload',warn);
+  }, [dirty]);
+
+  useEffect(() => {
+    setDirty(false);
     setPosts(workspace.drafts);
     setEditingId(null);
     setForm(blank());
@@ -740,7 +766,20 @@ export function BlogSection({ workspace, prepare, readOnly=false, selected }: { 
     window.setTimeout(() => document.getElementById('blog-editor')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 0);
   }
 
+  function canLeave() {
+    return !saving && (!dirty || window.confirm('Discard the unsaved changes to this article?'));
+  }
+
+  function close() {
+    if (!canLeave()) return;
+    setDirty(false);
+    setEditingId(null);
+  }
+
   function openNew() {
+    if (!canLeave()) return;
+    setMode('edit');
+    setDirty(false);
     setForm(blank());
     setEditingId('new');
     setMessage('');
@@ -748,7 +787,9 @@ export function BlogSection({ workspace, prepare, readOnly=false, selected }: { 
     scrollToEditor();
   }
 
-  function openPost(post: BlogDraft) {
+  function openPost(post: BlogDraft, scroll=true) {
+    setMode(readOnly?'read':'edit');
+    setDirty(false);
     setForm({
       websiteId: post.websiteId, title: post.title, slug: post.slug, stage: post.stage,
       audience: post.brief.audience, intent: post.brief.intent, primaryKeyword: post.brief.primaryKeyword,
@@ -759,32 +800,45 @@ export function BlogSection({ workspace, prepare, readOnly=false, selected }: { 
     setEditingId(post.id);
     setMessage('');
     setError('');
-    scrollToEditor();
+    if (scroll) scrollToEditor();
+  }
+
+  function refresh(post: BlogDraft, scroll=true) {
+    setPosts(current=>[post,...current.filter(existing=>existing.id!==post.id)]);
+    openPost(post,scroll);
+  }
+
+  async function restore(version: number) {
+    if (!active || dirty || saving || readOnly) return;
+    if (!window.confirm('Restore version '+version+' as a new private draft? This will reset page review. Your saved versions will remain available.')) return;
+    setError(''); setMessage(''); setSaving(true);
+    try {
+      const {post} = await api.restoreBlogPost(active,version);
+      refresh(post);
+      setMode('history');
+      setMessage('Version '+version+' restored as draft version '+post.version+'. Nothing was published.');
+    } catch(cause) {
+      setError(cause instanceof Error ? cause.message : 'Unable to restore this version');
+    } finally { setSaving(false); }
   }
 
   function update<K extends keyof typeof form>(key: K, value: (typeof form)[K]) {
+    setDirty(true);
     setMessage('');
     setForm((current) => ({ ...current, [key]: value }));
   }
 
   async function save(event: React.FormEvent) {
     event.preventDefault();
-    if (!editingId) return;
+    if (!editingId || saving || readOnly) return;
     setSaving(true);
     setMessage('');
     setError('');
-    const input = {
-      websiteId: form.websiteId, title: form.title, slug: form.slug, stage: form.stage,
-      brief: { audience: form.audience, intent: form.intent, primaryKeyword: form.primaryKeyword, outline: form.outline.split('\n').map((line) => line.trim()).filter(Boolean) },
-      research: { notes: form.researchNotes, sources: form.sources.split('\n').map((line) => line.trim()).filter(Boolean).map((url) => ({ url })) },
-      content: { body: form.body, metaTitle: form.metaTitle, metaDescription: form.metaDescription },
-    };
     try {
       const result = editingId === 'new'
         ? await api.createBlogPost(workspace.business.id, input)
-        : await api.updateBlogPost(workspace.business.id, editingId, input);
-      setPosts((current) => [result.post, ...current.filter((post) => post.id !== result.post.id)]);
-      setEditingId(result.post.id);
+        : await api.updateBlogPost(workspace.business.id, editingId, {...input,version:active?.version});
+      refresh(result.post,false);
       setMessage('Draft saved for this business. Nothing was published.');
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Unable to save this blog draft');
@@ -796,18 +850,31 @@ export function BlogSection({ workspace, prepare, readOnly=false, selected }: { 
   return <><PageHeader eyebrow="Research to publication" title="Blog workspace" description="Turn real customer questions into useful, verified content without inventing business claims." action={!readOnly&&<button className="primary-button" onClick={openNew}><SparkIcon /> Research a topic</button>} />
     {selected&&!posts.some(item=>item.id===selected)&&<div role="status" className="wx wx-note">This article is no longer in this site's draft queue.</div>}
     <div className="blog-board">{stages.map((stage) => <section className="blog-column" key={stage}><header><span>{stage}</span><small>{posts.filter((draft) => draft.stage === stage).length}</small></header>
-      {posts.filter((draft) => draft.stage === stage).map((draft) => <article className="draft-card" key={draft.id}><span className="draft-type">{draft.websiteName}</span><strong>{draft.title}</strong><p>{draft.brief.primaryKeyword || 'SEO brief ready to complete'} · {draft.research.sources.length} sources</p><footer><span>{draft.updatedAt}</span><button onClick={() => openPost(draft)}>Open <ChevronIcon /></button></footer>{stage==='review'&&prepare&&<button className="wx-btn" onClick={()=>prepare(draft.id)}>Prepare page for review</button>}</article>)}
+      {posts.filter((draft) => draft.stage === stage).map((draft) => <article className="draft-card" key={draft.id}><span className="draft-type">{draft.websiteName}</span><strong>{draft.title}</strong><p>{draft.brief.primaryKeyword || 'SEO brief ready to complete'} · {draft.research.sources.length} sources</p><footer><span>{draft.updatedAt}</span><button onClick={() => canLeave() && openPost(draft)}>Open <ChevronIcon /></button></footer>{stage==='review'&&prepare&&<button className="wx-btn" disabled={saving||dirty} onClick={()=>prepare(draft.id,draft.version)}>Prepare page for review</button>}</article>)}
       {posts.filter((draft) => draft.stage === stage).length === 0 && <div className="column-empty">No articles here</div>}
     </section>)}</div>
-    {readOnly&&editingId&&<section className="wx wx-card wx-stack" id="blog-editor">
-      <div className="wx-line"><h2>{form.title}</h2><button className="wx-btn" onClick={()=>setEditingId(null)}>Close</button></div>
-      <p>{form.intent}</p><div style={{whiteSpace:'pre-wrap'}}>{form.body||form.outline}</div>
-      <h3>Sources</h3><p style={{whiteSpace:'pre-wrap'}}>{form.sources||'No sources saved'}</p></section>}
-    {!readOnly&&editingId && <section className="panel website-editor blog-editor" id="blog-editor">
-      <div className="editor-heading"><div><h2>{editingId === 'new' ? 'Research a new topic' : 'Edit blog draft'}</h2><p>Research, SEO brief and article content stay isolated to {workspace.business.name}.</p></div><button className="secondary-button" type="button" onClick={() => setEditingId(null)}>Close</button></div>
+    {editingId && <section className="panel website-editor blog-editor" id="blog-editor">
+      <div className="editor-heading"><div>
+        <h2>{editingId === 'new' ? 'Research a new topic' : readOnly ? 'Review blog draft' : 'Edit blog draft'}</h2>
+        <p>Research, SEO brief and article content stay isolated to {workspace.business.name}.</p>
+      </div><button className="secondary-button" type="button" disabled={saving} onClick={close}>Close</button></div>
+      <div className="article-tools" role="group" aria-label="Article views">
+        <span>{active?.version ? 'Version '+active.version+' · '+active.stage : 'Private draft'}{dirty&&' · Unsaved changes'}</span>
+        {!readOnly&&<button disabled={saving} aria-pressed={mode==='edit'} onClick={()=>setMode('edit')}>Edit draft</button>}
+        <button disabled={saving} aria-pressed={readOnly?mode!=='history':mode==='read'} onClick={()=>setMode('read')}>Reading view</button>
+        {active?.version&&<button disabled={saving} aria-pressed={mode==='history'} onClick={()=>setMode('history')}>Saved versions</button>}
+      </div>
+      {mode==='history'&&active&&<>
+        {message&&<div className="article-context" role="status">{message}</div>}
+        {error&&<div className="article-alert" role="alert">{error}</div>}
+        <ArticleHistory key={active.id+'-'+active.version} post={active} domain={domain} dirty={dirty} busy={saving}
+          restore={readOnly?undefined:restore} reload={refresh}/>
+      </>}
+      {(mode==='read'||(readOnly&&mode==='edit'))&&<ArticleReader post={input} domain={domain} dirty={dirty} businessId={workspace.business.id} websiteId={form.websiteId}/>}
+      {mode==='edit'&&!readOnly&&<>
       <div className="editor-notice"><strong>Draft only</strong><span>{prepare?'Add up to 15 public HTTPS sources. Use ## headings for sections of up to 6,000 characters each. Move to Review and save before preparing the page.':'Save the research and copy here. Connect the website adapter to prepare a reviewed release.'}</span></div>
-      <form className="editor-form blog-form" onSubmit={save}>
-        <label><span>Website</span><select value={form.websiteId} onChange={(event) => update('websiteId', event.target.value)} required>{workspace.websites.map((site) => <option key={site.id} value={site.id}>{site.name}</option>)}</select></label>
+      <form className="editor-form blog-form" onSubmit={save} aria-busy={saving} inert={saving}>
+        <label><span>Website</span><select disabled={editingId!=='new'||saving} value={form.websiteId} onChange={(event) => update('websiteId', event.target.value)} required>{workspace.websites.map((site) => <option key={site.id} value={site.id}>{site.name}</option>)}</select></label>
         <label><span>Stage</span><select value={form.stage} onChange={(event) => update('stage', event.target.value as BlogStage)}>{stages.map((stage) => <option key={stage} value={stage}>{stage}</option>)}</select></label>
         <label className="editor-wide"><span>Article title</span><input value={form.title} onChange={(event) => { const title = event.target.value; update('title', title); if (editingId === 'new') update('slug', title.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 160)); }} minLength={3} maxLength={160} required /></label>
         <label className="editor-wide"><span>Slug</span><input value={form.slug} onChange={(event) => update('slug', event.target.value)} pattern="[a-z0-9]+(?:-[a-z0-9]+)*" maxLength={160} placeholder="article-url-slug" required /></label>
@@ -823,11 +890,12 @@ export function BlogSection({ workspace, prepare, readOnly=false, selected }: { 
         {error && <div className="editor-error" role="alert">{error}</div>}
         {message && <div className="editor-success" role="status"><CheckIcon/><div><strong>Saved safely</strong><span>{message}</span></div></div>}
         <div className="editor-actions">
-          <button className="secondary-button" type="button" onClick={() => setEditingId(null)}>Cancel</button>
-          {message&&prepare&&form.stage==='review'&&editingId!=='new'&&<button className="secondary-button" type="button" onClick={()=>prepare(editingId)}>Prepare saved article</button>}
+          <button className="secondary-button" type="button" onClick={close}>Cancel</button>
+          {message&&prepare&&form.stage==='review'&&editingId!=='new'&&<button className="secondary-button" type="button" onClick={()=>prepare(editingId,active?.version)}>Prepare saved article</button>}
           <button className="primary-button" disabled={saving}>{saving ? 'Saving…' : 'Save draft'}</button>
         </div>
       </form>
+      </>}
     </section>}
   </>;
 }

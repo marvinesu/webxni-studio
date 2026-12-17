@@ -21,12 +21,15 @@ npm run test:wordpress
 To run only a group of screens or provide a locally built Astro pilot, use the following forms. A supplied build needs its matching `studio-build.json`. The runner packages it locally for the display check. A real release also requires upstream CI provenance and the checked artifact digest.
 
 ```sh
+npm run test:browser -- article-history article-review public-posts blog-preview
 npm run test:browser -- connections google-setup hosting google-match
 npm run test:browser -- workspace coverage editor gallery keywords release
 WEBXNI_PILOT_DIST=/absolute/path/to/authorized/build npm run test:browser -- workspace editor gallery release
 ```
 
 The `*-preview` suites cover the older fixture workflows at `?legacy=1`. This route requires local test mode. All other application flows use the current workspace. Tests with provider transports or intercepted responses verify request boundaries and user experience. They do not establish a native OAuth grant, a live property, an actual model call, customer maintenance mode or a sent notification.
+
+The article history suite checks keyboard-accessible reading and version comparison, desktop and narrow layouts, automated accessibility checks, suppression of embedded markup, stale saves from a second tab, restoration and reload. The migration and request tests in `tests/article-history.test.ts` cover scoped reads, simultaneous saves, permission and lifecycle checks, immutable snapshots, stale acceptance and publication locks. They use fictional articles in disposable databases.
 
 The Docker test creates a separate project and internal network, installs WordPress, MariaDB and the generated connector, and uses a temporary application password. It checks authenticated import, media, a native draft, release and restoration plus signed availability and consent behavior. It does not use a customer host. Keep the generated QA credentials off disk and out of test logs.
 

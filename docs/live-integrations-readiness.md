@@ -15,7 +15,7 @@ This runbook describes the protected deployments as of 17 December 2026. The [li
 | External inbox bindings | None | Explicit verified set required |
 | Public publication | Disabled | Subject to adapter, target, approval and owner gates |
 
-Use the additive sequence `0001` through `0032`. Check the last applied name on each database separately. See [agency operations](agency-operations.md) for new permissions, Clarity, public WordPress checks, history and restoration. Production was exported before promotion, restored to a separate SQLite database and checked for integrity and migration compatibility. Retain secure backups and Cloudflare recovery timestamps outside the repository. A Worker rollback does not roll back D1, R2 or third-party actions.
+Use the additive sequence `0001` through `0033`. Check the last applied name on each database separately. See [agency operations](agency-operations.md) for new permissions, Clarity, public WordPress checks, history and restoration. Production was exported before promotion, restored to a separate SQLite database and checked for integrity and migration compatibility. Retain secure backups and Cloudflare recovery timestamps outside the repository. A Worker rollback does not roll back D1, R2 or third-party actions.
 
 ### Identity and encryption
 

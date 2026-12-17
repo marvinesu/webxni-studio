@@ -7,7 +7,7 @@ export type EditorDoc={id:string;path:string;adapter:'astro'|'wordpress'|'static
 export type Evidence={url:string;observation:string;source:string};
 export type Decision={decision:string;feedback:string;user:string;createdAt:string};
 export type Version={id:string;authorType:'agent'|'user';author:string;requestedBy:string;createdAt:string;summary:string;state:string;
-  hash:string;parent:string|null;restoredFrom:string|null;feedback:Decision[]};
+  hash:string;parent:string|null;restoredFrom:string|null;articleVersion?:number;feedback:Decision[]};
 export type EditorState={doc:EditorDoc;page:PageData;original:PageData;editable:Editable;changes:Changes[];evidence:Evidence[];
   versions:Version[];revision:Version|null;html:string};
 export type Directory={layout?:{canCreate:boolean;headingParts:number;checked:string;links:number;fields:number;hero:boolean};documents:EditorDoc[];adapter:'astro'|'wordpress'|'static'|null;blocks:{id:string;label:string;block:SectionData}[]};

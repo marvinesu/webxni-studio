@@ -1,4 +1,4 @@
-import type { AgentFixtureData, AgentFixtureTool, BlogDraft, BlogStage, Business, Lead, LeadAssignee, LeadNote, MediaAsset, PublicationData, ReportingData, ReportingPeriod, ReportingProvider, ReportingState, SeoInsight, SeoKeyword, SettingsData, SettingsMember, SettingsRole, SiteOnboardingDiscovery, Website, WebsiteDraft, WebsiteOnboardingDraft } from '../shared/types';
+import type { AgentFixtureData, AgentFixtureTool, BlogDraft, BlogVersionInfo, BlogStage, Business, Lead, LeadAssignee, LeadNote, MediaAsset, PublicationData, ReportingData, ReportingPeriod, ReportingProvider, ReportingState, SeoInsight, SeoKeyword, SettingsData, SettingsMember, SettingsRole, SiteOnboardingDiscovery, Website, WebsiteDraft, WebsiteOnboardingDraft } from '../shared/types';
 
 export type Workspace = {
   business: Business;
@@ -60,7 +60,20 @@ export const api = {
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(input),
   }),
+  blogTopics: (business:string, site:string) =>
+    request<import('../shared/article-text').TopicIndex>(`/api/businesses/${business}/blog/posts?topics=${encodeURIComponent(site)}`),
+  blogHistory: (business: string, post: string, before?: number) =>
+    request<{versions: BlogVersionInfo[]; before:number|null; current:number}>(
+      `/api/businesses/${business}/blog/posts/${post}?history=1${before?'&before='+before:''}`),
+  blogVersion: (business: string, post: string, version?: number) =>
+    request<{post: BlogDraft}>(`/api/businesses/${business}/blog/posts/${post}${version?'?version='+version:''}`),
+  restoreBlogPost: (post: BlogDraft, restoreVersion: number) =>
+    request<{post: BlogDraft}>(`/api/businesses/${post.businessId}/blog/posts/${post.id}`, {
+      method:'POST', headers:{'content-type':'application/json'},
+      body:JSON.stringify({websiteId:post.websiteId,version:post.version,restoreVersion}),
+    }),
   updateBlogPost: (businessId: string, postId: string, input: {
+    version: number | undefined;
     websiteId: string;
     title: string;
     slug: string;

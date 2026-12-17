@@ -10,7 +10,7 @@ A private, multi-business CMS for independently hosted websites. Use [Studio](ht
 | --- | --- |
 | Website | Discover pages, review imports, edit sections, compare desktop and mobile, check SEO, run an assistant task and review releases |
 | Media | Upload project photos and videos, describe files, build ordered galleries, inspect sources, archive unused originals and restore them |
-| Blog | Collect sources, prepare an article, move it to review and open the resulting page revision |
+| Blog | [Review sources, read copy, compare related pages and restore versions](docs/agency-operations.md#review-a-private-article) before preparing a page for approval |
 | Leads | Review form or call events, assign work, add notes and see delivery status. Owners can export the scoped inbox |
 | Settings | Manage annual renewal dates, public availability, connections, team permissions, tracking proposals and forms |
 

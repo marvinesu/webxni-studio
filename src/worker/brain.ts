@@ -36,7 +36,7 @@ A public WordPress REST post can still have a missing permalink. Sampled posts a
 Tie recommendations to observed evidence, an affected page, a next step and a way to measure the result.
 Shape: {"summary":"up to 350 characters","reason":"up to 1200 characters","recommendations":["1 to 6 strings up to 520 characters"]}.
 For a page add title (up to 160), description (up to 320) and headline (up to 150) matching the page.
-For articles add title, description and body (plain text up to 6000 characters, use ## subheadings). For events also include date as YYYY-MM-DD only if explicitly supplied.`;
+For articles add title, description and body (plain text up to 6000 characters, use ## subheadings and blank lines between paragraphs. Do not use Markdown links, bold formatting or HTML). For events also include date as YYYY-MM-DD only if explicitly supplied.`;
 const redact=(s:string)=>s.replace(/[\w.+-]+@[\w.-]+\.\w+/g,'[email]').replace(/(?:\+?1[ .-]?)?\(?\d{3}\)?[ .-]?\d{3}[ .-]?\d{4}/g,'[phone]');
 export async function localSummary(c:SiteContext,kind:'lead-summary'|'media-summary'):Promise<JobResult>{
   if(kind==='lead-summary'){
