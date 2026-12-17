@@ -17,6 +17,16 @@ Open [Site priorities](https://studio.webxni.com/?tab=priorities) from Websites.
 
 The read-only endpoint `GET /api/portfolio?view=priorities` requires an authenticated administrator or business owner. The server limits results to active sites with current domain permission for that owner. A legacy operator report remains independent of a later provider grant. A disconnected grant hides its own reports. Migration 0034 accepts supplemental, immutable homepage evidence only for an existing operator measurement with exactly matching site, digest, hosts, dates, requests and server errors. Fresh synchronizations extract homepage status codes from the existing path query. A per-day breakdown needs a separate matching dated measurement.
 
+## Review hosting logs
+
+Open **Homepage errors → Review error times**. Under **SEO & insights**, choose seven days. The first line counts requests to `/` across the selected website's approved hosts, including retries, automated clients and methods other than GET. The dated public recheck is a separate HTTP observation. A successful recheck cannot establish uptime over the week.
+
+1. Compare **Origin returned 5xx** with **No origin status**. Search application, hosting, connection or certificate logs for the displayed UTC minute. Convert the timezone if needed. A missing origin code is inconclusive. An HTTP error on POST cannot establish that a contact form was submitted.
+2. Select a UTC day and a status code. The groups combine the same minute, hostname, method and pair of statuses. The highest minute sums all groups within each minute, with the earliest occurrence shown for ties. Only a site's human owners and editors can inspect groups and download its full-week CSV. Keep this file private.
+3. After a reviewed fix, compare error rates for the same hosts and a new complete week. Use signed lead events and independent browser samples separately.
+
+For a connected seven-day sync with reported homepage failures, Studio makes one optional read-only Cloudflare GraphQL request covering seven daily windows. It omits timestamps when a day returns 160 groups, a field is unavailable, a period is incomplete or the estimates disagree. No visitor identifiers, query strings, cookies, referrers, IP addresses, headers or bodies are requested. Migration 0036 links operator observations to both the original report and the response-code digest. Every saved group must match the host scope, period, requests, error totals, codes and available daily totals. Missing optional data does not erase an accepted base report.
+
 ## Share a paid model
 
 1. Verify a dedicated Anthropic or OpenAI key under **Settings → Connections** on a verified website. Only a human agency administrator who connected the key can promote it to an agency account. A private connection initially has a site cap of 1–25 calls per UTC day.
@@ -68,4 +78,4 @@ The owner must confirm the domain to restore. Studio verifies the archive and de
 
 ## Upgrade checks
 
-Apply migrations in order through 0035, with a recovery point for each environment. Keep the private production inbox bindings intact. Verify device and role boundaries in preview and compare deployment hashes before promoting. Run `npm run test:browser -- agency recovery public-posts article-review` and the [full test plan](testing.md). Run `node --test integrations/clarity/review.test.mjs` for the local report filter. An optional `node review.mjs --check` in the installed helper verifies the server handshake without interactive login. Neither a handshake nor a fixture proves a live integration.
+Apply migrations in order through 0036, with a recovery point for each environment. Keep the private production inbox bindings intact. Verify device and role boundaries in preview and compare deployment hashes before promoting. Run `npm run test:browser -- agency recovery public-posts article-review` and the [full test plan](testing.md). Run `node --test integrations/clarity/review.test.mjs` for the local report filter. An optional `node review.mjs --check` in the installed helper verifies the server handshake without interactive login. Neither a handshake nor a fixture proves a live integration.

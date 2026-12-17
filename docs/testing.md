@@ -57,6 +57,10 @@ Use an isolated checkout and a trusted build of the same site. Never select HTML
 4. Check `receipt.json` against Studio, compare the proposed HTML with the source and inspect the media. The `files/` subtree only contains a proposed directory-index page and any referenced Studio media. Keep the archive private. Never open its HTML directly. Review scripts, styling, routing and forms in a disposable copy with outbound network access disabled. Verify structured data, canonical and robots behavior on new routes because the homepage shell can contain page-specific assumptions. A new page must have an unused route and links from relevant pages.
 5. Implement the reviewed source change on a branch. Verify the output again in desktop and mobile, then request approval of the exact commit, checks and recovery procedure. No live deployment adapter, publishing grant or tracking consent is established by an exported file. An old download may be superseded, so recheck acceptance before committing.
 
+## Homepage reliability
+
+Run `npx vitest run tests/home-errors.test.ts tests/domain-evidence.test.ts tests/priorities.test.ts tests/gateway.test.ts` and `npm run test:browser -- priorities traffic`. Verify a valid success with a null GraphQL error field, censored or truncated results, exact aggregate matches, immutable operator evidence, scoped roles, keyboard filters and a full-week CSV even when filters are active. A missing series must preserve the base report. For a real report, match the per-day query to the independent path and response-code measurements. Keep screenshots and provider data outside Git.
+
 ## Remote checks
 
 1. Record environment, current Worker version, migration ledger, effective binding names, candidate commit and CI result. Keep private identifiers and tokens in restricted storage. Test anonymous requests without following redirects. A redirect to Access proves the edge gate only.

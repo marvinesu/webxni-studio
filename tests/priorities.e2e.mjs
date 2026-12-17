@@ -30,6 +30,47 @@ await usePortfolio('priorities',async({page,screens,button})=>{
     });
     return r.violations.map(v=>[v.id,v.nodes.map(n=>n.target)]);
   }),[]);
+  assert.match(evidence,/Origin 5xx · 5/);
+  assert.match(evidence,/09:14 UTC/);
+  await website.getByRole('link',{name:'Review error times'}).click();
+  const period=page.getByRole('combobox',{name:'Reporting period'});
+  const panel=page.locator('#homepage-errors');
+  await panel.getByText(/Highest minute/).waitFor();
+  assert.equal(await period.inputValue(),'7');
+  assert.equal(await panel.locator('summary').evaluate(el=>el===document.activeElement),true);
+  assert.equal(await panel.locator('.wx-hours-row').count(),3);
+  await screens('minutes',panel);
+  await page.evaluate(readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'),'utf8'));
+  assert.deepEqual(await page.evaluate(async()=>{
+    const r=await window.axe.run(document.getElementById('homepage-errors'),{
+      runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21a','wcag21aa','wcag22aa']},
+    });
+    return r.violations.map(v=>[v.id,v.nodes.map(n=>n.target)]);
+  }),[]);
+  const code=panel.getByRole('combobox',{name:'Response code'});
+  await code.selectOption('522');
+  assert.equal(await panel.locator('.wx-hours-row').count(),1);
+  await panel.getByText('No origin status',{exact:true}).last().waitFor();
+  const empty=panel.getByRole('button',{name:/0 errors/}).first();
+  await empty.focus();await page.keyboard.press('Space');
+  await panel.getByText(/No matching records on this date/).waitFor();
+  const event=page.waitForEvent('download');
+  await button('Download full week CSV').click();
+  const download=await event;
+  assert.match(download.suggestedFilename(),/^priorities\.example\.org-homepage-.*\.csv$/);
+  const csv=readFileSync(await download.path(),'utf8');
+  assert.equal(csv.trim().split('\n').length,4);
+  assert.match(csv,/09:14:00Z/);
+  assert.match(csv,/16:23:00Z/);
+  assert(!csv.includes('phone'));
+  await button('Clear filters').click();
+  assert.equal(await panel.locator('.wx-hours-row').count(),3);
+  await period.selectOption('28');
+  await button('Open seven-day report').click();
+  await panel.locator('summary').waitFor();
+  assert.equal(await period.inputValue(),'7');
+  await page.goBack();
+  await website.waitFor();
   await page.reload();
   await website.waitFor();
   assert.equal(await page.getByRole('button',{name:/^Homepage errors/}).getAttribute('aria-pressed'),'true');

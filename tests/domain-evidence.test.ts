@@ -49,6 +49,16 @@ function fixture(){
     const {query,variables:v}=JSON.parse(String(init?.body));
     expect(v.hosts).toEqual([host,'www.'+host]);
     expect(query).not.toContain(key);
+    if(query.includes('query ErrorMinutes')){
+      expect(v.id).toBe(zone);
+      const {starts}=edgeDates(7);
+      const minute=(name:string,code:number,count:number)=>({dimensions:{clientRequestHTTPHost:name,
+        edgeResponseStatus:code,originResponseStatus:code===503?503:0,clientRequestHTTPMethodName:'GET',
+        datetimeMinute:starts+'T15:17:00Z'},count,avg:{sampleInterval:1}});
+      const periods={day0:[minute(host,521,2),minute('www.'+host,521,3),minute(host,503,1)],
+        day1:[],day2:[],day3:[],day4:[],day5:[],day6:[]};
+      return json({data:{viewer:{zones:[periods]}},errors:mode==='hidden'?[{message:key}]:null});
+    }
     const date=mode==='outside'?'2001-01-01':v.start.slice(0,10),avg={sampleInterval:5};
     if(query.includes('query Browser')){
       expect(v.id).toBe(account);
@@ -65,7 +75,7 @@ function fixture(){
     const group=(domain:string,status:number,count:number,path?:string)=>({dimensions:{clientRequestHTTPHost:domain,edgeResponseStatus:status,
       ...(path?{clientRequestPath:path}:{date})},count,avg,sum:{visits:status===200?2:0,edgeResponseBytes:233}});
     const rows=v.paths?[group(host,200,10,mode==='route'?'/bogus/':v.paths[0]),
-      ...(mode==='codes'?[group(host,521,2,'/'),group('www.'+host,521,3,'/'),group(host,503,1,'/'),group(host,500,15,'/services/'),group(host,404,4,'/')]:[])]:
+      ...(['codes','hidden'].includes(mode)?[group(host,521,2,'/'),group('www.'+host,521,3,'/'),group(host,503,1,'/'),...(v.paths.includes('/services/')?[group(host,500,15,'/services/')]:[]),group(host,404,4,'/')]:[])]:
       [group(mode==='host'?'bad.example.org':host,200,100),group('www.'+host,404,3),group(host,503,1)];
     return json({data:{viewer:{zones:[{httpRequestsAdaptiveGroups:rows}]}}});
   };
@@ -271,4 +281,31 @@ it('rolls back a multi-site or individual grant if the operator loses access whi
       expect(sqlite.prepare('SELECT 1 FROM '+table).get()).toBeUndefined();
     }
   }
+});
+
+it('requests extra detail only for a week with errors and keeps normal reporting when the optional query is restricted',async()=>{
+  const {call,db,switchMode,count}=fixture();
+  switchMode('codes');
+  expect((await call('connections',token)).status).toBe(200);
+  expect(await latestCloudflare(db,site,28,undefined,true)).not.toHaveProperty('errorWindows');
+  const first=count(),input={action:'sync',provider:'cloudflare',days:7};
+  expect((await call('measurements',input)).status).toBe(200);
+  expect(count()-first).toBe(first+1);
+  for(const as of [undefined,'mine','read']){
+    const response=await call('measurements?days=7',undefined,as);
+    expect(response.status).toBe(200);
+    const {cloudflare}=await response.json<{cloudflare:CloudReport}>();
+    expect(cloudflare.errorSummary).toMatchObject({originErrors:1,noOriginStatus:5,peakCount:6,minuteCount:1});
+    expect(cloudflare.routes?.errorWindows).toBeUndefined();
+    if(as==='read')expect(cloudflare.errorWindows).toBeUndefined();
+    else expect(cloudflare.errorWindows?.minutes).toHaveLength(3);
+    expect(JSON.stringify(cloudflare)).not.toContain(key);
+  }
+  switchMode('hidden');
+  expect((await call('measurements',input)).status).toBe(200);
+  const report=await latestCloudflare(db,site,7,undefined,true);
+  expect(report?.routes?.homeErrors).toEqual({521:5,503:1});
+  expect(report?.errorWindows).toBeUndefined();
+  expect(report?.errorSummary).toBeUndefined();
+  expect(JSON.stringify(report)).not.toContain(key);
 });

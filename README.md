@@ -4,7 +4,7 @@ A private, multi-business CMS for independently hosted websites. Use [Studio](ht
 
 ## Start with the website
 
-Open [Site priorities](https://studio.webxni.com/?tab=priorities) to review leads, homepage errors, search visibility, speed and articles across your verified sites. [See how the evidence is selected](docs/agency-operations.md#compare-site-priorities) before preparing a request for the assistant.
+Open [Site priorities](https://studio.webxni.com/?tab=priorities) to review leads, homepage errors, search visibility, speed and articles across your verified sites. [See how the evidence is selected](docs/agency-operations.md#compare-site-priorities) before preparing a request for the assistant. From **Homepage errors**, use [Review error times](docs/agency-operations.md#review-hosting-logs) to compare Cloudflare counts with hosting logs and export a private weekly CSV.
 
 [Connections by website](https://studio.webxni.com/?tab=coverage) shows the authorized portfolio, pending mappings, active imports, analytics status and release prerequisites. Filter by domain, alias or repository. Owners can export the visible rows. **Add website** saves an onboarding draft. An owner approves and registers it. Domain verification and publication checks are separate steps.
 

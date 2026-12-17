@@ -2446,6 +2446,45 @@
               ]
             }
           },
+          "errorSummary": {
+            "type": "object",
+            "properties": {
+              "originErrors": {
+                "type": "integer"
+              },
+              "noOriginStatus": {
+                "type": "integer"
+              },
+              "otherOrigin": {
+                "type": "integer"
+              },
+              "peakUtc": {
+                "type": "string"
+              },
+              "peakCount": {
+                "type": "integer"
+              },
+              "minuteCount": {
+                "type": "integer"
+              },
+              "sampled": {
+                "type": "boolean"
+              },
+              "observedAt": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "originErrors",
+              "noOriginStatus",
+              "otherOrigin",
+              "peakUtc",
+              "peakCount",
+              "minuteCount",
+              "sampled",
+              "observedAt"
+            ]
+          },
           "routes": {
             "anyOf": [
               {
@@ -2456,6 +2495,12 @@
                   },
                   "sampled": {
                     "type": "boolean"
+                  },
+                  "homeErrors": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "number"
+                    }
                   },
                   "pages": {
                     "type": "array",

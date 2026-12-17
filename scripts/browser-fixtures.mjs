@@ -139,6 +139,13 @@ export async function seedPriorities(mf){
     if(days===7){
       const counts=JSON.stringify({starts:day(7),ends:day(1),hosts:[domain],codes:{500:5,522:1},requests:600,serverErrors:6,days:{[day(5)]:5,[day(4)]:1}});
       await run('INSERT INTO homepage_error_evidence VALUES(?,?,?,?,?,?)',key,id,hash,counts,await digest(counts),captured);
+      const minutes=[
+        {utc:day(5)+'T09:14:00Z',status:500,origin:500,count:3},
+        {utc:day(5)+'T09:15:00Z',status:500,origin:500,count:2},
+        {utc:day(4)+'T16:23:00Z',status:522,origin:null,count:1}
+      ].map(v=>({...v,method:'GET',host:domain}));
+      const detail=JSON.stringify({starts:day(7),ends:day(1),hosts:[domain],requests:600,serverErrors:6,observedAt:captured,sampled:true,minutes});
+      await run('INSERT INTO homepage_error_windows VALUES(?,?,?,?,?,?,?)',key,id,hash,await digest(counts),detail,await digest(detail),captured);
     }
   }
   await run(`INSERT INTO site_route_checks VALUES(?,?,'/',200,?,'operator')`,id,domain,captured);

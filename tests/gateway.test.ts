@@ -227,7 +227,11 @@ it.each(['openai','anthropic'])('keeps long %s article requests editable and tra
   sqlite.prepare(`INSERT INTO ga4_digests(id,website_id,kind,property,period,received,payload,digest,imported_by,mapping)
     VALUES ('metrics','daniels-main','ga4-period','properties/198765','2026-01-01','2026-01-28',?,'abc','example','google-notice')`).run(JSON.stringify(payload));
   const home=JSON.stringify({hosts:['danielslockkey.com'],days:7,starts:'2025-06-01',ends:'2025-06-07',routes:{sampled:true,
-    pages:[{path:'/',requests:120,serverErrors:5},{path:'/private-label/',requests:500,serverErrors:11}],homeErrors:{522:5}}});
+    pages:[{path:'/',requests:120,serverErrors:5},{path:'/private-label/',requests:500,serverErrors:11}],homeErrors:{522:5},
+    errorWindows:{hosts:['danielslockkey.com'],starts:'2025-06-01',ends:'2025-06-07',requests:120,serverErrors:5,
+      sampled:true,observedAt:'2025-06-08T01:00:00Z',minutes:[
+        {host:'danielslockkey.com',utc:'2025-06-01T04:03:00Z',status:522,method:'GET',origin:null,count:3},
+        {host:'danielslockkey.com',utc:'2025-06-01T04:05:00Z',status:522,method:'HEAD',origin:null,count:2}]}}});
   sqlite.prepare(`INSERT INTO cloudflare_reports VALUES('home','daniels-main','danielslockkey.com','["danielslockkey.com"]',
     'operator','2025-06-01','2025-06-07',7,?,?,'2025-06-08')`).run(home,await digest(home));
   sqlite.exec(`INSERT INTO site_route_checks VALUES('daniels-main','danielslockkey.com','/',200,'2025-06-08','operator')`);
@@ -251,6 +255,9 @@ it.each(['openai','anthropic'])('keeps long %s article requests editable and tra
   const prompt='Verify local claims. '.repeat(30)+'Retain this final instruction.';
   const task={kind:'assist',purpose:'article',path:'/',sources:['/locations/'],prompt};
   const identity=await issue(['analytics:read','research:run','model:run','draft:write']);
+  const analysis=await (await identity.call(route+'/analytics?days=7')).json();
+  expect(analysis).toMatchObject({cloudflare:{errorSummary:{peakUtc:'2025-06-01T04:03:00Z',peakCount:3,noOriginStatus:5}}});
+  expect(JSON.stringify(analysis)).not.toMatch(/errorWindows|04:05:00|minutes|leads/);
   const first=await (await identity.call(route+'/jobs',task)).json<Job>();
   expect(first.state,first.error??'').toBe('completed');
   expect(prompts[0]).toContain('Serving the local area');
@@ -258,14 +265,15 @@ it.each(['openai','anthropic'])('keeps long %s article requests editable and tra
   const summary=JSON.parse(provider==='openai'?message.input:message.messages[0].content).data.pages[1];
   expect(summary.phoneLinks).toEqual({links:1,inspected:1,compared:1,placeholders:0,mismatches:1});
   expect(prompts[0]).not.toMatch(/0161|0197|labelEnding|targetEnding/);
-  expect(prompts[0]).not.toMatch(/2026-01-28|http522|2025-06-07|2025-06-08/);
+  expect(prompts[0]).not.toMatch(/2026-01-28|http522|2025-06-07|2025-06-08|peakMinuteUTC|04:03:00/);
   const second=await (await post({action:'run',task:{...task,useHistory:true}})).json<Job>();
   expect(second.state,second.error??'').toBe('completed');
   expect(prompts[1]).toContain('2026-01-28');
   expect(prompts[1]).not.toMatch(/198765|No external labels|support@example|example-fake-secret/);
   expect(prompts[1]).toContain('http522');
   expect(prompts[1]).toContain('2025-06-08');
-  expect(prompts[1]).not.toContain('private-label');
+  expect(prompts[1]).toContain('2025-06-01T04:03:00Z');
+  expect(prompts[1]).not.toMatch(/private-label|04:05:00|errorWindows/);
   expect(second.result?.evidence).toContainEqual(expect.objectContaining({source:'GA4 · historical report'}));
   expect(second.result?.evidence?.at(-1)?.source).toContain('single independent HTTP check');
   const blog='businesses/daniels/blog/posts/'+second.result?.articleId;

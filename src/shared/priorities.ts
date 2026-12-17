@@ -1,6 +1,7 @@
+import type {ErrorSummary} from './home-errors';
 export type HomeSample={
   starts:string; ends:string; sampled:boolean; requests:number; serverErrors:number;
-  codes:Record<string,number>|null; peak:{date:string; count:number}|null;
+  errorSummary?:ErrorSummary;codes:Record<string,number>|null; peak:{date:string; count:number}|null;
 };
 export const publicChecks=['indexing','robots-conflict','visible-text','response-policy','form-transport','delivery','phone-routing'] as const;
 export type SiteSignals={

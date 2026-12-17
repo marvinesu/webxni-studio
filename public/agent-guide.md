@@ -81,6 +81,7 @@ Use actual entries from the site response in `sources`. For `research` or `assis
 | `article` | `draft:write` and enabled draft tool. Creates a sourced Blog draft. |
 | `page` or `event` | `draft:write`, `site:read`, enabled draft tool, current `doc` and `parent`. Events need an explicit ISO date in the facts or prompt and a verified contact link. |
 | `leads` | `leads:summary` and enabled lead summary tool. Counts only. |
+| `media` | `media:read` and enabled media inventory tool. Counts only. |
 
 A lead summary can include signed call outcomes, form receipts, lead stages and notification states for the past 28 days. These counts can overlap. A phone-link click is not a verified call. A missing feed cannot establish that demand was zero. Messages and contact details stay private.
 
@@ -88,8 +89,9 @@ For a WordPress website, the optional `publicPosts` entry in `GET /analytics` re
 
 For Cloudflare, keep the returned `hosts` and complete UTC period with every estimate. `origin: "operator"` indicates a one-time capture. `connection` uses an owner-supplied token. The reports are independent of Google, Clarity and the Chromium lab. Edge traffic can include automation. Page-load beacons and Web Vitals use separate samples. Missing browser data does not represent zero visits. Use the good, needs-improvement and poor counts for one metric at a time. Never add daily or path estimates to the totals from a separate query. A site-wide 404 count alone does not establish a broken link. Compare errors on discovered routes with the independently dated public `checks` before proposing changes.
 
+In `GET /analytics?days=7`, `cloudflare.routes.homeErrors` can show HTTP 5xx counts for the homepage. When the optional minute groups match, `cloudflare.errorSummary` gives request counts with an origin 5xx, no reported origin code or another origin status. The peak is the earliest UTC minute with the highest total across the approved hostnames. `minuteCount` counts distinct minutes with observations. Never use it to estimate the length of an outage or the number of lost leads. Only the summary is shared through the gateway. The opt-in history for a model request can include these totals and the peak minute.
+
 Leave `useHistory` omitted or false unless you are allowed to send historical aggregates to the model. When enabled, data includes the latest imported totals per report type with dates and the latest 28-day Cloudflare traffic and browser estimates, when available. No original emails, property identifiers or individual page labels are included in those aggregates. Do not infer current traffic from historical reports.
-| `media` | `media:read` and enabled media inventory tool. Counts only. |
 
 ## Media and browser checks
 
