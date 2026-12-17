@@ -7,6 +7,7 @@ import {editMediaDetails} from './media';
 import {cloudflarePortfolio} from './cloudflare-match';
 import {googlePortfolio} from './google-match';
 import {existingInbox} from './existing-inboxes';
+import {priorities} from './priorities';
 import {coverage} from './coverage';
 import {importDigests} from './digests';
 import {lab} from './lab';
@@ -32,6 +33,10 @@ export const studioRoute=/^\/api\/businesses\/([a-z0-9-]+)\/websites\/([a-z0-9-]
 
 export async function studio(request:Request,env:Env,session:Session,match:RegExpMatchArray|null) {
   if(!match) {
+    if(new URL(request.url).searchParams.get('view')==='priorities'){
+      if(request.method!=='GET')fail(405,'Priorities are read only.');
+      return priorities(env,session);
+    }
     if(new URL(request.url).searchParams.get('view')==='models')return sharedModelSettings(request,env,session);
     if(request.method==='POST'){
       if(new URL(request.url).searchParams.get('view')==='cloudflare')return cloudflarePortfolio(request,env,session);

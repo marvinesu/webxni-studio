@@ -84,7 +84,7 @@ export function Portfolio({sites,session,open,refresh,coverage,deleted,onDeleted
   return <div className="wx wx-stack">
     <div className="wx-line wx-pagehead"><div><h1>{filter==='deleted'?'Deleted websites':'Websites'}</h1>
       <p>{filter==='deleted'?'Choose a record to review recovery options. Restored sites start paused.':'Find a business, review its connections and open the site workspace.'}</p></div>
-      {owner&&<div className="wx-actions"><button className="wx-btn" onClick={coverage}>Connections by website</button><button className="wx-btn primary" onClick={()=>setAdd(true)}>＋ Add website</button></div>}</div>
+      {owner&&<div className="wx-actions"><a className="wx-btn" href="/?tab=priorities">Site priorities</a><button className="wx-btn" onClick={coverage}>Connections by website</button><button className="wx-btn primary" onClick={()=>setAdd(true)}>＋ Add website</button></div>}</div>
     {filter!=='deleted'&&<div className="wx-stats">
       <div><small>Sites on file</small><strong>{count.length}</strong><small>{current.length-count.length} parked or preview</small></div>
       <div><small>WordPress</small><strong>{current.filter(x=>x.platform==='wordpress').length}</strong><small>REST detected or confirmed</small></div>

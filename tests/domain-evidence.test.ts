@@ -64,7 +64,8 @@ function fixture(){
     if(mode==='error')return json({errors:[{message:'leak '+key}],data:null});
     const group=(domain:string,status:number,count:number,path?:string)=>({dimensions:{clientRequestHTTPHost:domain,edgeResponseStatus:status,
       ...(path?{clientRequestPath:path}:{date})},count,avg,sum:{visits:status===200?2:0,edgeResponseBytes:233}});
-    const rows=v.paths?[group(host,200,10,mode==='route'?'/bogus/':v.paths[0])]:
+    const rows=v.paths?[group(host,200,10,mode==='route'?'/bogus/':v.paths[0]),
+      ...(mode==='codes'?[group(host,521,2,'/'),group('www.'+host,521,3,'/'),group(host,503,1,'/'),group(host,500,15,'/services/'),group(host,404,4,'/')]:[])]:
       [group(mode==='host'?'bad.example.org':host,200,100),group('www.'+host,404,3),group(host,503,1)];
     return json({data:{viewer:{zones:[{httpRequestsAdaptiveGroups:rows}]}}});
   };
@@ -103,6 +104,10 @@ it('separates hostname-scoped traffic, independent browser samples and known rou
   expect(data.browserSampled&&data.edgeSampled).toBe(true);
   expect(data.vitals?.lcpPoor).toBe(5);
   expect((await routeCounts(env,cfg,7,['/private/secret/','/login/','/','/?account=a','/services/']))?.checked).toBe(2);
+  switchMode('codes');
+  const pages=await routeCounts(env,cfg,7,['/','/services/']);
+  expect(pages?.homeErrors).toEqual({'521':5,'503':1});
+  expect(pages?.pages.find(p=>p.path==='/')).toMatchObject({requests:20,serverErrors:6,notFound:4});
   switchMode('empty');
   expect((await cloudflareData(env,cfg,7)).browser).toBe('empty');
   switchMode('unavailable');

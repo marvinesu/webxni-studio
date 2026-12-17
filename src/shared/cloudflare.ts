@@ -3,7 +3,7 @@ export type Vitals={lcpGood:number;lcpNeedsImprovement:number;lcpPoor:number;
 export type EdgeTraffic={requests:number;bytes:number;visits:number;notFound:number;clientErrors:number;serverErrors:number};
 export type EdgeDaily={date:string;edge?:EdgeTraffic;pageLoads?:number;vitals?:Vitals};
 export type RouteActivity={path:string;requests:number;visits:number;ok:number;notFound:number;serverErrors:number};
-export type PageTraffic={checked:number;sampled:boolean;pages:RouteActivity[]};
+export type PageTraffic={checked:number;sampled:boolean;pages:RouteActivity[];homeErrors?:Record<string,number>};
 export type EdgeData={
   starts:string;ends:string;days:number;hosts:string[];daily:EdgeDaily[];
   edge?:EdgeTraffic;pageLoads?:number;vitals?:Vitals;browser:'reported'|'empty'|'unavailable';

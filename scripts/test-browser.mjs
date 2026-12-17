@@ -20,7 +20,7 @@ const tmp=mkdtempSync(resolve('artifacts/disposable-'));
 const extra=join(tmp,'demo');
 const web=join(tmp,'app');
 await build({entryPoints:['scripts/browser-fixtures.mjs'],bundle:true,platform:'node',format:'esm',outfile:join(tmp,'seed.mjs')});
-const {seed,seedPortfolio,createDemo,domain}=await import(pathToFileURL(join(tmp,'seed.mjs')).href);
+const {seed,seedPortfolio,seedPriorities,createDemo,domain}=await import(pathToFileURL(join(tmp,'seed.mjs')).href);
 createDemo(extra);
 const dist=resolve(process.env.WEBXNI_PILOT_DIST||extra);
 if(!existsSync(join(dist,'studio-build.json')))throw Error('Provide the pilot build directory with its release marker.');
@@ -63,6 +63,7 @@ try{
   if(pending.some(t=>['agency','recovery','public-posts'].includes(t)))await seedPortfolio(mf,pending);
   console.log('Disposable Studio ready · '+(dist===extra?'fictional layout':'caller-supplied build'));
   for(const test of pending){
+    if(test==='priorities')await seedPriorities(mf);
     const started=Date.now();
     const code=await new Promise((ok,fail)=>{
       const child=spawn(process.execPath,['tests/'+test+'.e2e.mjs'],{stdio:'inherit',

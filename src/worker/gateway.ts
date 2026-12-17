@@ -1,3 +1,4 @@
+import {sharedModelManaged} from './model-access';
 import {claritySnapshots} from './clarity-review';
 import {routeChecks} from './route-check';
 import {postReview,publicPostMetrics} from './public-posts';
@@ -44,10 +45,7 @@ async function billingFor(c:SiteContext,provider:string){
   if(!c.owner||provider==='none')return null;
   const row=await c.db.prepare(`SELECT json_extract(s.public_config,'$.model') model,
     json_extract(s.public_config,'$.dailyRuns') dailyRuns,json_extract(s.public_config,'$.shared') shared,
-    EXISTS(SELECT 1 FROM shared_model_grants g JOIN shared_models m ON m.generation=g.generation
-      JOIN agency_admins a ON a.id=m.owner_id JOIN verified_agency_sites w ON w.id=g.website_id
-      WHERE g.website_id=s.website_id AND g.provider=s.provider AND a.id=? AND m.generation=json_extract(s.public_config,'$.generation')
-        AND g.business_id=w.business_id AND g.domain=w.canonical_domain) managed
+    ${sharedModelManaged} managed
     FROM site_connections s WHERE s.website_id=? AND s.provider=? AND s.state='connected'`)
     .bind(c.user,c.id,provider).first<{model:string;dailyRuns:number|null;shared:number;managed:number}>();
   return row?{model:row.model,dailyRuns:row.dailyRuns,shared:!!row.shared,canRun:!row.shared||!!row.managed}:null;

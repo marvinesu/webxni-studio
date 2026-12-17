@@ -8,6 +8,7 @@ import {modelHeaders,modelOrigin,remote} from './providers';
 import {assertJob,profile,type JobRow,type Task} from './agent-policy';
 import {fail,audit} from './policy';
 import {sourceReview} from './audit-site';
+import {homepageEvidence} from './home-evidence';
 import {latestCloudflare} from './cloudflare';
 import {edgeTotals} from '../shared/cloudflare';
 import {digests} from './digests';
@@ -94,6 +95,14 @@ async function historicalTotals(c:SiteContext){
   const cloud=await latestCloudflare(c.db,c.id,28);
   if(cloud)reports.push({source:'Cloudflare · sampled host totals, requests can include bots',period:cloud.starts+' – '+cloud.ends,
     totals:edgeTotals(cloud)});
+  const home=(await homepageEvidence(c.db,[{id:c.id,domain:c.site.canonical_domain}])).get(c.id);
+  if(home?.home) {
+    const {starts,ends,requests,serverErrors,codes,peak}=home.home;
+    reports.push({source:'Cloudflare · homepage only'+(home.home.sampled?', sampled estimates':'')+', automated requests possible, cannot establish visitor loss',period:starts+' – '+ends,
+      totals:{requests,serverErrors,peakDay:peak?.date,peakDayErrors:peak?.count,...Object.fromEntries(Object.entries(codes??{}).map(([key,value])=>['http'+key,value]))}});
+    if(home.response)reports.push({source:'Homepage · single independent HTTP check',period:home.response.checkedAt,
+      totals:{status:home.response.status}});
+  }
   const posts=await postReview(c.db,c.site);
   if(posts){
     const paths=new Set(posts.rows.map(p=>p.path));

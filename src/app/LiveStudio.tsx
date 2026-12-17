@@ -6,6 +6,7 @@ import {Pages} from './Pages';
 import {GlobeIcon,ImageIcon,BlogIcon,LeadsIcon,SettingsIcon,ChevronIcon,ExternalIcon,SparkIcon} from './icons';
 import type {Directory,EditorState} from '../shared/documents';
 
+const Priorities=lazy(()=>import('./Priorities'));
 const CoverageView=lazy(()=>import('./Coverage').then(({CoverageView})=>({default:CoverageView})));
 const Runtime=lazy(()=>import('./Runtime').then(({Runtime})=>({default:Runtime})));
 const ExistingInbox=lazy(()=>import('./ExistingInbox').then(({ExistingInbox})=>({default:ExistingInbox})));
@@ -193,7 +194,8 @@ export function LiveStudio(){
     <header><Brand/>{data&&<Account session={data.session}/>}</header>
     <main>
       {where.site&&data&&!site&&<div className="wx wx-feedback error">This website does not exist or you lack access.</div>}
-      {data&&!where.site&&where.tab==='coverage'?<Panel><CoverageView sites={data.sites} back={()=>route({site:'',tab:'pages'})}
+      {data&&!where.site&&where.tab==='priorities'?<Panel><Priorities sites={data.sites} back={()=>route({site:'',tab:'pages'})}/></Panel>
+        :data&&!where.site&&where.tab==='coverage'?<Panel><CoverageView sites={data.sites} back={()=>route({site:'',tab:'pages'})}
         open={(s,tab)=>route({site:s.id,tab})}/></Panel>:data?<Portfolio {...data} deleted={where.tab==='deleted'} onDeleted={show=>route({site:'',tab:show?'deleted':'pages'})} coverage={()=>route({site:'',tab:'coverage'})} open={s=>route({site:s.id,tab:s.enabled?'pages':'settings'})} refresh={refresh}/>:
         <div className="wx wx-empty" role="status">{error?<><strong>Unable to open your account</strong><p>{error}</p>
         <button className="wx-btn" onClick={()=>location.reload()}>Refresh session</button></>:<strong>Checking access…</strong>}</div>}

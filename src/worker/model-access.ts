@@ -4,6 +4,13 @@ import {unseal} from './vault';
 import type {SiteContext} from './sites';
 import type {JobRow} from './agent-policy';
 
+// For owner UI affordances only. Bind the current user ID. The reservation
+// below rechecks credentials and the exact model before any external call.
+export const sharedModelManaged=`EXISTS(SELECT 1 FROM shared_model_grants g JOIN shared_models m ON m.generation=g.generation
+      JOIN agency_admins a ON a.id=m.owner_id JOIN verified_agency_sites w ON w.id=g.website_id
+      WHERE g.website_id=s.website_id AND g.provider=s.provider AND a.id=? AND m.generation=json_extract(s.public_config,'$.generation')
+        AND g.business_id=w.business_id AND g.domain=w.canonical_domain)`;
+
 // Evaluate actor, site, exact provider, current credential, lease and selected
 // profile in one statement. Repeat this check atomically when reserving a call.
 // A business owner can use a private connection. Shared usage is reserved for
