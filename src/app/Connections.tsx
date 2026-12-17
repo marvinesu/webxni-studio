@@ -1,5 +1,6 @@
 import {useEffect, useState, type FormEvent, type ReactNode} from 'react';
-import {api} from './api';
+import {api,type SessionInfo} from './api';
+import {AddSite} from './Portfolio';
 import {call,within,errorMessage,time,type SiteRow,type Summary} from './live';
 import {CheckIcon,ChevronIcon,ExternalIcon} from './icons';
 import './studio.css';
@@ -24,6 +25,8 @@ type GoogleList={gsc:string[];ga4:{id:string;name:string}[]};
 export function Connections({site,onUpdate}:{site:SiteRow;onUpdate?:()=>void}){
   const [summary,setSummary]=useState<Summary|null>(null);
   const [pending,setPending]=useState(false),[message,setMessage]=useState(''),[error,setError]=useState('');
+  const [hostFilter,setHostFilter]=useState('');
+  const [add,setAdd]=useState<{host:string;session:SessionInfo}>();
   const [properties,setProperties]=useState<GoogleList|null>(null);
   const read=()=>within<Summary>(site,'connections');
   useEffect(()=>{
@@ -65,7 +68,8 @@ export function Connections({site,onUpdate}:{site:SiteRow;onUpdate?:()=>void}){
   if(!summary)return <div className="wx">{error?feedback:'Opening connections…'}</div>;
   const platform=summary.platform;
   if(!summary.callback)return <div className="wx"><p>Only the website owner can change these connections.</p></div>;
-  const host=platform?.hosts.find(h=>h.domain===site.domain);
+  const host=platform?.hosts.find(h=>h.domain===site.domain&&h.websiteId===site.id&&h.match==='domain');
+  const filtered=platform?.hosts.filter(h=>h.domain.includes(hostFilter.trim().toLowerCase()))||[];
   const info=(provider:string)=>{
     const record=standard(provider);
     if(!record)return null;
@@ -74,6 +78,7 @@ export function Connections({site,onUpdate}:{site:SiteRow;onUpdate?:()=>void}){
   };
   return <div className="wx wx-connections">
     {feedback}
+    {add&&<AddSite session={add.session} initial="new" host={add.host} close={()=>setAdd(undefined)} refresh={()=>void run(read,'Hosting matches updated')}/>}
     <div className="wx-scope"><span className="wx-tag">{summary.environment}</span>
       <span>{summary.secure?'Credentials are encrypted. Saved keys are never shown again.':'Set the Worker vault key before storing credentials.'}</span></div>
     <fieldset disabled={pending||!summary.secure}>
@@ -94,13 +99,24 @@ export function Connections({site,onUpdate}:{site:SiteRow;onUpdate?:()=>void}){
       <Service title="Hostinger" letter="H" color="#6533b5" connected={!!platform.hostinger}
         detail={platform.hostinger?platform.hosts.length+' websites found in the hosting account':'Match hosted websites, WordPress installations and domain dates.'}>
         <p>Create a dedicated <Out href="https://hpanel.hostinger.com/profile/api">Hostinger API token</Out>. Studio checks your sites and installations. Enabling maintenance requires a separate confirmation.</p>
-        <form onSubmit={submit(({key,domains})=>({action:'hostinger',key:key||undefined,readDomains:!!domains}),'Hosting inventory refreshed')}>
+        <form onSubmit={submit(({key,domains,agency})=>({action:'hostinger',key:key||undefined,readDomains:!!domains,readAgency:!!agency}),'Hosting inventory refreshed')}>
           <Field name="key" type="password" optional={platform.hostinger} label={platform.hostinger?'Replacement API token (optional)':'API token'}/>
           <label className="wx-tick"><input type="checkbox" name="domains"/>Include domain expiration dates from the registrar</label>
+          <label className="wx-tick"><input type="checkbox" name="agency"/>Include Agency hosting plans in this refresh</label>
           <div className="wx-line"><button className="wx-btn primary">{platform.hostinger?'Refresh websites':'Connect Hostinger'}</button>{platform.hostinger&&disconnect('hostinger',true)}</div>
         </form>
-        {platform.hosts.length>0&&<div className="wx-scroll">{platform.hosts.map(h=><div className="wx-line" key={h.domain}>
-          <strong>{h.domain}</strong><span>{h.wordpress?'WordPress':'Web hosting'} · {h.websiteId?'Matched':'Needs onboarding'} {h.annualDate||''}</span></div>)}</div>}
+        {platform.hosts.length>0&&<>
+          <label className="wx-field">Find a hosted website<input type="search" value={hostFilter} onChange={e=>setHostFilter(e.target.value)} placeholder="Search domains"/></label>
+          <p>{platform.hosts.filter(h=>!h.websiteId).length} unregistered · {platform.hosts.filter(h=>h.wordpress).length} WordPress roots. Adding a site starts a draft. A refresh replaces the hosting list for this environment and keeps your saved Studio records.</p>
+          <div className="wx-scroll wx-hosts">{filtered.map(h=><div className="wx-line" key={h.domain}>
+            <div className="wx-grow"><strong>{h.domain}</strong>
+              <small>{h.wordpress?'WordPress':'Hosted domain'} · {h.match==='trash'?'In trash':h.match==='alias'?'Alias of '+h.matchedDomain:h.websiteId?'Matched':'Needs onboarding'}
+                {h.annualDate?' · Expires '+h.annualDate:''}</small></div>
+            {h.websiteId?<a className="wx-btn" href={'/?site='+h.websiteId+'&tab='+(h.wordpress&&h.match==='domain'?'connections':'settings')}>
+              {h.match==='trash'?'Review trash':h.match==='alias'?'Review site':h.wordpress?'Open connections':'Site settings'}</a>:
+              <button type="button" className="wx-btn" onClick={()=>void run(async()=>setAdd({host:h.domain,session:(await api.session()).session}), '')}>Start onboarding</button>}
+          </div>)}{!filtered.length&&<p>No matching domains.</p>}</div>
+        </>}
       </Service>
     </>}
     <h3 className="wx-sub">Data for {site.domain}</h3>

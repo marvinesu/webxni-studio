@@ -22,41 +22,6 @@ async function installations(c:SiteContext,headers:Record<string,string>){
   if(!parsed.success)fail(502,'Check the available Hostinger WordPress installations.');
   return parsed.data;
 }
-export async function syncHostinger(c:SiteContext,newKey?:string,readDomains=false) {
-  requireAccess(c.admin);
-  await rate(c.db,'hostinger-sync',6,3600);
-  const headers=newKey?bearer(newKey):await config(c);
-  const sites=[] as z.infer<typeof schema>[];
-  for(let page=1;page<=20;page++){
-    const list=z.object({data:z.array(schema),meta:z.object({last_page:z.number().optional()}).optional()})
-      .parse(await remote(c.env,'Hostinger websites',api+'hosting/v1/websites?per_page=100&page='+page,{headers}));
-    sites.push(...list.data);
-    if(list.data.length<100||page===(list.meta?.last_page??0))break;
-    if(page===20)fail(502,'More than 2000 websites. Filter the account before importing.');
-  }
-  const installationsList=await installations(c,headers);
-  const domains=readDomains?registrations.parse(await remote(c.env,'Hostinger domains',api+'domains/v1/portfolio',{headers})):[];
-  const dates=new Map(domains.map(d=>[hostKey(d.domain),d.expires_at?.slice(0,10)]));
-  const seen=new Set<string>();
-  // Keep only the website and subscription data needed to reconcile the sites.
-  const writes=[];
-  for(const site of sites){
-    const domain=hostKey(site.domain);
-    if(!publicDomain(domain)||seen.has(domain))continue;
-    seen.add(domain);
-    const wordpress=installationsList.some(app=>hostKey(app.domain)===domain&&app.is_valid!==false);
-    const date=dates.get(domain);
-    writes.push(c.db.prepare(`INSERT INTO hostinger_sites(domain,wordpress,annual_date) VALUES(?,?,?)
-      ON CONFLICT(domain) DO UPDATE SET wordpress=excluded.wordpress,annual_date=excluded.annual_date,updated_at=CURRENT_TIMESTAMP`)
-      .bind(domain,+wordpress,date&&z.iso.date().safeParse(date).success?date:null));
-  }
-  if(!seen.size)fail(409,'Hostinger returned no sites for this token.');
-  const existing=await c.db.prepare('SELECT domain FROM hostinger_sites').all<{domain:string}>();
-  for(const row of existing.results)if(!seen.has(row.domain))writes.push(c.db.prepare('DELETE FROM hostinger_sites WHERE domain=?').bind(row.domain));
-  if(newKey)writes.push(await saveCredential(c.env,appScope,'hostinger',c.user,newKey));
-  writes.push(audit(c.db,c.b,c.user,'hostinger.sync','website',c.id,{sites:seen.size,readDomains}));
-  for(let offset=0;offset<writes.length;offset+=80)await c.db.batch(writes.slice(offset,offset+80));
-}
 export async function unplugHostinger(c:SiteContext) {
   requireAccess(c.admin);
   await c.db.batch([forget(c.env,appScope,'hostinger'),c.db.prepare('DELETE FROM hostinger_sites'),
@@ -90,4 +55,95 @@ export async function hostingerAvailability(c:SiteContext,confirm:string,enabled
     audit(c.db,c.b,c.user,'hosting.verified','website',c.id,{domain,maintenance:after})]);
   if(enabled!==undefined&&(after==='enabled')!==enabled)fail(502,'Hostinger has not confirmed the requested state. Check before retrying.');
   return {maintenance:after};
+}
+
+const agencySite=z.object({details:z.object({
+  vhost:z.string().nullish(),
+  domains:z.array(z.object({fqdn:z.string().optional()}).passthrough()).nullish(),
+}).nullish()});
+const pageInfo=z.object({last_page:z.number().int().positive().optional()}).optional();
+type Host={domain:string;wordpress:number;annualDate:string|null;maintenance:string|null;checkedAt:string};
+type Candidate={id:string;domain:string;aliases:string;status:string};
+
+export async function hostList(c:SiteContext){
+  requireAccess(c.admin);
+  const {results:hosts}=await c.db.prepare(`SELECT domain,wordpress,annual_date annualDate,maintenance,updated_at checkedAt
+    FROM hostinger_sites ORDER BY domain`).all<Host>();
+  const {results:sites}=await c.db.prepare(`SELECT w.id,w.canonical_domain domain,coalesce(i.aliases,'[]') aliases,w.status
+    FROM websites w JOIN businesses b ON b.id=w.business_id AND b.organization_id='webxni'
+    LEFT JOIN site_inventory i ON i.website_id=w.id`).all<Candidate>();
+  const domains=new Map(sites.map(s=>[hostKey(s.domain),s]));
+  const aliases=new Map(sites.flatMap(s=>(JSON.parse(s.aliases) as string[]).map(name=>[hostKey(name),s] as const)));
+  return hosts.map(h=>{
+    const primary=domains.get(h.domain),match=primary||aliases.get(h.domain);
+    return {...h,websiteId:match?.id??null,matchedDomain:match?.domain??null,match:match?.status==='archived'?'trash':primary?'domain':match?'alias':null};
+  });
+}
+
+async function agencyDomains(c:SiteContext,headers:Record<string,string>){
+  const extra:string[]=[];
+  for(let page=1;page<=20;page++){
+    const list=z.object({data:z.array(agencySite),meta:pageInfo}).parse(
+      await remote(c.env,'Hostinger Agency',api+'agency-hosting/v1/websites?per_page=100&page='+page,{headers}));
+    for(const {details} of list.data){
+      if(details?.vhost)extra.push(details.vhost);
+      for(const item of details?.domains??[])if(item.fqdn)extra.push(item.fqdn);
+    }
+    if(list.meta?.last_page?page>=list.meta.last_page:list.data.length<100)break;
+    if(page===20)fail(502,'More than 2,000 agency sites. Filter the account before importing.');
+  }
+  return extra;
+}
+
+export async function syncHostinger(c:SiteContext,newKey?:string,readDomains=false,readAgency=false) {
+  requireAccess(c.admin);
+  await rate(c.db,'hostinger-sync',6,3600);
+  const headers=newKey?bearer(newKey):await config(c);
+  const seen=new Set<string>();
+  function include(name:string){
+    const host=hostKey(name);
+    if(publicDomain(host))seen.add(host);
+  }
+  for(let page=1;page<=20;page++){
+    const list=z.object({data:z.array(schema),meta:pageInfo})
+      .parse(await remote(c.env,'Hostinger websites',api+'hosting/v1/websites?per_page=100&page='+page,{headers}));
+    for(const site of list.data)include(site.domain);
+    if(list.meta?.last_page?page>=list.meta.last_page:list.data.length<100)break;
+    if(page===20)fail(502,'More than 2,000 hosted sites. Filter the account before importing.');
+  }
+  if(readAgency)for(const host of await agencyDomains(c,headers))include(host);
+  const wpDomains=new Set<string>();
+  for(const app of await installations(c,headers)){
+    if(app.is_valid===false||!URL.canParse(app.url))continue;
+    const root=new URL(app.url),domain=hostKey(app.domain);
+    if(hostKey(root.hostname)!==domain||root.protocol!=='https:'||root.port||root.username||root.password||
+      root.search||root.hash||root.pathname!=='/')continue;
+    // A managed root WordPress installation may be absent from the owned
+    // hosting plans. Discover it without treating it as proof of control.
+    include(domain);wpDomains.add(domain);
+  }
+  if(!seen.size)fail(409,'Hostinger returned no sites for this token.');
+  if(seen.size>4000)fail(409,'Use a smaller account to import up to 4,000 domains per refresh.');
+  const domains=readDomains?registrations.parse(await remote(c.env,'Hostinger domains',api+'domains/v1/portfolio',{headers})):[];
+  const dates=new Map(domains.map(d=>[hostKey(d.domain),d.expires_at?.slice(0,10)]));
+  const prior=await c.db.prepare('SELECT domain,annual_date,maintenance FROM hostinger_sites')
+    .all<{domain:string;annual_date:string|null;maintenance:string|null}>();
+  const saved=new Map(prior.results.map(s=>[s.domain,s]));
+  const inventory=[...seen].map(domain=>{
+    const previous=newKey?undefined:saved.get(domain);
+    const date=readDomains?dates.get(domain):previous?.annual_date;
+    const wordpress=wpDomains.has(domain);
+    return {domain,wordpress:+wordpress,date:date&&z.iso.date().safeParse(date).success?date:null,
+      maintenance:wordpress?previous?.maintenance??null:null};
+  });
+  // All pages, the encrypted credential, and the audit record commit together.
+  // A failed read or write never replaces an account with a partial list.
+  const writes=[c.db.prepare('DELETE FROM hostinger_sites')];
+  for(let offset=0;offset<inventory.length;offset+=100)writes.push(
+    c.db.prepare(`INSERT INTO hostinger_sites(domain,wordpress,annual_date,maintenance)
+      SELECT json_extract(value,'$.domain'),json_extract(value,'$.wordpress'),json_extract(value,'$.date'),json_extract(value,'$.maintenance')
+      FROM json_each(?)`).bind(JSON.stringify(inventory.slice(offset,offset+100))));
+  if(newKey)writes.push(await saveCredential(c.env,appScope,'hostinger',c.user,newKey));
+  writes.push(audit(c.db,c.b,c.user,'hostinger.sync','website',c.id,{sites:seen.size,readDomains,readAgency}));
+  await c.db.batch(writes);
 }

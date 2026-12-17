@@ -5,7 +5,7 @@ import {appScope,remote,bearer,connect,originFor,type ConnectionRow} from './pro
 import {credential,forget,saveCredential} from './vault';
 import {googleStart,googleCallback,properties,configSchema,disconnectGoogle} from './google';
 import {appManifest,registerGithub,type AppKey} from './github-app';
-import {syncHostinger,unplugHostinger,hostingerAvailability} from './hostinger';
+import {hostList,syncHostinger,unplugHostinger,hostingerAvailability} from './hostinger';
 import {connectWordPress} from './wordpress';
 import {clarity, insertMeasurements, rangeFor, synchronize} from './measurements';
 const secret=z.string().trim().min(12).max(6000).regex(/^[\x21-\x7E]+$/);
@@ -18,7 +18,7 @@ const input=z.discriminatedUnion('action',[
   z.object({action:z.literal('revoke-google'),confirm:z.literal(true)}),
   z.object({action:z.literal('github-manifest')}),
   z.object({action:z.literal('github'),id:z.string().regex(/^\d+$/),pem:z.string().trim().min(120).max(14000)}),
-  z.object({action:z.literal('hostinger'),key:secret.optional(),readDomains:z.boolean().default(false)}),
+  z.object({action:z.literal('hostinger'),key:secret.optional(),readDomains:z.boolean().default(false),readAgency:z.boolean().default(false)}),
   z.object({action:z.literal('maintenance'),confirm:z.string(),enabled:z.boolean().optional()}),
   z.object({action:z.literal('wordpress'),host:z.string().max(253),username:z.string().trim().min(1).max(120),password:z.string().trim().max(75)}),
   z.object({action:z.literal('clarity'),key:secret,project:z.string().trim().regex(/^[a-z0-9]{4,40}$/i)}),
@@ -47,9 +47,7 @@ async function summary(c:SiteContext){
   const configured=keys.results.map(x=>x.provider);
   const account=await db.prepare("SELECT id,updated_at FROM provider_accounts WHERE actor=? AND provider='google'").bind(user).first<{id:string;updated_at:string}>();
   const github=admin&&configured.includes('github')?await credential<AppKey>(env,appScope,'github'):null;
-  const hosts=admin&&configured.includes('hostinger')?(await db.prepare(`SELECT h.domain,h.wordpress,h.annual_date annualDate,h.maintenance,h.updated_at checkedAt,
-    w.id AS websiteId FROM hostinger_sites h LEFT JOIN websites w ON w.canonical_domain=h.domain ORDER BY h.domain`)
-    .all()).results:[];
+  const hosts=admin&&configured.includes('hostinger')?await hostList(c):[];
   return respond({connections,environment:env.APP_ENV,secure:!!env.VAULT_KEY,googleConfigured:configured.includes('google'),
     googleConsent:!!account,callback:originFor(env,c.request)+googleCallback,platform:admin?{hosts,
       github:github?.slug?'https://github.com/apps/'+github.slug+'/installations/new':null,hostinger:configured.includes('hostinger')}:null});
@@ -63,7 +61,7 @@ export async function connections(c:SiteContext) {
   if(action.action==='maintenance')return respond(await hostingerAvailability(c,action.confirm,action.enabled));
   if(action.action!=='disconnect' && action.action!=='revoke-google') active(c.site);
   switch(action.action){
-    case 'hostinger': await syncHostinger(c,action.key,action.readDomains); break;
+    case 'hostinger': await syncHostinger(c,action.key,action.readDomains,action.readAgency); break;
     case 'google-client':{
       requireAccess(c.admin);
       const client={clientId:action.clientId,clientSecret:action.clientSecret};

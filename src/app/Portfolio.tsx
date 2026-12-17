@@ -10,7 +10,7 @@ const due=(s:SiteRow)=>s.renewOn?Math.ceil((Date.parse(s.renewOn)-Date.now())/86
 const verified=(s:SiteRow)=>s.authorized&&s.observed.home===200;
 const readForm=(form:HTMLFormElement)=>Object.fromEntries(new FormData(form).entries()) as Record<string,string>;
 
-function AddSite({session,close,refresh,initial}:{session:SessionInfo;close:()=>void;refresh:()=>void;initial?:string}){
+export function AddSite({session,close,refresh,initial,host}:{session:SessionInfo;close:()=>void;refresh:()=>void;initial?:string;host?:string}){
   const [list,setList]=useState<Business[]>([]);
   const [b,setB]=useState(initial||'');
   const [drafts,setDrafts]=useState<WebsiteOnboardingDraft[]>([]);
@@ -39,19 +39,20 @@ function AddSite({session,close,refresh,initial}:{session:SessionInfo;close:()=>
   return <div className="wx-shade"><section className="wx-pop wx-stack" role="dialog" aria-label="Add website">
     <div className="wx-line"><h2>Add a website</h2><button className="wx-btn" onClick={close}>Close</button></div>
     <p>Save the details, review them and register the site. Registration leaves publishing locked.</p>
+    {host&&<div className="wx-note">From Hostinger · {host}. Choose an existing business or create one. Domain verification and WordPress access are separate steps.</div>}
     <label className="wx-field">Business<select aria-label="Business" value={b} onChange={e=>setB(e.target.value)}>
       {admin&&<option value="new">+ New business</option>}{list.map(r=><option key={r.id} value={r.id}>{r.name}</option>)}</select></label>
     {error&&<div role="alert" className="wx-feedback error">{error}</div>}
-    {drafts.map(row=><div className="wx-note" key={row.id}><div className="wx-grow">
+    {drafts.filter(row=>!host||row.canonicalDomain===host).map(row=><div className="wx-note" key={row.id}><div className="wx-grow">
       <strong>{row.name}</strong><small>{row.canonicalDomain} · {row.adapter} · {row.state}</small><small>{row.repository||'No repository'} · {row.productionBranch}</small>
-    </div>{(row.state==='approved'||row.state==='draft')&&<button className="wx-btn" disabled={busy} onClick={()=>void run(async()=>{
+    </div>{row.state==='registered'&&row.websiteId&&<a className="wx-btn" href={'/?site='+row.websiteId+'&tab=settings'}>Open site settings</a>}{(row.state==='approved'||row.state==='draft')&&<button className="wx-btn" disabled={busy} onClick={()=>void run(async()=>{
       const action=row.state==='draft'?'approve':'register';await api.onboardingAction(b,row.id,action);
     })}>{row.state==='draft'?'Approve details':'Register website'}</button>}</div>)}
-    <form key={b} onSubmit={start} className="wx-stack">
+    {(!host||!drafts.some(r=>r.canonicalDomain===host&&r.state!=='rejected'))&&<form key={b} onSubmit={start} className="wx-stack">
       <label className="wx-field">{b==='new'?'Business name':'Website name'}<input required name="name" minLength={2} maxLength={100}/></label>
       {b==='new'?<label className="wx-field">Industry<input name="industry" required minLength={2} maxLength={80}/></label>:<>
-        <label className="wx-field">Domain<input name="domain" required placeholder="example.com" autoCapitalize="none"/></label>
-        <label className="wx-field">Site type<select value={adapter} onChange={e=>setAdapter(e.target.value as Website['adapter'])}>
+        <label className="wx-field">Domain<input name="domain" required placeholder="example.com" autoCapitalize="none" defaultValue={host} readOnly={!!host}/></label>
+        <label className="wx-field">Site type<select disabled={!!host} value={adapter} onChange={e=>setAdapter(e.target.value as Website['adapter'])}>
           <option value="custom">WordPress or other hosted site</option><option value="astro-structured">Structured Astro</option>
           <option value="node-astro">Astro</option><option value="static-html">Static HTML</option></select></label>
         {adapter!=='custom'&&<div className="wx-cols">
@@ -59,7 +60,7 @@ function AddSite({session,close,refresh,initial}:{session:SessionInfo;close:()=>
           <label className="wx-field">Production branch<input name="branch" defaultValue="main" required/></label></div>}
       </>}
       <button className="wx-btn primary" disabled={busy||!b}>{b==='new'?'Create business':'Save onboarding draft'}</button>
-    </form>
+    </form>}
   </section></div>;
 }
 

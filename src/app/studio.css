@@ -414,3 +414,8 @@
 .wc-match-row .wx-stack{gap:5px;min-width:0}
 .wc-match-row select{max-width:100%;min-width:0;text-overflow:ellipsis}
 @media(max-width:660px){.wc-match-row{grid-template-columns:minmax(0,1fr)}}
+.wx-hosts .wx-line{border-top:1px solid var(--border);padding:12px 0;overflow-wrap:anywhere}
+.wx-hosts .wx-grow{flex:1 1 210px;min-width:0}
+.wx-hosts small{display:block;margin-top:4px}
+.wx-connections .wx-tick{flex-wrap:nowrap;align-items:flex-start}
+.wx-connections .wx-tick input{flex:none}

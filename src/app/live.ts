@@ -20,6 +20,6 @@ export const within=<T>(site:SiteRef,route:string,body?:unknown,signal?:AbortSig
 export const errorMessage=(e:unknown)=>e instanceof Error?e.message:'Request failed';
 export const time=(v:string|null)=>v?new Date(/Z|[+-]\d\d:\d\d$/.test(v)?v:v.replace(' ','T')+'Z').toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'}):'No sync yet';
 export type Connection={provider:string;state:string;config:Record<string,string|boolean|number>;lastSync:string|null;lastError:string|null};
-export type HostingerRow={domain:string;annualDate:string|null;websiteId:string|null;maintenance:string|null;wordpress:number;checkedAt:string};
+export type HostingerRow={domain:string;annualDate:string|null;websiteId:string|null;match:'domain'|'alias'|'trash'|null;matchedDomain:string|null;maintenance:string|null;wordpress:number;checkedAt:string};
 export type Summary={connections:Connection[];callback:string;secure:boolean;environment:string;googleConfigured:boolean;googleConsent:boolean;
   platform:{github:string|null;hostinger:boolean;hosts:HostingerRow[]}|null};
