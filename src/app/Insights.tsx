@@ -1,3 +1,5 @@
+import {Impact} from './Impact';
+import type {ImpactRow} from '../shared/impact';
 import {Digests} from './Digests';
 import type {DigestRow} from '../shared/digests';
 import {BrowserReports} from './BrowserReports';
@@ -10,7 +12,7 @@ import {within,errorMessage,time,type Summary} from './live';
 type Count=Record<string,number>;
 type Channel={provider:string;property:string;days:number;starts:string;ends:string;syncTime:string;totals:Count;segments:Record<string,number|string>[]};
 type WindowData={channels:Channel[];leads:Count;days:number};
-type Readings=WindowData&{imports:DigestRow[];baselines:{id:string;title:string;dueOn:string;createdAt:string;measuredAt:string|null;before:WindowData;after:WindowData|null}[]};
+type Readings=WindowData&{imports:DigestRow[];baselines:ImpactRow[]};
 const sourceNames:Record<string,string>={gsc:'Search Console',ga4:'Google Analytics 4',clarity:'Microsoft Clarity'};
 const pretty=(field:string)=>field==='ctr'?'CTR':(field[0].toUpperCase()+field.slice(1)).replace(/([a-z])([A-Z])/g,'$1 $2').replaceAll('_',' ');
 function show(key:string,n:number|string){
@@ -19,15 +21,6 @@ function show(key:string,n:number|string){
 }
 function Totals({data}:{data:Count}){
   return <div className="wx-actions">{Object.entries(data).map(([key,n])=><span className="wx-tag" key={key}>{pretty(key)} · {show(key,n)}</span>)}</div>;
-}
-function Comparison({before,after}:{before:WindowData;after:WindowData|null}){
-  const group=(x:WindowData)=>[...x.channels,{provider:'leads',totals:x.leads}];
-  return <div className="wx-stack">{group(before).map(item=>{
-    const next=after&&group(after).find(x=>x.provider===item.provider);
-    return <div className="wx-inset" key={item.provider}><strong>{sourceNames[item.provider]||'Studio leads'}</strong>
-      {Object.entries(item.totals).map(([k,n])=><div className="wx-line" key={k}><span>{pretty(k)}</span>
-        <span>{show(k,n)} → {next?.totals[k]!==undefined?show(k,next.totals[k]):'Pending'}</span></div>)}</div>;
-  })}</div>;
 }
 function Observations({report}:{report:SiteAudit}){
   const p=report.page;
@@ -63,6 +56,7 @@ export function Insights({site,directory,edit,owner,go,view,auditId}:WorkProps&{
   const [report,setReport]=useState<SiteAudit|null>();
   const [snapshot,setMetrics]=useState<Readings>(),[config,setConfig]=useState<Summary>();
   const metrics=snapshot?.days===days?snapshot:undefined;
+  const [target,setTarget]=useState('');
   const [path,setPath]=useState('/'),[title,setTitle]=useState('');
   const [status,setStatus]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false);
   const [seq,bump]=useState(0);
@@ -108,7 +102,7 @@ export function Insights({site,directory,edit,owner,go,view,auditId}:WorkProps&{
       {edit&&<div className="wx-actions">
         {draft&&<button className="wx-btn primary" onClick={()=>run(()=>task({kind:'suggest',code:f.code,auditId:report!.id,doc:doc.id,parent:doc.head}))}>Prepare a draft</button>}
         {doc?<button className="wx-btn" onClick={()=>view(doc.id)}>Open page</button>:directory.adapter&&<button className="wx-btn" onClick={()=>go('discovery')}>Review import</button>}
-        {owner&&<button className="wx-btn" onClick={()=>{setTitle((f.title+' · '+new URL(f.url).pathname).slice(0,140));document.getElementById('wx-track')?.scrollIntoView();}}>Measure impact</button>}
+        {owner&&<button className="wx-btn" onClick={()=>{setTarget(new URL(f.url).pathname);setTitle((f.title+' · '+new URL(f.url).pathname).slice(0,140));document.getElementById('wx-track')?.scrollIntoView();}}>Measure impact</button>}
       </div>}
     </article>;
   }
@@ -160,13 +154,18 @@ export function Insights({site,directory,edit,owner,go,view,auditId}:WorkProps&{
         <h2>Recommendations ({report.findings.length})</h2>{report.findings.map(finding)}</>}
       <section id="wx-track" className="wx-card wx-stack">
         <h3>Impact tracking</h3>
-        <p>Compare leads and available metrics over matching periods. Studio waits three additional days for Search Console reporting. Changes can also reflect seasonality and campaign activity.</p>
+        <p>Compare equal periods before and after a change. Studio skips the change date and waits four more days for reporting. Linked Google properties are read at follow-up. Clarity’s short windows stay separate.</p>
         {owner&&<form className="wx-filters" onSubmit={e=>{e.preventDefault();void run(async()=>{
-          await within(site,'measurements',{action:'baseline',title,days});setTitle('');setStatus('Baseline saved.');
+          await within(site,'measurements',{action:'baseline',title,days,path:target||undefined});setTitle('');setTarget('');setStatus('Baseline saved.');
         });}}><input required aria-label="Change to measure" minLength={2} maxLength={140} value={title} placeholder="Name the change" onChange={e=>setTitle(e.target.value)}/>
+          <select aria-label="Comparison scope" value={target} onChange={e=>setTarget(e.target.value)}>
+            <option value="">Entire website</option>
+            {[...new Set(['/',...directory.documents.map(d=>d.path),...(target?[target]:[])])].map(x=><option value={x} key={x}>Page · {x}</option>)}
+          </select>
           <button className="wx-btn">Start {days}-day comparison</button></form>}
-        {metrics?.baselines.map(r=><details key={r.id} className="wx-inset wx-expand"><summary>{r.title} · {r.measuredAt?'Measured '+time(r.measuredAt):'Review after '+r.dueOn}</summary>
-          <p>Started {time(r.createdAt)} · {r.before.days} days</p><Comparison before={r.before} after={r.after}/></details>)}
+        <small>Google uses each report’s timezone. Page comparisons use signed leads with an exact path. An audit in each period provides public HTML evidence. Seasonality and advertising can also affect results.</small>
+        {metrics?.baselines.map(r=><Impact key={r.id} row={r} owner={owner} open={audit=>go('insights',{audit})}
+          change={action=>void run(async()=>{await within(site,'measurements',{action,id:r.id});setStatus(action==='retry'?'Queued for the next check.':'Comparison stopped.');})}/>)}
       </section>
     </fieldset>
   </div>;

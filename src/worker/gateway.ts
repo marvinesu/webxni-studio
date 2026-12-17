@@ -79,7 +79,7 @@ export async function automation(c:SiteContext){
       ON CONFLICT(website_id) DO UPDATE SET config_json=excluded.config_json,enabled=excluded.enabled,updated_by=excluded.updated_by,
       updated_at=CURRENT_TIMESTAMP`).bind(id,JSON.stringify(op.profile),+op.profile.enabled,user),
       audit(db,b,user,'assistant.settings','website',id,{provider:op.profile.provider,enabled:op.profile.enabled,tools:op.profile.tools})];
-    if(!op.profile.enabled)statements.push(db.prepare("UPDATE site_schedules SET enabled=0 WHERE website_id=? AND kind!='sync'").bind(id),
+    if(!op.profile.enabled)statements.push(db.prepare("UPDATE site_schedules SET enabled=0 WHERE website_id=? AND json_extract(options_json,'$.kind')!='sync'").bind(id),
       db.prepare("UPDATE agent_runs SET state='cancelled',lease_key=NULL,finished_at=CURRENT_TIMESTAMP WHERE website_id=? AND kind!='sync' AND state IN ('queued','retry','running')").bind(id));
     await db.batch(statements);
   }

@@ -8,7 +8,8 @@ import {document} from './documents';
 import {revision,writeRevision} from './content';
 import {audit,fail,HttpError,rate} from './policy';
 import {expireSubscriptions,type Site,type SiteContext} from './sites';
-import {closeBaselines,synchronize} from './measurements';
+import {closeBaselines} from './impact';
+import {synchronize} from './measurements';
 import type {Env} from './router';
 
 export const now=()=>Math.floor(Date.now()/1000);
@@ -153,5 +154,5 @@ export async function runScheduled(env:Env) {
   const work=await db.prepare(`SELECT id FROM agent_runs WHERE state IN ('queued','retry') AND not_before<=unixepoch()
     AND attempts<3 ORDER BY not_before,created_at LIMIT 3`).all<{id:string}>();
   for(const j of work.results)await runOne(env,j.id);
-  await closeBaselines(db);
+  await closeBaselines(env);
 }

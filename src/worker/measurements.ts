@@ -1,19 +1,22 @@
+import {changeComparison,startBaseline} from './impact';
+import {publicPath} from '../shared/astro';
+import {allowedAuditPath,knownPage} from './lab';
+import {searchConsole,analytics} from './google-reports';
 import {digests} from './digests';
 import {z} from 'zod';
 import {audit, digest, fail, rate, requireAccess, respond, readBody} from './policy';
 import {bearer, connect, connection, connectionError, remote} from './providers';
-import {googleToken, propertyMatches} from './google';
+import {googleToken} from './google';
 import {credential} from './vault';
 import type {SiteContext, Site} from './sites';
 import type {Env} from './router';
 import {network} from './sites';
-import {hostKey, inScope} from './public-site';
+import {inScope} from './public-site';
 
 export type Channel='ga4'|'gsc'|'clarity';
 export type ChannelConfig={accountId?:string;property:string};
 export type Numbers=Record<string,number>;
 export type Metrics={totals:Numbers;segments:Record<string,string|number>[]};
-const asNumber=(x:unknown)=>Number.isFinite(Number(x))?Number(x):0;
 const day=86_400_000;
 const stamp=(d:number)=>new Date(d).toISOString().slice(0,10);
 const plain=(x:string)=>x.replace(/[\r\n\t]/g,' ').slice(0,170);
@@ -30,45 +33,6 @@ export const rangeFor=(provider:Channel,days:number,now=Date.now())=>{
 function pathFor(value:string,host:string) {
   try {const url=new URL(value);return inScope(url,host)?plain(url.pathname):null;}catch{return null;}
 }
-function safePath(value:string) {
-  if(!value.startsWith('/'))return '/';
-  return plain(value.split(/[?#]/)[0]);
-}
-type GscRow={keys?:string[];clicks:number;impressions:number;ctr:number;position:number};
-const gscMetrics=(v?:GscRow)=>({clicks:asNumber(v?.clicks),impressions:asNumber(v?.impressions),ctr:asNumber(v?.ctr),position:asNumber(v?.position)});
-async function searchConsole(env:Env,host:string,property:string,token:string,period:{starts:string;ends:string}):Promise<Metrics> {
-  if(!propertyMatches(property,host))fail(409,'Search Console property mismatch');
-  const url='https://www.googleapis.com/webmasters/v3/sites/'+encodeURIComponent(property)+'/searchAnalytics/query';
-  const get=async(dimensions:string[])=>remote<{rows?:GscRow[]}>(env,'Search Console',url,{method:'POST',headers:bearer(token),
-    body:JSON.stringify({startDate:period.starts,endDate:period.ends,dimensions,type:'web',rowLimit:100,
-      dimensionFilterGroups:[{filters:[{dimension:'page',operator:'includingRegex',
-        expression:'^https://(www\\.)?'+hostKey(host).replace(/\./g,'\\.')+'/'}]}]})});
-  const totals=await get([]);
-  const breakdown=await get(['page','query','device','country']);
-  const segments=(breakdown.rows??[]).flatMap(row=>{
-    const path=pathFor(row.keys?.[0]??'',host);
-    if(!path)return [];
-    return [{path,query:plain(row.keys?.[1]??''),device:plain(row.keys?.[2]??''),country:plain(row.keys?.[3]??''),...gscMetrics(row)}];
-  });
-  return {totals:totals.rows?.[0]?gscMetrics(totals.rows[0]):{},segments};
-}
-type GaRow={dimensionValues?:{value:string}[];metricValues?:{value:string}[]};
-const gaNames=['sessions','activeUsers','screenPageViews','engagedSessions','keyEvents'];
-const gaMetrics=(row:GaRow):Numbers=>Object.fromEntries(gaNames.map((name,i)=>[name,asNumber(row.metricValues?.[i]?.value)]));
-async function analytics(env:Env,host:string,property:string,token:string,period:{starts:string;ends:string}):Promise<Metrics>{
-  if(!/^properties\/\d+$/.test(property))fail(409,'Analytics property mismatch');
-  const url='https://analyticsdata.googleapis.com/v1beta/'+property+':runReport';
-  const get=(dimensions:string[])=>remote<{rows?:GaRow[]}>(env,'Analytics Data',url,{method:'POST',headers:bearer(token),
-    body:JSON.stringify({dateRanges:[{startDate:period.starts,endDate:period.ends}],metrics:gaNames.map(name=>({name})),
-      dimensions:dimensions.map(name=>({name})),limit:'100',
-      dimensionFilter:{filter:{fieldName:'hostName',inListFilter:{values:[hostKey(host),'www.'+hostKey(host)],caseSensitive:false}}}})});
-  const totals=await get([]);
-  const detail=await get(['pagePath','deviceCategory','sessionDefaultChannelGroup']);
-  return {totals:totals.rows?.[0]?gaMetrics(totals.rows[0]):{},segments:(detail.rows??[]).map(row=>({
-    path:safePath(row.dimensionValues?.[0]?.value??'/'),device:plain(row.dimensionValues?.[1]?.value??''),
-    channel:plain(row.dimensionValues?.[2]?.value??''),...gaMetrics(row)}))};
-}
-
 // Keep only numeric aggregate fields. URLs are stripped of query strings and
 // fragments. Sessions broken down by URL overlap, so never add those totals.
 export function clarityMetrics(body:unknown,host:string):Metrics {
@@ -149,43 +113,27 @@ export async function snapshots(db:D1Database,id:string,days:number,detail=true)
     provider:r.provider,property:r.property,starts:r.starts,ends:r.ends,syncTime:r.sync_time,days:r.period_days,
     totals:JSON.parse(r.totals) as Numbers,segments:detail?JSON.parse(r.segments) as Metrics['segments']:[]}))};
 }
-export async function startBaseline(db:D1Database,site:Site,title:string,days:number,revision?:string) {
-  const before=await snapshots(db,site.id,days,false);
-  const id=crypto.randomUUID();
-  await db.prepare(`INSERT INTO measurement_baselines(id,website_id,title,revision_id,period_days,before_json,due_on)
-    VALUES(?,?,?,?,?,?,date('now',?))`).bind(id,site.id,title,revision??null,days,JSON.stringify(before),'+'+(days+3)+' days').run();
-  return id;
-}
-export async function closeBaselines(db:D1Database){
-  const due=await db.prepare(`SELECT id,website_id,period_days,created_at,before_json FROM measurement_baselines WHERE due_on<=date('now') AND measured_at IS NULL
-    AND website_id IN (SELECT id FROM operational_sites) ORDER BY due_on LIMIT 12`)
-    .all<{id:string;website_id:string;period_days:number;created_at:string;before_json:string}>();
-  for(const row of due.results){
-    const after=await snapshots(db,row.website_id,row.period_days,false);
-    const before=JSON.parse(row.before_json) as typeof after;
-    after.channels=after.channels.filter(x=>x.starts.slice(0,10)>row.created_at.slice(0,10)&&before.channels.some(y=>x.provider===y.provider&&x.property===y.property&&x.days===y.days));
-    if(before.channels.some(x=>!after.channels.some(y=>x.provider===y.provider)))continue;
-    await db.prepare('UPDATE measurement_baselines SET after_json=?,measured_at=CURRENT_TIMESTAMP WHERE id=? AND measured_at IS NULL')
-      .bind(JSON.stringify(after),row.id).run();
-  }
-}
 export async function measurementRoute(c:SiteContext) {
   const {request,db,id,user,site}=c;
   if(request.method==='POST'){
     requireAccess(c.owner);
     const input=z.discriminatedUnion('action',[
       z.object({action:z.literal('sync'),provider:z.enum(['gsc','ga4','clarity']),days:z.number().int()}),
-      z.object({action:z.literal('baseline'),title:z.string().trim().min(2).max(140),days:z.number().int()}),
+      z.object({action:z.literal('baseline'),title:z.string().trim().min(2).max(140),days:z.number().int(),path:publicPath.optional()}),
+      z.object({action:z.enum(['retry','stop']),id:z.string().min(1).max(100)}),
     ]).parse(await readBody(request));
     if(input.action==='sync')return respond({totals:await synchronize(c.env,site,input.provider,input.days,user)});
+    if(input.action!=='baseline'){await changeComparison(c,input.action,input.id);return respond({ok:true});}
+    if(input.path)await knownPage(db,id,allowedAuditPath(input.path));
     await rate(db,'baseline:'+id,10,3600);
-    const record=await startBaseline(db,site,input.title,input.days);
+    const record=await startBaseline(db,site,input.title,input.days,undefined,input.path);
     await audit(db,c.b,user,'metrics.baseline','website',id,{record}).run();
     return respond({id:record},201);
   }
   const days=Number(c.url.searchParams.get('days')??28);
   const baselines=await db.prepare(`SELECT * FROM measurement_baselines WHERE website_id=? ORDER BY created_at DESC LIMIT 15`)
-    .bind(id).all<{id:string;title:string;before_json:string;after_json:string|null;created_at:string;due_on:string;measured_at:string|null}>();
+    .bind(id).all<{id:string;title:string;before_json:string;after_json:string|null;created_at:string;due_on:string;measured_at:string|null;attempts:number;retry_at:number;message:string|null;stopped_at:string|null;revision_id:string|null}>();
   return respond({...await snapshots(db,id,days),imports:await digests(db,id),baselines:baselines.results.map(x=>({id:x.id,title:x.title,createdAt:x.created_at,dueOn:x.due_on,
+    attempts:x.attempts,retryAt:x.retry_at,stoppedAt:x.stopped_at,message:x.message,revision:x.revision_id,
     measuredAt:x.measured_at,before:JSON.parse(x.before_json),after:x.after_json&&JSON.parse(x.after_json)}))});
 }

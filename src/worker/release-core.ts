@@ -6,7 +6,8 @@ import {pageSchema} from '../shared/astro';
 import {revision} from './content';
 import {type SiteContext,network} from './sites';
 import {appScope,connection} from './providers';
-import {snapshots} from './measurements';
+import {baselineStatement} from './impact';
+import {publicPath} from '../shared/astro';
 
 
 export type Release={
@@ -127,12 +128,11 @@ export async function lock(c:SiteContext,r:Release,op:Confirm){
 export async function finish(c:SiteContext,r:Release,commit:string){
   if(r.state==='live')return;
   if(!['merging','deploying'].includes(r.state)||!r.requested_by||!r.approved_by)fail(409,'This release is not pending verification.');
-  const data=await snapshots(c.db,c.id,28,false);
   const baseline='release-'+r.id;
+  const path=wordPressInfo(r)?.path??r.path;
   const items=[
-    c.db.prepare(`INSERT OR IGNORE INTO measurement_baselines(id,website_id,title,revision_id,period_days,before_json,due_on)
-      VALUES(?,?,?,?,28,?,date('now','+31 days'))`)
-      .bind(baseline,c.id,'Release '+(wordPressInfo(r)?.path??r.path)+' · '+commit.slice(0,10),r.revision_id,JSON.stringify(data)),
+    await baselineStatement(c.db,c.site,baseline,'Release '+path+' · '+commit.slice(0,10),28,
+      r.revision_id,r.kind==='adapter'?undefined:publicPath.safeParse(path).data),
     c.db.prepare(`UPDATE site_releases SET state='live',published_at=CURRENT_TIMESTAMP,merge_sha=?,updated_at=CURRENT_TIMESTAMP,
        error=NULL,baseline_id=? WHERE id=? AND website_id=? AND state IN ('merging','deploying')`).bind(commit,baseline,r.id,c.id),
     event(c,'verify',r.id,{publishedBy:r.requested_by,commit,approved:r.approved_sha,baseline})];

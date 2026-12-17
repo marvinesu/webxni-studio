@@ -393,3 +393,9 @@
   .wx .wc-top>button{padding:0;box-shadow:none;min-height:28px;border:0;background:transparent}
   .wx .wc-stats button>small{font-size:12px}
 }
+
+.wx-deltas{margin:8px 0;font-variant-numeric:tabular-nums}
+.wx-deltas>div{display:grid;grid-template-columns:minmax(0,2fr) repeat(3,minmax(0,1fr));gap:5px;align-items:center;padding:7px 0;border-bottom:1px solid var(--border);font-size:13px}
+.wx-deltas>div>:not(:first-child){text-align:right}
+.wx-deltas>div:first-child{font-size:12px;color:#536771;font-weight:600}
+@media(max-width:600px){.wx-deltas>div,.wx-deltas>div:first-child{font-size:11px;grid-template-columns:minmax(0,1.4fr) repeat(3,minmax(0,1fr))}}
