@@ -1,11 +1,28 @@
 import {useEffect,useRef,useState} from 'react';
-import type {PageData,SectionData} from '../shared/astro';
+import {pageSchema,type PageData,type SectionData} from '../shared/astro';
 import {changes,type Directory,type EditorState} from '../shared/documents';
 import type {MediaAsset} from '../shared/types';
 import {errorMessage,within,time,type SiteRow} from './live';
 import {BlockForm,Input,Links,Order,Picture,newSection,reorder,types,type Kind} from './Blocks';
 import {library,MediaLibrary} from './Media';
 import {CloseIcon} from './icons';
+
+function validationMessage(page:PageData){
+  const parsed=pageSchema.safeParse(page);
+  if(parsed.success)return '';
+  const path=parsed.error.issues[0].path;
+  const section=path[0]==='sections'&&typeof path[1]==='number'?page.sections[path[1]]:undefined;
+  const place=section?'Section '+(Number(path[1])+1)+' · ':path[0]==='hero'?'Hero image · ':path[0]==='navigation'?'Navigation · ':'';
+  const label=path.at(-1);
+  const hints:Record<string,string>={
+    src:section?.type==='video'?'Choose a video or enter a video path.':'Choose a photo or enter an image path.',
+    alt:'Add a short description for the photo.',images:'Add one to 18 photos.',date:'Choose the event date.',
+    href:'Use a page path, secure web address or phone link.',label:'Add a link label.',heading:'Enter a section heading.',
+    title:'Enter a page title.',headline:'Enter a main heading.',items:'Add at least one service.'
+  };
+  if(path[0]==='sources'||(!path.length&&page.kind==='article'))return 'Include one to 15 secure web addresses as sources, one per line.';
+  return place+(hints[String(label)]||'Check the required fields and text lengths.');
+}
 
 export function Preview({html,mobile,title}:{html:string;mobile:boolean;title:string}){
   const box=useRef<HTMLDivElement>(null);
@@ -38,7 +55,7 @@ export function Editor({site,initial,directory,edit,review,owner,onClose,onRelea
   const [media,setMedia]=useState<MediaAsset[]>([]);
   const [blocks,setBlocks]=useState(directory.blocks);
   const [panel,setPanel]=useState<'Content'|'Sections'|'Review'>(edit?'Content':'Review');
-  const [mobile,setMobile]=useState(false),[showPreview,setShowPreview]=useState(false);
+  const [mobile,setMobile]=useState(()=>window.matchMedia('(max-width: 700px)').matches),[showPreview,setShowPreview]=useState(false);
   const [files,setFiles]=useState(false);
   const [busy,setBusy]=useState(false),[previewing,setPreviewing]=useState(false);
   const [error,setError]=useState(''),[renderError,setRenderError]=useState('');
@@ -66,6 +83,8 @@ export function Editor({site,initial,directory,edit,review,owner,onClose,onRelea
   useEffect(()=>{
     setRenderError('');
     if(!dirty){setHtml(data.html);setPreviewing(false);return;}
+    const issue=validationMessage(page);
+    if(issue){setPreviewing(false);setRenderError(issue);return;}
     setPreviewing(true);
     const abort=new AbortController();
     const timer=window.setTimeout(()=>{
@@ -99,7 +118,7 @@ export function Editor({site,initial,directory,edit,review,owner,onClose,onRelea
     setTimeout(()=>document.getElementById('block-'+block.id)?.scrollIntoView({block:'nearest'}),10);
   }
   const previewNote=renderError?'Showing the last valid preview':previewing?'Updating…':dirty?'Unsaved preview':rev?'Saved '+rev.hash.slice(0,10):'Imported source';
-  const canSave=edit&&dirty&&!busy&&!renderError&&current;
+  const canSave=edit&&dirty&&!busy&&!previewing&&!renderError&&current;
   const differences=dirty?changes(data.page,page):data.changes;
   const nativeCount=page.sections.filter(s=>s.type==='original').length;
   return <div className="wx wx-editor" role="dialog" aria-modal="true" aria-label="Page editor">
@@ -108,7 +127,7 @@ export function Editor({site,initial,directory,edit,review,owner,onClose,onRelea
       <div className="wx-grow"><strong>{page.title||doc.path}</strong><small>{site.domain}{doc.path}</small></div>
       <span className="wx-tag">{dirty?'Unsaved':rev?.state||'Source'}</span>
       <button className="wx-btn wx-phone-only" onClick={()=>setShowPreview(!showPreview)}>{showPreview?'Edit':'Preview'}</button>
-      {edit&&<button className="wx-btn primary" disabled={!canSave} onClick={()=>void send({action:'save',page,parent:doc.head,summary:summary.trim()||'Edit '+doc.path+' in Studio'},'Draft saved. Open Review to compare changes.')}>Save draft</button>}
+      {edit&&<button className="wx-btn primary" disabled={!canSave} title={renderError||undefined} onClick={()=>void send({action:'save',page,parent:doc.head,summary:summary.trim()||'Edit '+doc.path+' in Studio'},'Draft saved. Open Review to compare changes.')}>Save draft</button>}
     </header>
     <div className={'wx-edit-work '+(showPreview?'see-preview':'')}>
       <section className="wx-inspector">
@@ -148,6 +167,7 @@ export function Editor({site,initial,directory,edit,review,owner,onClose,onRelea
                   <small>{s.type==='original'?'Original':types[s.type]}</small></button>
                 {active===s.id&&<div className="wx-block-content wx-stack">
                   <BlockForm media={media} block={s} editable={data.editable} update={next=>patch({sections:page.sections.map(row=>row.id===s.id?next:row)})}/>
+                  {renderError?.startsWith('Section '+(i+1)+' · ')&&<small className="wx-note">{renderError}</small>}
                   {!(fixed&&s.type==='original')&&<Order i={i-(fixed?nativeCount:0)} total={page.sections.length-(fixed?nativeCount:0)}
                     move={to=>patch({sections:reorder(page.sections,i,to+(fixed?nativeCount:0))})}
                     remove={()=>{patch({sections:page.sections.filter(row=>row.id!==s.id)});setActive('');}}/>}

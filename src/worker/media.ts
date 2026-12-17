@@ -1,8 +1,9 @@
+import {z} from 'zod';
 import type {SiteContext} from './sites';
 import {agentById,requireScopes} from './agent-policy';
 import type { Env } from './router';
 import type { MediaAsset, Website } from '../shared/types';
-import { audit, canSite, digest, fail, isOwner, rate, requireAccess, respond, safeHeaders, type Session } from './policy';
+import { audit, canSite, digest, fail, isOwner, rate, readBody, requireAccess, respond, safeHeaders, type Session } from './policy';
 import { discoverExistingWebsite, fetchImportableAsset } from './site-onboarding';
 import { robotsFor } from './public-site';
 
@@ -188,4 +189,34 @@ export async function uploadAgentMedia(c:SiteContext,agentId:string) {
   if(!(file instanceof File)||!fields||!file.size||file.size>limit||!(/^(image|video)\//.test(file.type)))fail(400,'Upload a supported image or video');
   return saveAsset(env,c.session,b,id,new Uint8Array(await file.arrayBuffer()),file.name,file.type,String(fields.get('altText')??'').trim(),
     {project:String(fields.get('project')??'').trim()},agentId);
+}
+
+const details=z.object({id:z.uuid(),project:z.string().trim().max(100),description:z.string().trim().max(240),
+  previous:z.object({project:z.string().max(100),description:z.string().max(240)}).strict()}).strict();
+
+export async function editMediaDetails(c:SiteContext){
+  requireAccess(c.edit&&!c.session.service);
+  const {db,b,id,user}=c;
+  const input=details.parse(await readBody(c.request,3500));
+  const asset=await db.prepare(`${select} WHERE business_id=? AND website_id=? AND id=? AND status='active'`)
+    .bind(b,id,input.id).first<AssetRow>();
+  if(!asset)fail(404,'File unavailable in this website library');
+  if(asset.media_type==='image'&&input.description.length<3)fail(400,'Describe this image in at least three characters.');
+  const old=view(b,asset);
+  if((old.altText??'')!==input.previous.description||old.project!==input.previous.project)
+    fail(409,'Someone changed the file details. Refresh the library before saving.');
+  // A change here supplies defaults for future placements. Byte content,
+  // the source reference and previously reviewed page text remain immutable.
+  const [saved]=await db.batch([
+    db.prepare(`UPDATE media_assets SET alt_text=?,metadata_json=json_set(metadata_json,'$.project',?)
+      WHERE id=? AND business_id=? AND website_id=? AND status='active' AND metadata_json=? AND alt_text IS ?
+        AND EXISTS(SELECT 1 FROM operational_sites w WHERE w.id=website_id AND w.business_id=media_assets.business_id)`)
+      .bind(input.description||null,input.project,input.id,b,id,asset.metadata_json,asset.alt_text),
+    db.prepare(`INSERT INTO audit_events(id,organization_id,business_id,actor_type,actor_id,action,target_type,target_id,details_json)
+      SELECT ?,'webxni',?,'user',?,'media.details','media_asset',?,? WHERE changes()=1`)
+      .bind(crypto.randomUUID(),b,user,input.id,JSON.stringify({websiteId:id,project:input.previous.project!==input.project,
+        description:input.previous.description!==input.description}))
+  ]);
+  if(!saved.meta.changes)fail(409,'The library changed. Refresh before saving.');
+  return respond({id:input.id,updated:true});
 }

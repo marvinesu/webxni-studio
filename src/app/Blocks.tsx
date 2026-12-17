@@ -1,3 +1,4 @@
+import {MediaPicker,mediaPath,descriptionFor} from './MediaPicker';
 import type {MediaAsset} from '../shared/types';
 import type {LinkData,Photo,SectionData} from '../shared/astro';
 import type {Editable} from '../shared/documents';
@@ -8,14 +9,14 @@ export function newSection(type:Kind,media:MediaAsset[]):SectionData{
   const id=crypto.randomUUID(),base={id,heading:types[type],body:''};
   const link={label:'Learn more',href:'/'};
   const asset=media.find(a=>a.mediaType==='image');
-  const image={src:asset?'asset:'+asset.id:'',alt:asset?.altText||''};
+  const image={src:asset?mediaPath(asset):'',alt:asset?descriptionFor(asset):''};
   const video=media.find(a=>a.mediaType==='video');
   switch(type){
     case 'text':case 'form':return {...base,type};
     case 'cta':case 'location':return {...base,type,link};
     case 'image':return {...base,type,image};
     case 'video':return {...base,type,src:video?'asset:'+video.id:''};
-    case 'gallery':return {...base,type,images:[image]};
+    case 'gallery':return {...base,type,images:[{src:'',alt:''}]};
     case 'event':return {...base,type,link,date:new Date().toISOString().slice(0,10)};
     case 'services':return {...base,type,items:[link]};
   }
@@ -50,11 +51,14 @@ export function Links({items,update,max=14,fixed=false}:{items:LinkData[];update
 }
 export function ChooseFile({media,kind,src,select}:{media:MediaAsset[];kind:'image'|'video';src:string;select:(src:string,alt?:string)=>void}){
   const options=media.filter(f=>f.mediaType===kind);
+  const chosen=options.find(f=>mediaPath(f)===src);
   return <div className="wx-stack"><label className="wx-field">{kind==='image'?'Image':'Video'} from library
-    <select value={src.startsWith('asset:')?src:''} onChange={e=>select(e.target.value,options.find(f=>'asset:'+f.id===e.target.value)?.altText||'')}>
+    <select value={src.startsWith('asset:')?src:''} onChange={e=>{const item=options.find(f=>mediaPath(f)===e.target.value);select(e.target.value,item?descriptionFor(item):'');}}>
       <option value="">{options.length?'Use a site file':'Add a file in Media or enter a site path'}</option>
       {options.map(f=><option value={'asset:'+f.id} key={f.id}>{f.project?f.project+' · ':''}{f.filename}</option>)}
     </select></label>
+    {chosen&&kind==='image'&&<img className="wx-file-thumb" src={chosen.contentUrl} alt={chosen.altText||''}/>}
+    <MediaPicker assets={media} kind={kind} choose={([file])=>select(mediaPath(file),descriptionFor(file))}/>
     {!src.startsWith('asset:')&&<Input value={src} onChange={v=>select(v)} label="Existing file path" placeholder={kind==='image'?'/images/project.webp':'/videos/tour.mp4'}/>}
   </div>;
 }
@@ -74,6 +78,9 @@ export function BlockForm({block,editable,media,update}:{block:SectionData;edita
     {block.type==='image'&&<Picture media={media} item={block.image} update={image=>update({...block,image})}/>}
     {block.type==='video'&&<ChooseFile media={media} kind="video" src={block.src} select={src=>update({...block,src})}/>}
     {block.type==='gallery'&&<>
+      <MediaPicker assets={media} kind="image" used={block.images} limit={18-block.images.filter(i=>i.src||i.alt).length}
+        choose={items=>update({...block,images:[...block.images.filter(i=>i.src||i.alt),
+          ...items.map(file=>({src:mediaPath(file),alt:descriptionFor(file)}))]})}/>
       {block.images.map((img,i)=><div key={i} className="wx-inset wx-stack">
         <Picture media={media} item={img} update={newPhoto=>update({...block,images:block.images.map((photo,k)=>k===i?newPhoto:photo)})}/>
         <Order i={i} total={block.images.length} move={to=>update({...block,images:reorder(block.images,i,to)})}
