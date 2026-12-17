@@ -10,7 +10,7 @@ const changes=z.discriminatedUnion('action',[
   z.object({action:z.literal('remove'),id:z.uuid(),confirmDomain:z.string().max(253)}).strict()
 ]);
 export async function digests(db:D1Database,id:string):Promise<DigestRow[]>{
-  const {results}=await db.prepare(`SELECT id,payload,mapping,imported_at importedAt FROM website_report_history
+  const {results}=await db.prepare(`SELECT id,payload,mapping,imported_at importedAt FROM studio_report_history
     WHERE website_id=? ORDER BY period DESC LIMIT 60`).bind(id).all<Omit<DigestRow,'payload'>&{payload:string}>();
   return results.map(r=>({...r,payload:JSON.parse(r.payload)}));
 }
@@ -23,14 +23,15 @@ export async function importDigests(c:SiteContext){
   if(input.action==='remove'){
     const row=await db.prepare('DELETE FROM provider_digests WHERE id=? AND website_id=? RETURNING digest')
       .bind(input.id,id).first()??await db.prepare('DELETE FROM ga4_digests WHERE id=? AND website_id=? RETURNING digest')
-      .bind(input.id,id).first();
+      .bind(input.id,id).first()??await db.prepare('DELETE FROM owner_ga4_history WHERE id=? AND website_id=? AND domain=? RETURNING digest')
+      .bind(input.id,id,c.site.canonical_domain).first();
     if(!row)fail(404,'Report not found.');
     await audit(db,b,user,'report.remove','website',id,{id:input.id,digest:row.digest}).run();
     return respond({removed:input.id});
   }
   network(c.site);
   const seen=new Set<string>(),statements=[];
-  const existing=(await db.prepare('SELECT kind,property,period,digest FROM website_report_history WHERE website_id=?')
+  const existing=(await db.prepare('SELECT kind,property,period,digest FROM studio_report_history WHERE website_id=?')
     .bind(id).all<{kind:string;property:string;period:string;digest:string}>()).results;
   const project=await connection<{property:string}>(db,id,'clarity');
   const stream=input.entries.some(e=>e.kind==='ga4-period')?await connection<{property:string}>(db,id,'ga4'):null;

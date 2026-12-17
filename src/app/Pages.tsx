@@ -84,6 +84,11 @@ export function Pages({site,edit,directory,open,scan=false,go}:Props){
           {canCreate&&<button className="wx-btn" onClick={()=>{setNew(true);setCustom(false);setPath('/');setTitle('');}}>New page</button>}
           <button className="wx-btn primary" onClick={()=>go('discovery')}>Discover content</button></div></div>
       {unsupported}
+      {site.platform==='wordpress'&&!!site.authorized&&<div className="wx-inset wx-line">
+        <div className="wx-grow"><strong>Public WordPress posts</strong>
+          <p>Review sample content, repeated articles and links before connecting an editor.</p></div>
+        <a className="wx-btn" href={'/?site='+encodeURIComponent(site.id)+'&tab=insights#wordpress-posts'}>Review public posts</a>
+      </div>}
       {directory.adapter==='static'&&directory.layout&&<details className="wx-inset wx-expand">
         <summary>Page editing available · Drafts and previews</summary>
         <p>Homepage checked {time(directory.layout.checked)}. Each page is checked again before import. Owners can prepare test files from an accepted revision and the matching original HTML. Publication requires a separate, reviewed repository adapter.</p>

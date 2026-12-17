@@ -4,7 +4,7 @@ import type {Finding,Snapshot,CrawlSample,SiteAudit} from '../shared/audits';
 import {boundedText,inScope,publicGet,robotsFor,robotsPolicy,sitemapCandidates,sitemapXml,mapPath} from './public-site';
 import {network,type Site} from './sites';
 import type {Env} from './router';
-import {fail,rate} from './policy';
+import {digest,fail,rate} from './policy';
 import {snapshots} from './measurements';
 
 type Element=DefaultTreeAdapterMap['element'];
@@ -31,10 +31,14 @@ function analyze(html:string,url:URL,domain:string){
   const canonical=attr(by('link').find(e=>attr(e,'rel').toLowerCase().split(/\s+/).includes('canonical')),'href');
   const title=content(first('title'));
   const text=content(main??first('body'));
-  const controls=els.filter(e=>['input','select','textarea'].includes(e.tagName)&&!['hidden','submit','reset','button'].includes(attr(e,'type')));
+  const insecureForms=by('form').filter(form=>/^http:\/\//i.test(attr(form,'action').trim())).length;
+  const controls=els.filter(e=>['input','select','textarea'].includes(e.tagName)&&!['hidden','submit','reset','button'].includes(attr(e,'type').toLowerCase())&&!has(e,'hidden'));
   const labels=new Set(by('label').map(e=>attr(e,'for')).filter(Boolean));
-  const unlabeled=controls.filter(e=>!attr(e,'aria-label')&&!attr(e,'aria-labelledby')&&!labels.has(attr(e,'id'))&&
-    !(e.parentNode&&'tagName'in e.parentNode&&e.parentNode.tagName==='label'));
+  function insideLabel(e:Element):boolean{
+    for(let n=e.parentNode;n&&'tagName'in n;n=n.parentNode)if(n.tagName==='label'&&(!attr(n,'for')||attr(n,'for')===attr(e,'id')))return true;
+    return false;
+  }
+  const unlabeled=controls.filter(e=>!attr(e,'aria-label').trim()&&!attr(e,'aria-labelledby').trim()&&!labels.has(attr(e,'id'))&&!insideLabel(e));
   const links=new Set<string>();
   let contactLink=false,serviceLink=false,locationLink=false;
   for(const a of by('a')){
@@ -64,9 +68,10 @@ function analyze(html:string,url:URL,domain:string){
   }
   const noindex=by('meta').some(m=>/^(robots|googlebot)$/i.test(attr(m,'name'))&&/\b(noindex|none)\b/i.test(attr(m,'content')));
   const images=by('img');
-  return {stats:{title:safe(title),description:safe(description),headline:safe(content(heading)),canonical:safe(canonical),noindex,
+  return {insecureForms,stats:{title:safe(title),description:safe(description),headline:safe(content(heading)),canonical:safe(canonical),noindex,
     words:text.split(/\s+/).filter(Boolean).length,headings:by('h1').length,main:!!main,language:attr(first('html'),'lang').slice(0,20),structuredTypes:[...types].slice(0,35),
     invalidStructured:bad,internalLinks:links.size,images:images.length,missingAlt:images.filter(e=>!has(e,'alt')).length,unlabeledControls:unlabeled.length,
+    untabbableUnlabeled:unlabeled.filter(e=>/^-[1-9]\d*$/.test(attr(e,'tabindex').trim())).length,
     contactLink,serviceLink,locationLink},links:[...links],sampleText:text.slice(0,4500)};
 }
 
@@ -84,7 +89,13 @@ export async function publicEvidence(env:Env,site:Site,path:string,policy?:Await
   if(!response.ok||!response.headers.get('content-type')?.includes('text/html'))fail(502,'Public HTML unavailable. HTTP '+response.status);
   const html=await boundedText(response);
   const parsed=analyze(html,finalUrl,host);
-  return {robots,url:finalUrl,redirects:redirects.length,status:response.status,ms,bytes:new TextEncoder().encode(html).length,
+  const header=(k:string)=>response.headers.get(k)?.trim()??'';
+  const protections={https:finalUrl.protocol==='https:',
+    transport:/\bmax-age\s*=\s*[1-9]\d*\b/i.test(header('strict-transport-security')),
+    noSniff:/^nosniff$/i.test(header('x-content-type-options')),
+    framePolicy:/^(deny|sameorigin)$/i.test(header('x-frame-options'))||/(?:^|;)\s*frame-ancestors\s+[^;]+/i.test(header('content-security-policy')),
+    referrerPolicy:!!header('referrer-policy'),insecureForms:parsed.insecureForms};
+  return {robots,protections,htmlHash:await digest(html),url:finalUrl,redirects:redirects.length,status:response.status,ms,bytes:new TextEncoder().encode(html).length,
     noindex:/\b(noindex|none)\b/i.test(response.headers.get('x-robots-tag')??''),...parsed};
 }
 // Only the caller's site and pre-authorized paths. A redirect must preserve
@@ -132,7 +143,7 @@ export async function observe(env:Env,site:Site,path='/'):Promise<Snapshot>{
   }
   const agents=Object.fromEntries(['Googlebot','Bingbot','OAI-SearchBot','ChatGPT-User','GPTBot','Claude-SearchBot','ClaudeBot'].map(a=>
     [a,robotsPolicy(robots.text,a.toLowerCase())(path)]));
-  return {...stats,checkedAt:new Date().toISOString(),url:url.origin+url.pathname,status:data.status,redirects:data.redirects,
+  return {...stats,htmlHash:data.htmlHash,protections:data.protections,checkedAt:new Date().toISOString(),url:url.origin+url.pathname,status:data.status,redirects:data.redirects,
     noindex:data.noindex||stats.noindex,responseMs:data.ms,htmlBytes:data.bytes,robots:{status:robots.status,agents,conflictingRoot:robots.conflictingRoot},sitemap,linkSample};
 }
 const guide='https://developers.google.com/search/docs/';
@@ -163,8 +174,18 @@ export function recommendations(p:Snapshot):Finding[]{
   if(!p.headline||p.words<40)add('visible-text','high','discoverability','Make the main answer readable in HTML',
     p.words+' visible words in the extracted HTML, '+p.headings+' primary headings','Check rendered and initial HTML. Include the primary service, location and next step as text where relevant.',
     'Rendered page and indexed text','appearance/ai-features');
-  if(!p.main||!p.language||p.missingAlt||p.unlabeledControls)add('accessible','medium','accessibility','Review accessible names and page structure',
-    'Images without alt '+p.missingAlt+', controls without a detected label '+p.unlabeledControls+', main '+p.main+', language '+(p.language||'missing'),
+  if(p.protections?.insecureForms)add('form-transport','high','security','Use HTTPS for form submissions',
+    p.protections.insecureForms+' form actions explicitly use HTTP. No forms were submitted.',
+    'Confirm the approved secure destination with the owner and check the form in staging before publishing.','Forms with explicit HTTP actions');
+  if(p.protections&&(!p.protections.noSniff||!p.protections.framePolicy)){
+    const labels=[...(!p.protections.noSniff?['content type protection']:[]),...(!p.protections.framePolicy?['frame policy']:[])];
+    add('response-policy','low','security','Review browser protections with the site owner',
+      'The sampled HTTPS response did not show '+labels.join(' or ')+'. This is a configuration observation.',
+      'Check intended embeds and file types. Test suitable browser policies in preview before approving any change.',
+      'Expected response policies on the page',undefined,{source:'HTTPS response'});
+  }
+  if(!p.main||!p.language||p.missingAlt||p.unlabeledControls>(p.hiddenUnlabeled??0))add('accessible','medium','accessibility','Review accessible names and page structure',
+    'Images without alt '+p.missingAlt+', controls to check for labels '+(p.unlabeledControls-(p.hiddenUnlabeled??0))+', main '+p.main+', language '+(p.language||'missing'),
     'Label controls, identify the main content and use meaningful alt text for information. Use empty alt for purely decorative images.','Unlabeled controls and images without alt');
   if(p.invalidStructured||!p.structuredTypes.length)add('schema',p.invalidStructured?'medium':'low','structured data','Review structured data against visible facts',
     p.invalidStructured+' invalid JSON-LD scripts, '+p.structuredTypes.length+' top-level types','Validate JSON syntax and add only eligible entities that describe visible, verified facts.','Valid items in Rich Results Test','appearance/structured-data/intro-structured-data');
@@ -195,8 +216,15 @@ export async function auditPage(env:Env,site:Site,path:string,runType:'scheduled
   network(site);
   const db=env.WEBXNI_DB!;
   await rate(db,'public-audit:'+site.id,12,3600);
-  const page=await observe(env,site,path),findings=recommendations(page);
+  const page=await observe(env,site,path);
   const checks=await checksFor(db,site.id,path);
+  // Keep the raw HTML count. Only corroborated human lab reports on the
+  // exact bytes and both widths can distinguish a layout-hidden control.
+  if(page.unlabeledControls&&page.untabbableUnlabeled===page.unlabeledControls&&page.htmlHash&&checks.length===2&&checks.every(c=>c.source==='import'&&
+    c.report.url===page.url&&c.report.htmlHash===page.htmlHash&&!c.report.network.failed&&!c.report.rendering.errors&&
+    c.report.rendering.hiddenUnlabeled===page.unlabeledControls&&!c.report.accessibility.violations.some(v=>/label|name/.test(v.id))))
+    page.hiddenUnlabeled=page.unlabeledControls;
+  const findings=recommendations(page);
   findings.push(...labFindings(page,checks));
   const data=await snapshots(db,site.id,28);
   for(const item of data.channels){

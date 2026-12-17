@@ -20,7 +20,7 @@ const tmp=mkdtempSync(resolve('artifacts/disposable-'));
 const extra=join(tmp,'demo');
 const web=join(tmp,'app');
 await build({entryPoints:['scripts/browser-fixtures.mjs'],bundle:true,platform:'node',format:'esm',outfile:join(tmp,'seed.mjs')});
-const {seed,createDemo,domain}=await import(pathToFileURL(join(tmp,'seed.mjs')).href);
+const {seed,seedPortfolio,createDemo,domain}=await import(pathToFileURL(join(tmp,'seed.mjs')).href);
 createDemo(extra);
 const dist=resolve(process.env.WEBXNI_PILOT_DIST||extra);
 if(!existsSync(join(dist,'studio-build.json')))throw Error('Provide the pilot build directory with its release marker.');
@@ -40,6 +40,9 @@ const mf=new Miniflare(convertV4MiniflareOptions({
   serviceBindings:{ASSETS:req=>serve(web,new URL(req.url).pathname)},
   outboundService:request=>{
     const url=new URL(request.url);
+    if(url.href==='https://api.anthropic.com/v1/models/claude-fixture'&&request.method==='GET'&&
+        request.headers.get('x-api-key')==='example-private-model-test-value')
+      return Response.json({id:'claude-fixture'});
     if(url.origin==='https://caliviewlandscape.com'){
       if(url.pathname==='/robots.txt')return new Response('User-agent: *\nAllow: /');
       if(url.pathname==='/')return serve(extra,'/layout.html');
@@ -56,8 +59,10 @@ try{
   const url=await mf.ready;
   if(url.hostname!=='127.0.0.1')throw Error('Test runtime must be local.');
   await seed(mf,dist);
+  const pending=selected.length?selected:cases;
+  if(pending.some(t=>['agency','recovery','public-posts'].includes(t)))await seedPortfolio(mf,pending);
   console.log('Disposable Studio ready · '+(dist===extra?'fictional layout':'caller-supplied build'));
-  for(const test of selected.length?selected:cases){
+  for(const test of pending){
     const started=Date.now();
     const code=await new Promise((ok,fail)=>{
       const child=spawn(process.execPath,['tests/'+test+'.e2e.mjs'],{stdio:'inherit',

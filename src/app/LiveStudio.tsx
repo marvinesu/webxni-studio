@@ -1,27 +1,26 @@
 import {Component,lazy,Suspense,useEffect,useState,type ReactNode} from 'react';
 import {api,type Workspace,type SessionInfo} from './api';
 import {call,within,errorMessage,type SiteRow} from './live';
-import {CoverageView} from './Coverage';
-import {Runtime} from './Runtime';
-import {ExistingInbox} from './ExistingInbox';
-import {InboxSettings} from './InboxSettings';
-import {BlogSection,LeadsSection} from './App';
 import {Portfolio,SiteSettings,Team,canOwn} from './Portfolio';
-import {Connections} from './Connections';
-import {MediaLibrary} from './Media';
 import {Pages} from './Pages';
-
-import {Assistant} from './Assistant';
-import {Insights} from './Insights';
-
 import {GlobeIcon,ImageIcon,BlogIcon,LeadsIcon,SettingsIcon,ChevronIcon,ExternalIcon,SparkIcon} from './icons';
 import type {Directory,EditorState} from '../shared/documents';
 
+const CoverageView=lazy(()=>import('./Coverage').then(({CoverageView})=>({default:CoverageView})));
+const Runtime=lazy(()=>import('./Runtime').then(({Runtime})=>({default:Runtime})));
+const ExistingInbox=lazy(()=>import('./ExistingInbox').then(({ExistingInbox})=>({default:ExistingInbox})));
+const InboxSettings=lazy(()=>import('./InboxSettings').then(({InboxSettings})=>({default:InboxSettings})));
+const BlogSection=lazy(()=>import('./App').then(({BlogSection})=>({default:BlogSection})));
+const LeadsSection=lazy(()=>import('./App').then(({LeadsSection})=>({default:LeadsSection})));
+const Connections=lazy(()=>import('./Connections').then(({Connections})=>({default:Connections})));
+const MediaLibrary=lazy(()=>import('./Media').then(({MediaLibrary})=>({default:MediaLibrary})));
+const Assistant=lazy(()=>import('./Assistant').then(({Assistant})=>({default:Assistant})));
+const Insights=lazy(()=>import('./Insights').then(({Insights})=>({default:Insights})));
 const Editor=lazy(()=>import('./Editor').then(({Editor})=>({default:Editor})));
 const Releases=lazy(()=>import('./Releases').then(({Releases})=>({default:Releases})));
 // An older open tab can reference an expired asset after a deployment.
 // Keep navigation available without an automatic refresh.
-class Panel extends Component<{children:ReactNode}>{
+export class Panel extends Component<{children:ReactNode}>{
   state={error:false};
   static getDerivedStateFromError(){return {error:true};}
   render(){
@@ -142,8 +141,9 @@ function SiteWorkspace({site,session,where,go,back,refresh}:{site:SiteRow;sessio
     <div className="wx-desk">
       <header className="wx-crumbs">
         <button onClick={back}>Websites</button><ChevronIcon/>
-        <a href={'https://'+site.domain+'/'} rel="noreferrer" target="_blank">{site.domain}<ExternalIcon/></a>
-        <span className={'wx-tag '+(inactive?'warn':'')}>{inactive?(site.state==='deleted'?'Trash':'Paused'):admin?'Administrator':owner?'Owner':edit?'Editor':'Reviewer'}</span>
+        {site.state==='deleted'?<span className="wx-inactive-host">{site.domain}</span>:
+          <a href={'https://'+site.domain+'/'} rel="noreferrer" target="_blank">{site.domain}<ExternalIcon/></a>}
+        <span className={'wx-tag '+(inactive?'warn':'')}>{inactive?(site.state==='deleted'?'Deleted':'Paused'):admin?'Administrator':owner?'Owner':edit?'Editor':'Reviewer'}</span>
       </header>
       <main>
         {tabs.length>0&&<div className="wx wx-pagehead">
@@ -151,7 +151,7 @@ function SiteWorkspace({site,session,where,go,back,refresh}:{site:SiteRow;sessio
           <nav className="wx-tabs" aria-label="Sections">{tabs.map(([key,name])=><button key={key} aria-current={tab===key?'page':undefined}
             onClick={()=>go(key)}>{name}</button>)}</nav></div>}
         {error&&<div className="wx wx-feedback error" role="alert">{error} <button className="wx-btn" onClick={()=>bump(n=>n+1)}>Try again</button></div>}
-        {content()}
+        <Panel key={tab}>{content()}</Panel>
       </main>
     </div>
   </div>;
@@ -186,8 +186,8 @@ export function LiveStudio(){
     <header><Brand/>{data&&<Account session={data.session}/>}</header>
     <main>
       {where.site&&data&&!site&&<div className="wx wx-feedback error">This website does not exist or you lack access.</div>}
-      {data&&!where.site&&where.tab==='coverage'?<CoverageView sites={data.sites} back={()=>route({site:'',tab:'pages'})}
-        open={(s,tab)=>route({site:s.id,tab})}/>:data?<Portfolio {...data} coverage={()=>route({site:'',tab:'coverage'})} open={s=>route({site:s.id,tab:s.enabled?'pages':'settings'})} refresh={refresh}/>:
+      {data&&!where.site&&where.tab==='coverage'?<Panel><CoverageView sites={data.sites} back={()=>route({site:'',tab:'pages'})}
+        open={(s,tab)=>route({site:s.id,tab})}/></Panel>:data?<Portfolio {...data} deleted={where.tab==='deleted'} onDeleted={show=>route({site:'',tab:show?'deleted':'pages'})} coverage={()=>route({site:'',tab:'coverage'})} open={s=>route({site:s.id,tab:s.enabled?'pages':'settings'})} refresh={refresh}/>:
         <div className="wx wx-empty" role="status">{error?<><strong>Unable to open your account</strong><p>{error}</p>
         <button className="wx-btn" onClick={()=>location.reload()}>Refresh session</button></>:<strong>Checking access…</strong>}</div>}
     </main>

@@ -67,3 +67,52 @@ print(json.dumps(out))`]));
     head_sha,artifact_digest,html_hash,manifest_json,content_hash) VALUES(?,?,'adapter','ready','/',?,'marvinesu/daniellock-key','main','user-webxni-admin',?,?,?,?,?)`)
     .bind(release,site,domain,commit,hash,htmlHash,JSON.stringify(manifest),renderer).run();
 }
+
+import {commit,recoverySite,recoveryBusiness,host,repository,sampleTree} from '../tests/recovery-fixture';
+import {snapshotKey} from '../src/worker/recovery';
+import {publicPosts} from '../src/worker/post-sample';
+export async function seedPortfolio(mf,pending){
+  const db=await mf.getD1Database('WEBXNI_DB');
+  const run=(sql,...args)=>db.prepare(sql).bind(...args).run();
+  if(pending.includes('recovery')){
+    const built=await (await sampleTree()).pack(),bucket=await mf.getR2Bucket('MEDIA');
+    await run(`INSERT INTO websites(id,business_id,name,canonical_domain,repository_full_name,adapter,status)
+      VALUES(?,?,'Saved Example',?,?,'static-html','archived')`,recoverySite,recoveryBusiness,host,repository);
+    await run(`INSERT INTO site_inventory(website_id,platform,verified_sha,repository_verified_at)
+      VALUES(?,'repository',?,CURRENT_TIMESTAMP)`,recoverySite,commit);
+    await run(`INSERT INTO site_operations(website_id,state,previous_status,deleted_at,deletion_cycle)
+      VALUES(?,'deleted','active',CURRENT_TIMESTAMP,1)`,recoverySite);
+    await bucket.put(snapshotKey(recoveryBusiness,recoverySite,commit,built.hash),built.archive);
+    await run(`INSERT INTO github_snapshots(website_id,business_id,domain,repository,branch,commit_sha,tree_sha,manifest,
+      zip_hash,bytes,source,prepared_by) VALUES(?,?,?,?,'main',?,?,?,?,?,'operator','fixture')`,
+      recoverySite,recoveryBusiness,host,repository,commit,built.tree,JSON.stringify(built.files),built.hash,built.bytes);
+  }
+  if(!pending.some(t=>['agency','public-posts'].includes(t)))return;
+  const blog='example-posts',domain='posts.example.com';
+  await run(`INSERT INTO websites(id,business_id,name,canonical_domain,repository_full_name,adapter,status)
+    VALUES(?,'caliview','Editorial Example',?,'','custom','active')`,blog,domain);
+  await run(`INSERT INTO site_inventory(website_id,platform,domain_verified_at) VALUES(?,'wordpress',CURRENT_TIMESTAMP)`,blog);
+  await run(`INSERT INTO site_permissions(website_id,authorized_host,authorized_by) VALUES(?,?,'user-webxni-admin')`,blog,domain);
+  const report=await publicPosts(async input=>{
+    const u=new URL(String(input));
+    if(u.pathname==='/robots.txt')return new Response('User-agent: *\nAllow: /');
+    if(u.pathname!=='/wp-json/wp/v2/posts'||u.hostname!==domain)throw Error('Unexpected sample feed');
+    return Response.json([1,2,3].map(id=>({id,link:'https://'+domain+'/sample-'+id+'/',status:'publish',
+      modified_gmt:'2026-02-01T08:00:00',title:{rendered:'Service article '+id},content:{protected:false,
+        rendered:id===3?'A unique service description.':'Lorem ipsum dolor sit amet. '+('Common example copy. '.repeat(8))}})),
+      {headers:{'X-WP-Total':'3'}});
+  },domain);
+  const value=JSON.stringify(report);
+  await run(`INSERT INTO wordpress_public_reports(website_id,domain,source,report,checksum,checked_at)
+    VALUES(?,?,'operator',?,?,?)`,blog,domain,value,await digest(value),report.checkedAt);
+  if(!pending.includes('agency'))return;
+  const second='example-model';
+  await run(`INSERT INTO websites(id,business_id,name,canonical_domain,repository_full_name,adapter,status)
+    VALUES(?,'daniels','Agency Example','agency.example.com','example/fixture','static-html','active')`,second);
+  await run(`INSERT INTO site_inventory(website_id,platform,domain_verified_at) VALUES(?,'repository',CURRENT_TIMESTAMP)`,second);
+  await run(`INSERT INTO site_permissions(website_id,authorized_host,authorized_by) VALUES(?,'agency.example.com','user-webxni-admin')`,second);
+  const response=await mf.dispatchFetch('http://127.0.0.1:3100/api/businesses/daniels/websites/'+second+'/studio/connections',
+    {method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:'model',provider:'anthropic',
+      key:'example-private-model-test-value',model:'claude-fixture',dailyRuns:1})});
+  if(!response.ok)throw Error('Verify model fixture '+response.status+' '+(await response.text()).slice(0,140));
+}

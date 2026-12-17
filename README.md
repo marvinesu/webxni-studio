@@ -29,6 +29,8 @@ For a compatible HTML layout, the owner can also choose **Prepare files for a te
 
 ## Operate safely
 
+- Under [Agency accounts](https://studio.webxni.com/?tab=coverage&section=agency), share one verified model across selected websites, review the budget and remove access. In Website → Assistant you can start from an editable request. A scheduled paid request may incur charges every time it runs.
+- Use [Clarity project review](https://studio.webxni.com/?tab=coverage&section=clarity) to download the [local helper](integrations/clarity/README.md) and import selected reports. Website → SEO & insights also covers public WordPress post checks. Review the [scope and limitations](docs/agency-operations.md).
 - A Studio pause stops changes, assistant access and scheduled work. A subscription can follow a manually entered domain date. Live maintenance has its own explicit approval. Moving a website to Trash retains its history and clears site credentials. Restore starts paused. Hosting, repositories and DNS stay in place.
 - The [owner checklist](docs/morning-authorization-checklist.md) covers Google, Clarity, GitHub, Hostinger, WordPress, model providers and alerts. Use Settings for credentials. Keep private data out of this repository.
 - The [agent guide](public/agent-guide.md), [OpenAPI 3.1 contract](public/openapi.json) and [Node example](examples/review-site.mjs) describe a site-scoped API. Agents can prepare work for review. Only humans can make release decisions.

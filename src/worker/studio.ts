@@ -1,3 +1,6 @@
+import {clarityList,reviewClarity} from './clarity-review';
+import {sharedModelSettings} from './shared-models';
+import {recovery} from './recovery';
 import {reviewPackage} from './review-package';
 import {keywords} from './keywords';
 import {editMediaDetails} from './media';
@@ -19,6 +22,7 @@ import {content} from './content';
 import { connections } from './connections';
 import {registryLookup} from './registry';
 import { measurementRoute } from './measurements';
+import {reviewPosts} from './public-posts';
 import {wpList} from './wordpress';
 import type {Env} from './router';
 import {active, context, operations, portfolio} from './sites';
@@ -28,6 +32,7 @@ export const studioRoute=/^\/api\/businesses\/([a-z0-9-]+)\/websites\/([a-z0-9-]
 
 export async function studio(request:Request,env:Env,session:Session,match:RegExpMatchArray|null) {
   if(!match) {
+    if(new URL(request.url).searchParams.get('view')==='models')return sharedModelSettings(request,env,session);
     if(request.method==='POST'){
       if(new URL(request.url).searchParams.get('view')==='cloudflare')return cloudflarePortfolio(request,env,session);
       if(new URL(request.url).searchParams.get('view')==='google')return googlePortfolio(request,env,session);
@@ -40,12 +45,15 @@ export async function studio(request:Request,env:Env,session:Session,match:RegEx
         .bind(business,details.name,business,details.industry), audit(db,business,session.userId,'business.create','business',business)]);
       return respond({business},201);
     }
+    if(new URL(request.url).searchParams.get('view')==='clarity')return clarityList(env,session);
     if(new URL(request.url).searchParams.get('view')==='coverage')return coverage(env,session);
     return portfolio(env,session);
   }
   const [,business,website,action]=match;
   const c=await context(request,env,session,business,website);
   if(request.method==='POST')await rate(c.db,'studio:'+c.user+':'+c.id,90);
+  if(action==='clarity-snapshots')return reviewClarity(c);
+  if(action==='recovery')return recovery(c);
   if(action==='operations')return operations(c);
   if(action==='runtime')return runtime(c);
   if(action==='connections')return connections(c);
@@ -68,6 +76,7 @@ export async function studio(request:Request,env:Env,session:Session,match:RegEx
   if(action.startsWith('build/')&&request.method==='GET')return buildFile(c,action);
   if(action==='editor') return content(c);
   if(action==='measurements')return measurementRoute(c);
+  if(action==='wordpress-public'&&request.method==='POST')return reviewPosts(c);
   if(action==='wordpress'&&request.method==='GET')return wpList(c);
   fail(404,'Unknown website action');
 }

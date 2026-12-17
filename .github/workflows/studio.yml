@@ -22,7 +22,7 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: node --test tests/production-inboxes.mjs
+      - run: node --test tests/production-inboxes.mjs integrations/clarity/review.test.mjs
       - run: npm run api:check
       - run: npm test
       - run: npm run build:preview

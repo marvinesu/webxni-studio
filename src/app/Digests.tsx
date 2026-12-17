@@ -22,7 +22,9 @@ function Detail({v,mapping}:{v:ProviderDigest;mapping?:DigestRow['mapping']}){
         <span>{p.views.toLocaleString()} views · {p.activeUsers.toLocaleString()} active users · {p.bounceRate}% bounce rate</span>
       </div>)}
     </div>}
-    <small>Received {v.received} · {v.property} · {mapping==='google-notice'?'Domain matched by Google account notice':'Stream checked on import'}</small>
+    <small>Received {v.received} · {v.property} · {mapping==='google-notice'?'Domain matched by Google account notice':
+      mapping==='owner-confirmed'?'Owner confirmed the historical domain. Live stream unverified at import.':
+      mapping==='verified-stream'?'Stream checked on import':'Mapping unavailable'}</small>
   </div>;
   const values=v.kind==='search-console-month'?{
     'Web clicks':v.clicks,'Web impressions':v.impressions,'Est. new pages with impressions':v.firstPages,

@@ -1,3 +1,7 @@
+import {ClarityHistory} from './ClarityImport';
+import type {ClaritySnapshot} from '../shared/clarity';
+import {PublicPosts} from './PublicPosts';
+import type {WordPressCheck} from '../shared/public-posts';
 import {CloudflareReport} from './CloudflareReport';
 import type {CloudReport,RouteCheck} from '../shared/cloudflare';
 import {Keywords} from './Keywords';
@@ -15,7 +19,7 @@ import {within,errorMessage,time,type Summary} from './live';
 type Count=Record<string,number>;
 type Channel={provider:string;property:string;days:number;starts:string;ends:string;syncTime:string;totals:Count;segments:Record<string,number|string>[]};
 type WindowData={channels:Channel[];leads:Count;days:number};
-type Readings=WindowData&{cloudflare?:CloudReport|null;checks?:RouteCheck[];imports:DigestRow[];baselines:ImpactRow[]};
+type Readings=WindowData&{claritySnapshots?:ClaritySnapshot[];posts?:WordPressCheck|null;cloudflare?:CloudReport|null;checks?:RouteCheck[];imports:DigestRow[];baselines:ImpactRow[]};
 const sourceNames:Record<string,string>={gsc:'Search Console',ga4:'Google Analytics 4',clarity:'Microsoft Clarity'};
 const pretty=(field:string)=>field==='ctr'?'CTR':(field[0].toUpperCase()+field.slice(1)).replace(/([a-z])([A-Z])/g,'$1 $2').replaceAll('_',' ');
 function show(key:string,n:number|string){
@@ -42,9 +46,14 @@ function Observations({report}:{report:SiteAudit}){
           'Canonical':p.canonical||'Missing','Description':p.description||'Missing','Main heading':p.headline||'Missing',
           'Robots file':p.robots.status,'Noindex':p.noindex?'Yes':'No','Sitemap':p.sitemap?p.sitemap.locations+' entries · '+p.sitemap.url+(p.sitemap.declared===false&&p.sitemap.locations?' · Found at a standard path':''):'Unavailable',
           'HTML bytes':p.htmlBytes,'Internal links':p.internalLinks,'Structured types':p.structuredTypes.join(', ')||'No types detected',
-          'Invalid JSON-LD':p.invalidStructured,'Missing labels':p.unlabeledControls,Language:p.language||'Not declared',
+          'Invalid JSON-LD':p.invalidStructured,'Unnamed controls in HTML':p.unlabeledControls+(p.hiddenUnlabeled?' · '+p.hiddenUnlabeled+' hidden on both screens':''),Language:p.language||'Not declared',
           'Links detected':[['Service',p.serviceLink],['Contact',p.contactLink],['Location',p.locationLink]].filter(x=>x[1]).map(x=>x[0]).join(', ')||'Unconfirmed',
         }).map(([name,v])=><div key={name}><small>{name}</small><strong>{v}</strong></div>)}</div>
+        {p.protections&&<><strong>Browser protection settings</strong>
+          <p>One HTTPS response and the form markup. This check does not submit forms or change policies.</p>
+          <div className="wx-actions">{Object.entries({'Page uses HTTPS':p.protections.https,'Strict transport':p.protections.transport,
+            'Content type protection':p.protections.noSniff,'Frame policy':p.protections.framePolicy,'Referrer policy':p.protections.referrerPolicy}).map(([k,v])=>
+              <span key={k} className="wx-tag">{k} · {v?'Observed':'Not seen'}</span>)}<span className="wx-tag">HTTP form actions · {p.protections.insecureForms}</span></div></>}
         <strong>Robots policy for this page</strong>
         <div className="wx-actions">{Object.entries(p.robots.agents).map(([key,allowed])=><span className={'wx-tag '+(allowed?'good':'warn')} key={key}>
           {key} · {allowed?'Allowed':'Blocked'}</span>)}</div>
@@ -143,6 +152,9 @@ export function Insights({site,directory,edit,owner,go,view,auditId}:WorkProps&{
           </div>;
         })}
       </section>
+      {metrics&&site.authorized===1&&site.platform==='wordpress'&&<PublicPosts key={site.id} {...{site,go,edit}}
+        data={metrics.posts} checks={metrics.checks??[]} reload={()=>bump(n=>n+1)}
+        inspect={p=>{setPath(p);document.getElementById('wx-audit-path')?.focus();}}/>}
       <Keywords {...{site,owner,edit,directory,view,days}}/>
       {metrics&&<CloudflareReport data={metrics.cloudflare} checks={metrics.checks??[]} edit={edit} owner={owner} days={days}
         connection={config?.connections.find(x=>x.provider==='cloudflare'&&x.state!=='disconnected')}
@@ -151,6 +163,9 @@ export function Insights({site,directory,edit,owner,go,view,auditId}:WorkProps&{
         inspect={p=>{setPath(p);document.getElementById('wx-audit-path')?.focus();}}
         verify={p=>run(async()=>{const response=await within<RouteCheck>(site,'measurements',{action:'check-route',path:p});
           setStatus('Public check · '+p+' · HTTP '+response.status);})}/>}
+      {metrics&&<ClarityHistory reports={metrics.claritySnapshots??[]} remove={config?.platform?key=>run(async()=>{
+        await within(site,'clarity-snapshots',{action:'remove',id:key,confirmDomain:site.domain});setStatus('Clarity snapshot removed.');bump(n=>n+1);
+      }):undefined}/>}
       {metrics&&<Digests site={site} owner={owner} rows={metrics.imports??[]} refresh={()=>bump(n=>n+1)}/>}
       <div className="wx-card wx-stack">
         <h3>Page audit</h3>

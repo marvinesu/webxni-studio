@@ -50,3 +50,6 @@ export async function connectionError(db:D1Database,id:string,provider:string,e:
 export function bearer(value:string) {
   return {authorization:'Bearer '+value,accept:'application/json','content-type':'application/json'};
 }
+export const modelHeaders=(provider:'openai'|'anthropic',key:string):Record<string,string>=>provider==='openai'?bearer(key):
+  {'x-api-key':key,'anthropic-version':'2023-06-01','content-type':'application/json'};
+export const modelOrigin=(provider:'openai'|'anthropic')=>provider==='openai'?'https://api.openai.com/v1':'https://api.anthropic.com/v1';

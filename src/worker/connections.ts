@@ -1,7 +1,8 @@
 import {z} from 'zod';
+import {accountHints} from './shared-models';
 import {requireAccess,audit,readBody,rate,fail,respond} from './policy';
 import {network,active,type SiteContext} from './sites';
-import {appScope,remote,bearer,connect,originFor,type ConnectionRow} from './providers';
+import {appScope,remote,modelHeaders,modelOrigin,connect,originFor,type ConnectionRow} from './providers';
 import {credential,forget,saveCredential} from './vault';
 import {googleStart,googleCallback,properties,configSchema,disconnectGoogle} from './google';
 import {appManifest,registerGithub,type AppKey} from './github-app';
@@ -26,9 +27,6 @@ const input=z.discriminatedUnion('action',[
   z.object({action:z.literal('clarity'),key:secret,project:z.string().trim().regex(/^[a-z0-9]{4,40}$/i)}),
   z.object({action:z.literal('disconnect'),provider:z.enum(['ga4','gsc','wordpress','clarity','cloudflare','openai','anthropic','hostinger','github']),confirm:z.literal(true)}),
 ]);
-export const modelHeaders=(provider:'openai'|'anthropic',key:string):Record<string,string>=>provider==='openai'?bearer(key):
-  {'x-api-key':key,'anthropic-version':'2023-06-01','content-type':'application/json'};
-export const modelOrigin=(provider:'openai'|'anthropic')=>provider==='openai'?'https://api.openai.com/v1':'https://api.anthropic.com/v1';
 async function saveModel(c:SiteContext,body:z.infer<typeof keyBody>){
   const {provider,key,model,dailyRuns}=body;
   const result=await remote<{id:string}>(c.env,provider,modelOrigin(provider)+'/models/'+model,{headers:modelHeaders(provider,key)});
@@ -45,13 +43,16 @@ async function summary(c:SiteContext){
     return {provider:row.provider,state:row.state,config,lastError:row.last_error,lastSync:row.last_sync};
   });
   if(!c.owner)return respond({connections});
+  const usage=await db.prepare(`SELECT provider,count(*) calls,max(created_at) lastCall,
+      sum(request_day=date('now')) today,coalesce(sum(input_tokens),0) input,coalesce(sum(output_tokens),0) output
+    FROM model_usage WHERE website_id=? GROUP BY provider`).bind(id).all<{provider:string}>();
   const keys=await db.prepare('SELECT provider FROM site_credentials WHERE scope=?').bind(appScope).all<{provider:string}>();
   const configured=keys.results.map(x=>x.provider);
   const account=await db.prepare("SELECT id,updated_at FROM provider_accounts WHERE actor=? AND provider='google'").bind(user).first<{id:string;updated_at:string}>();
   const github=admin&&configured.includes('github')?await credential<AppKey>(env,appScope,'github'):null;
   const hosts=admin&&configured.includes('hostinger')?await hostList(c):[];
-  return respond({connections,environment:env.APP_ENV,secure:!!env.VAULT_KEY,googleConfigured:configured.includes('google'),
-    googleConsent:!!account,callback:originFor(env,c.request)+googleCallback,platform:admin?{hosts,
+  return respond({connections,usage:usage.results,environment:env.APP_ENV,secure:!!env.VAULT_KEY,googleConfigured:configured.includes('google'),
+    googleConsent:!!account,callback:originFor(env,c.request)+googleCallback,platform:admin?{hosts,hints:await accountHints(db,c.session),
       github:github?.slug?'https://github.com/apps/'+github.slug+'/installations/new':null,hostinger:configured.includes('hostinger')}:null});
 }
 export async function connections(c:SiteContext) {
@@ -98,6 +99,11 @@ export async function connections(c:SiteContext) {
       await linkCloudflare(c,action.key);break;
     case 'clarity':{
       network(c.site);
+      const mismatch='Check the Clarity project against the saved reports and website tag before connecting.';
+      const conflict=await db.prepare(`SELECT 1 FROM clarity_project_evidence WHERE
+        (website_id!=? AND project=lower(?)) OR (website_id=? AND source!='live' AND project!=lower(?))`)
+        .bind(id,action.project,id,action.project).first();
+      if(conflict)fail(409,mismatch);
       const period=rangeFor('clarity',3);
       const data=await clarity(env,c.site,action.key,3);
       const config={property:action.project};
@@ -105,7 +111,7 @@ export async function connections(c:SiteContext) {
         await saveCredential(env,id,'clarity',user,action.key),
         connect(db,id,'clarity',data.segments.length?'connected':'pending',config,true),
         insertMeasurements(db,id,'clarity',action.project,3,period,data),
-        audit(db,b,user,'clarity.connect','website',id,{matchedRows:data.segments.length})]);
+        audit(db,b,user,'clarity.connect','website',id,{matchedRows:data.segments.length})]).catch(()=>fail(409,mismatch));
       break;
     }
     case 'disconnect':{

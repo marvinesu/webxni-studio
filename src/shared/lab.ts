@@ -13,7 +13,7 @@ export const labSchema=z.object({
   width:count.min(300).max(3840),height:count.min(400).max(3000),
   timing:z.object({ttfb:timing,fcp:timing,lcp:timing,cls:z.number().min(0).max(1000).nullable(),load:timing}).strict(),
   network:z.object({loaded:count,blocked:count,failed:count,decodedBytes:z.number().int().min(0).max(50_000_000)}).strict(),
-  rendering:z.object({h1:count,main:count,words:count,overflow:count,brokenImages:count,errors:count}).strict(),
+  rendering:z.object({hiddenUnlabeled:count.optional(),h1:count,main:count,words:count,overflow:count,brokenImages:count,errors:count}).strict(),
   accessibility:z.object({engine:release,violations:z.array(rule).max(60),incomplete:count,passes:count}).strict()
 }).strict();
 export type LabReport=z.infer<typeof labSchema>;

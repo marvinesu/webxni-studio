@@ -1,4 +1,6 @@
+import {claritySnapshots} from './clarity-review';
 import {routeChecks} from './route-check';
+import {postReview,publicPostMetrics} from './public-posts';
 import {latestCloudflare} from './cloudflare';
 import {digests} from './digests';
 import {allowedAuditPath,knownPage,lab,publicTaskPath} from './lab';
@@ -33,8 +35,27 @@ async function sourcePaths(c:SiteContext){
     UNION SELECT json_extract(j.value,'$.path') FROM
       (SELECT report FROM discovery_reports WHERE website_id=? AND json_extract(report,'$.domain')=?
         AND json_extract(report,'$.state') IN ('ready','partial') ORDER BY rowid DESC LIMIT 1) r, json_each(r.report,'$.pages') j
-    ORDER BY path LIMIT 200`).bind(c.id,c.id,c.site.canonical_domain).all<{path:string}>();
+    UNION SELECT json_extract(j.value,'$.path') FROM wordpress_public_reports w, json_each(w.report,'$.rows') j
+      WHERE w.website_id=? AND w.domain=? AND EXISTS(SELECT 1 FROM site_inventory i WHERE i.website_id=w.website_id AND i.platform='wordpress')
+    ORDER BY path LIMIT 300`).bind(c.id,c.id,c.site.canonical_domain,c.id,c.site.canonical_domain).all<{path:string}>();
   return [...new Set(['/',...results.map(row=>row.path).filter(publicTaskPath)])];
+}
+async function billingFor(c:SiteContext,provider:string){
+  if(!c.owner||provider==='none')return null;
+  const row=await c.db.prepare(`SELECT json_extract(s.public_config,'$.model') model,
+    json_extract(s.public_config,'$.dailyRuns') dailyRuns,json_extract(s.public_config,'$.shared') shared,
+    EXISTS(SELECT 1 FROM shared_model_grants g JOIN shared_models m ON m.generation=g.generation
+      JOIN agency_admins a ON a.id=m.owner_id JOIN verified_agency_sites w ON w.id=g.website_id
+      WHERE g.website_id=s.website_id AND g.provider=s.provider AND a.id=? AND m.generation=json_extract(s.public_config,'$.generation')
+        AND g.business_id=w.business_id AND g.domain=w.canonical_domain) managed
+    FROM site_connections s WHERE s.website_id=? AND s.provider=? AND s.state='connected'`)
+    .bind(c.user,c.id,provider).first<{model:string;dailyRuns:number|null;shared:number;managed:number}>();
+  return row?{model:row.model,dailyRuns:row.dailyRuns,shared:!!row.shared,canRun:!row.shared||!!row.managed}:null;
+}
+async function authorizePaidSchedule(c:SiteContext){
+  const provider=(await profile(c.db,c.id)).provider;
+  const billing=await billingFor(c,provider);
+  requireAccess(billing?.canRun,'Connect your own provider or ask the agency administrator to schedule this model.');
 }
 async function status(c:SiteContext){
   const {db,id}=c;
@@ -46,7 +67,7 @@ async function status(c:SiteContext){
     .map(({scopes_json,...entry})=>({...entry,scopes:JSON.parse(scopes_json)})):[];
   const schedules=await db.prepare(`SELECT id,kind,interval_hours intervalHours,enabled,next_run nextRun,options_json
     FROM site_schedules WHERE website_id=? ORDER BY kind`).bind(id).all<{id:string;kind:string;options_json:string}>();
-  return respond({sources:c.edit?await sourcePaths(c):[],profile:c.owner?config:{...config,facts:'',voice:'',restrictions:''},keys,
+  return respond({billing:await billingFor(c,config.provider),sources:c.edit?await sourcePaths(c):[],profile:c.owner?config:{...config,facts:'',voice:'',restrictions:''},keys,
     schedules:schedules.results.map(({options_json,...r})=>({...r,options:c.owner?JSON.parse(options_json):{}})),jobs:jobs.results.map(jobView)});
 }
 
@@ -100,6 +121,7 @@ export async function automation(c:SiteContext){
     const interval=op.intervalHours;
     if(op.task.kind==='assist'&&interval<24||op.task.kind==='sync'&&interval<6)fail(400,'Allow 24 hours for models or 6 hours for metrics');
     await checkTool(db,c.site,op.task,null,true);
+    if(op.task.kind==='assist')await authorizePaidSchedule(c);
     const scheduleKey=op.task.kind==='sync'?'sync-'+op.task.provider:op.task.kind;
     const prev=await db.prepare(`SELECT id FROM site_schedules WHERE website_id=? AND kind=?`).bind(id,scheduleKey).first<string>('id');
     const key=prev??crypto.randomUUID();
@@ -113,7 +135,11 @@ export async function automation(c:SiteContext){
   if(op.action==='toggle'){
     const row=await db.prepare('SELECT * FROM site_schedules WHERE id=? AND website_id=?').bind(op.id,id).first<{options_json:string}>();
     if(!row)fail(404,'Schedule not found');
-    if(op.enabled)await checkTool(db,c.site,task.parse(JSON.parse(row.options_json)),null,true);
+    if(op.enabled){
+      const scheduled=task.parse(JSON.parse(row.options_json));
+      await checkTool(db,c.site,scheduled,null,true);
+      if(scheduled.kind==='assist')await authorizePaidSchedule(c);
+    }
     const statements=[db.prepare('UPDATE site_schedules SET enabled=?,actor_id=?,next_run=unixepoch() WHERE id=? AND website_id=?')
       .bind(+op.enabled,user,op.id,id),audit(db,b,user,'schedule.toggle','website',id,{id:op.id,enabled:op.enabled})];
     if(!op.enabled)statements.push(db.prepare("UPDATE agent_runs SET state='cancelled',lease_key=NULL,finished_at=CURRENT_TIMESTAMP WHERE website_id=? AND schedule_id=? AND state IN ('queued','retry','running')")
@@ -194,8 +220,9 @@ export async function gateway(request:Request,env:Env) {
     if(resource==='analytics'){
       const {leads,...metrics}=await snapshots(db,id,Number(url.searchParams.get('days')??28));
       const includeLeads=cfg.tools.includes('lead-summary')&&JSON.parse(row.scopes_json).includes('leads:summary');
-      const cloudflare=await latestCloudflare(db,id,metrics.days);
-      return respond({...metrics,...(cloudflare?{cloudflare,checks:await routeChecks(db,site)}:{}),...(includeLeads?{leads}:{}),imports:await digests(db,id)});
+      const cloudflare=await latestCloudflare(db,id,metrics.days),posts=await postReview(db,site);
+      return respond({...metrics,...(cloudflare?{cloudflare}:{}),...(posts?{publicPosts:publicPostMetrics(posts)}:{}),
+        ...(cloudflare||posts?{checks:await routeChecks(db,site)}:{}),...(includeLeads?{leads}:{}),claritySnapshots:await claritySnapshots(db,id),imports:await digests(db,id)});
     }
     const report=await latestAudit(db,id,record);
     if(record&&!report)fail(404,'Unknown audit');

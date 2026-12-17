@@ -36,6 +36,8 @@ function TaskDetails({site,job,view,go,retry}:{site:SiteRow;job:Job;retry?:()=>v
         <div className="wx-actions">
           {r.doc&&<button className="wx-btn primary" onClick={()=>view(r.doc!,r.revision)}>Compare revision {r.hash?.slice(0,9)}</button>}
           {r.articleId&&<button className="wx-btn primary" onClick={()=>go('blog',{post:r.articleId})}>Review in Blog</button>}
+          {(job.kind==='lead-summary'||r.evidence?.some(e=>e.source.startsWith('Inquiries,')))&&<button className="wx-btn" onClick={()=>go('leads')}>Review leads</button>}
+          {(job.kind==='media-summary'||r.evidence?.some(e=>e.source==='Media library inventory'))&&<button className="wx-btn" onClick={()=>go('media')}>Open media library</button>}
           {r.auditId&&<button className="wx-btn" onClick={()=>go('insights',{audit:r.auditId})}>Open this audit</button>}
         </div>
         {r.usage&&<small>{r.usage.input} input tokens · {r.usage.output} output tokens</small>}</>}
@@ -64,13 +66,24 @@ function ProfileSettings({initial,save}:{initial:Profile;save:(profile:Profile)=
     <div className="wx-cols">{(Object.keys(tools) as JobKind[]).filter(k=>k!=='sync').map(k=>
       <label key={k} className="wx-tick"><input type="checkbox" checked={p.tools.includes(k)}
         onChange={e=>update({...p,tools:e.target.checked?[...p.tools,k]:p.tools.filter(v=>v!==k)})}/>{tools[k]}</label>)}</div>
-    <p>Provider calls share these instructions, public content and site metrics. Leave private customer information and secrets out. Connect a model and set its daily limit in Settings.</p>
+    <p>Provider calls share these instructions, public content and site metrics. Leave private customer information and secrets out. Manage private keys under Connections and shared budgets under Agency accounts.</p>
     <button className="wx-btn primary">Save assistant settings</button>
   </form>;
 }
 
 type Action=(op:object,success:string)=>void;
-function TaskForm({directory,owner,config,send,paths}:{directory:Directory;owner:boolean;config:Profile;send:Action;paths:string[]}){
+const starterRequests=[
+  {title:'SEO and speed',purpose:'analysis',prompt:'Prioritize three changes for search visibility, mobile speed and local inquiries. For each, identify a specific page, cite the evidence and give a metric to check after 28 days. Distinguish browser measurements from visitor data. Flag missing data.'},
+  {title:'Security review',purpose:'analysis',prompt:'Review the supplied HTTPS response policies, public form destinations and insecure references only. Explain the visitor impact of any observed gaps and how a site owner could check a change in preview. Keep unknowns explicit.'},
+  {title:'Review WordPress posts',purpose:'analysis',wordPress:true,prompt:'Review the selected WordPress article and the supporting pages for repeated content, placeholders and unanswered questions. Distinguish a missing permalink from a duplicate. Prioritize one editorial change, facts to verify and a measurement plan. Avoid deleting or redirecting posts.'},
+  {title:'Calls and inquiries',purpose:'leads',tool:'lead-summary',prompt:'Use the 28-day aggregate counts to prioritize follow-up. Differentiate missed calls, signed forms, click events and delivery failures. Identify any missing connections before suggesting a change to the contact path. Do not invent a customer or send anything.'},
+  {title:'Project photos',purpose:'media',tool:'media-summary',prompt:'Use the media inventory and public page copy to plan a small project gallery. Suggest placement and a checklist for captions, consent, alt text and file sizes. Do not infer the contents of unseen photos.'},
+  {title:'Draft an article',purpose:'article',tool:'draft',prompt:'Draft a useful article answering a specific customer question supported by the selected pages. Keep the website language and verified service area. Add a practical next step, a search title and a concise description. Flag facts requiring approval in your reasoning.'},
+  {title:'Update page copy',purpose:'page',tool:'draft',doc:true,prompt:'Prepare a clearer search title, description and main heading for the selected page. Keep verified facts, location, language and customer intent. Explain what changed, why, and the comparison metric.'},
+  {title:'Add an event',purpose:'event',tool:'draft',doc:true,prompt:'Draft an event section using only the verified details below. Include the exact date and how to contact the business. Event details and date (YYYY-MM-DD) '},
+] satisfies {title:string;purpose:string;tool?:JobKind;doc?:boolean;wordPress?:boolean;prompt:string}[];
+function TaskForm({directory,owner,config,send,paths,billing,wordpress}:{directory:Directory;owner:boolean;config:Profile;send:Action;paths:string[];
+  billing:AgentState['billing'];wordpress:boolean}){
   const [kind,setKind]=useState<JobKind>('audit');
   const [purpose,setPurpose]=useState('analysis'),[prompt,setPrompt]=useState(''),[provider,setProvider]=useState('gsc');
   const [path,setPath]=useState('/'),[cycle,setCycle]=useState(0);
@@ -87,6 +100,16 @@ function TaskForm({directory,owner,config,send,paths}:{directory:Directory;owner
   const missingResearch=paid&&!config.tools.includes('research');
   const disabledTool=!!feature&&!config.tools.includes(feature);
   const [days,setDays]=useState(28);
+  const blocked=billing===null||billing?.canRun===false;
+  const presets=starterRequests.filter(p=>(!p.wordPress||wordpress)&&(!p.tool||config.tools.includes(p.tool))&&(!p.doc||directory.documents.length));
+  const missingDate=paid&&purpose==='event'&&!/\b\d{4}-\d{2}-\d{2}\b/.test(prompt+' '+config.facts);
+  function start(value:string){
+    const preset=presets.find(r=>r.title===value);
+    if(!preset||prompt&&!starterRequests.some(x=>x.prompt===prompt)&&!confirm('Replace your current instructions with this example?'))return;
+    setKind('assist');setPurpose(preset.purpose);setPrompt(preset.prompt);setCycle(0);
+    if(preset.doc&&!doc)setPath(directory.documents[0].path);
+    setSupport([]);setHistory(false);
+  }
   function run(e:FormEvent){
     e.preventDefault();
     const task=kind==='sync'?{kind,provider,days}:paid?{kind,purpose,prompt,path,...research,...(history?{useHistory:true}:{}),...(pageModel?{doc:doc?.id,parent:doc?.head}:{})}:
@@ -95,6 +118,16 @@ function TaskForm({directory,owner,config,send,paths}:{directory:Directory;owner
     send(interval?{action:'schedule',task,intervalHours:interval}:{action:'run',task},interval?'Schedule saved.':'Run recorded.');
   }
   return <form className="wx-stack" onSubmit={run}>
+    {owner&&config.enabled&&config.tools.includes('assist')&&!missingResearch&&config.provider!=='none'&&<div className="wx-inset wx-stack">
+      {billing?.model&&<div className="wx-actions"><strong>{billing.model}</strong><span className="wx-tag">{billing.shared?'Agency model':'Site model'}</span>
+        <span className="wx-tag">{billing.dailyRuns===null?'Provider limits only':billing.dailyRuns+' calls per UTC day'+(billing.shared?' across sites':'')}</span></div>}
+      {blocked?<p>{billing?.shared?'The agency administrator manages paid requests for this site.':'Verify this provider in Model connections.'}</p>:
+        <><label className="wx-field">Start from a request<select value="" onChange={e=>start(e.target.value)}>
+          <option value="">Choose an example to edit</option>
+          {presets.map(p=><option key={p.title}>{p.title}</option>)}
+        </select></label>
+        <small>Choosing an example fills in the form. You choose when to run it. Paid requests use the connected provider.</small></>}
+    </div>}
     <div className="wx-cols">
       <label className="wx-field">Task<select value={kind} onChange={e=>{setKind(e.target.value as JobKind);setCycle(0);setSupport([]);setHistory(false);}}>
         {Object.entries(tools).filter(([k])=>!['draft','suggest'].includes(k)&&(owner||!['assist','sync'].includes(k)))
@@ -129,13 +162,17 @@ function TaskForm({directory,owner,config,send,paths}:{directory:Directory;owner
     {paid&&<><label className="wx-field">Instructions<textarea required minLength={5} maxLength={1600} value={prompt} onChange={e=>setPrompt(e.target.value)}
       placeholder="Describe the goal and any facts the result must preserve. Avoid personal data."/></label>
       <label className="wx-tick"><input type="checkbox" checked={history} onChange={e=>setHistory(e.target.checked)}/>Include the latest historical totals per provider and Cloudflare estimates</label>
-      <small>Shares dated aggregate counts with the model. Property IDs, page labels and email content stay private.</small>
+      <small>Shares dated counts, including reviewed Clarity reports{wordpress?' and WordPress post checks':''}. Imported page labels, property IDs and email content stay private.</small>
+      {purpose==='leads'&&<small>Includes aggregate lead stages, call outcomes and alert status. Contact details and messages stay in Studio.</small>}
+      {purpose==='media'&&<small>Includes counts from the media library. Photos and videos stay in Studio.</small>}
+      {purpose==='analysis'&&wordpress&&<small>For a post review, choose its public path and any supporting posts, then select historical totals to include the latest WordPress checks.</small>}
+      {missingDate&&<p className="wx-error">Supply a verified event date in YYYY-MM-DD format.</p>}
       <p>{config.provider==='none'||!config.enabled||!config.tools.includes('assist')?'Enable AI requests and choose a connected provider in Assistant settings.':
-        'Uses '+config.provider+' and counts toward its daily budget. Review facts before publishing.'}</p>
+        'Uses '+config.provider+'. Provider charges may apply. Review facts before publishing.'}</p>
       {missingResearch&&<p className="wx-error">Enable Source review in Assistant settings to use public pages.</p>}
       {feature&&disabledTool&&<p className="wx-error">Enable {tools[feature]} in Assistant settings for this request.</p>}
       {pageModel&&!doc&&<p className="wx-error">Choose an imported page.</p>}</>}
-    <button className="wx-btn primary" disabled={pageModel&&!doc||paid&&(missingResearch||disabledTool||config.provider==='none'||!config.enabled||!config.tools.includes('assist'))}>
+    <button className="wx-btn primary" disabled={pageModel&&!doc||paid&&(missingDate||blocked||missingResearch||disabledTool||config.provider==='none'||!config.enabled||!config.tools.includes('assist'))}>
       <SparkIcon/>{interval?'Save schedule':paid?'Run with '+config.provider:'Run now'}</button>
   </form>;
 }
@@ -168,7 +205,7 @@ export function Assistant({site,directory,owner,edit,view,go}:WorkProps){
     e.preventDefault();
     const data=new FormData(e.currentTarget);
     if(data.getAll('scope').length===0)return setError('Select at least one permission.');
-    if(data.getAll('scope').includes('model:run')&&!confirm('Allow this identity to use your paid model within the configured quota?'))return;
+    if(data.getAll('scope').includes('model:run')&&!confirm('Allow this identity to use the selected paid model? Every request may incur charges. Check the agency or site budget first.'))return;
     void send({action:'issue',scopes:data.getAll('scope'),label:data.get('label'),days:Number(data.get('days')),serviceId:data.get('serviceId')},'Key created.');
   }
   return <div className="wx wx-stack">
@@ -181,7 +218,7 @@ export function Assistant({site,directory,owner,edit,view,go}:WorkProps){
         <span className="wx-tag">{state.profile.provider==='none'?'Built-in tools':state.profile.provider}</span>
         {owner&&<button className="wx-btn" onClick={()=>go('connections')}>Model connections</button>}
       </div></div>
-      {edit&&<section className="wx-card wx-stack"><h3>New task</h3><TaskForm directory={directory} paths={state.sources??directory.documents.map(x=>x.path)} config={state.profile} owner={owner} send={send}/></section>}
+      {edit&&<section className="wx-card wx-stack"><h3>New task</h3><TaskForm directory={directory} billing={state.billing} wordpress={site.platform==='wordpress'} paths={state.sources??directory.documents.map(x=>x.path)} config={state.profile} owner={owner} send={send}/></section>}
       {owner&&<details className="wx-card wx-expand"><summary>Assistant settings</summary>
         <ProfileSettings key={seq} initial={state.profile} save={profile=>send({action:'profile',profile},'Settings saved.')}/>
       </details>}

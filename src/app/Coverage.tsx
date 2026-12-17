@@ -1,6 +1,8 @@
 import {useEffect,useState} from 'react';
 import type {ConnectionsView,Coverage,LinkHealth,ReleaseGate} from '../shared/coverage';
 import {call,errorMessage,time,sourceComparison,type SiteRow} from './live';
+import {ClarityImport} from './ClarityImport';
+import {Agency} from './Agency';
 import {CloudflareMatcher} from './CloudflareMatches';
 import {GoogleMatcher} from './GoogleMatches';
 import {ChevronIcon} from './icons';
@@ -92,18 +94,18 @@ function Entry({row,open}:{row:RecordRow;open:Open}){
   return <div className="wx-coverage-item">
     <div className="wx-coverage-grid">
       <button className="wc-title" onClick={()=>toggle(!expand)} aria-expanded={expand} aria-controls={'details-'+s.id}>
-        <ChevronIcon/><span><strong>{s.name}</strong><small>{s.domain}</small>{x.pendingReview>0&&<small className="wx-error">{x.pendingReview} submissions to review</small>}</span></button>
-      <button aria-label={s.domain+' · Editor · '+editor(s,x)} onClick={()=>go(x.adapter?'pages':s.platform==='wordpress'?'connections':'discovery')}><small>Editor</small>{editor(s,x)}</button>
+        <ChevronIcon/><span><strong>{s.name}</strong><small id={'domain-'+s.id}>{s.domain}</small>{x.pendingReview>0&&<small className="wx-error">{x.pendingReview} submissions to review</small>}</span></button>
+      <button aria-describedby={'domain-'+s.id} onClick={()=>go(x.adapter?'pages':s.platform==='wordpress'?'connections':'discovery')}><small>Editor</small>{editor(s,x)}</button>
       {channelIds.map((k,i)=>{
-        const snapshot=k==='cloudflare'&&!providers[k]&&x.edgeAt;
+        const snapshot=!providers[k]&&(k==='cloudflare'?x.edgeAt:k==='clarity'?x.clarityAt:null);
         const status=snapshot?'Snapshot':health(providers[k]);
-        return <button key={k} className="wc-service" aria-label={s.domain+' · '+labels[i]+' · '+status} title={labels[i]+' · '+time(snapshot||providers[k]?.lastSync||null)}
+        return <button key={k} className="wc-service" aria-describedby={'domain-'+s.id} title={labels[i]+' · '+time(snapshot||providers[k]?.lastSync||null)}
           onClick={()=>go(snapshot||providers[k]?.state==='connected'?'insights':'connections')}>
           <small>{labels[i]}</small><span className={'wc-indicator '+(snapshot?'snapshot':status==='Connected'?'good':status!=='Not linked'?'warn':'')}/>{status}
         </button>;
       })}
-      <button aria-label={s.domain+' · Assistant · '+labelFor(x)} onClick={()=>go('agent')}><small>Assistant</small>{x.agent?'Enabled':labelFor(x)==='No model'?'Off':'Configured'}</button>
-      <button aria-label={s.domain+' · Release · '+gate} onClick={()=>go(tab)}><small>Publication</small><span className={'wx-tag '+(x.gate==='review'?'good':'')}>{gate}</span></button>
+      <button aria-describedby={'domain-'+s.id} onClick={()=>go('agent')}><small>Assistant</small>{x.agent?'Enabled':labelFor(x)==='No model'?'Off':'Configured'}</button>
+      <button aria-describedby={'domain-'+s.id} onClick={()=>go(tab)}><small>Publication</small><span className={'wx-tag '+(x.gate==='review'?'good':'')}>{gate}</span></button>
     </div>
     <div className="wx-coverage-details" id={'details-'+s.id} hidden={!expand}>
       {expand&&details.map(([key,value,to])=><button key={key} onClick={()=>go(to)}><small>{key}</small><strong>{value}</strong></button>)}
@@ -114,7 +116,7 @@ export function CoverageView({sites,back,open}:{sites:SiteRow[];back:()=>void;op
   const [data,setData]=useState<ConnectionsView>();
   const [error,setError]=useState(''),[search,setSearch]=useState(''),[mode,setMode]=useState('all'),[seq,reload]=useState(0);
   useEffect(()=>{
-    const stop=new AbortController();setError('');setData(undefined);
+    const stop=new AbortController();setError('');
     call<ConnectionsView>('/api/portfolio?view=coverage',undefined,stop.signal).then(setData)
       .catch(e=>{if(!stop.signal.aborted)setError(errorMessage(e));});
     return ()=>stop.abort();
@@ -147,6 +149,8 @@ export function CoverageView({sites,back,open}:{sites:SiteRow[];back:()=>void;op
           <span>GitHub App · {data.setup.github?'Saved':'Missing'}</span><span>Hostinger · {data.setup.hostinger?'Saved':'Missing'}</span></>}
         <span>Google consent · {data.googleConsent?'Granted':'Pending'}</span>
       </div>
+      {data.setup&&<Agency refresh={()=>reload(n=>n+1)}/>}
+      {data.setup&&<ClarityImport refresh={()=>reload(n=>n+1)}/>}
       {data.googleConsent&&<GoogleMatcher sites={rows.map(r=>r.site)} reload={()=>reload(n=>n+1)}/>}
       {data.setup&&<CloudflareMatcher sites={rows.map(r=>r.site)} reload={()=>reload(n=>n+1)}/>}
       <div className="wx-card wx-directory">

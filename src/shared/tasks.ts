@@ -14,4 +14,4 @@ export type Job={id:string;kind:JobKind;state:string;trigger:string;requestedBy:
 export type Schedule={id:string;kind:JobKind;intervalHours:number;enabled:number;nextRun:number;options:Record<string,string|number|boolean|string[]>};
 export type Profile={facts:string;voice:string;restrictions:string;provider:'openai'|'anthropic'|'none';
   tools:JobKind[];enabled:boolean};
-export type AgentState={sources?:string[];keys:AccessKey[];jobs:Job[];schedules:Schedule[];profile:Profile};
+export type AgentState={billing?:{shared:boolean;canRun:boolean;model:string;dailyRuns:number|null}|null;sources?:string[];keys:AccessKey[];jobs:Job[];schedules:Schedule[];profile:Profile};

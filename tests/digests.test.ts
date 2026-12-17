@@ -78,3 +78,23 @@ it('binds 28-day GA4 digests to verified streams and keeps them apart from API n
   expect((await api(path,admin,removal)).status).toBe(200);
   expect(sqlite.prepare("SELECT count(*) n FROM website_report_history").get()?.n).toBe(1);
 });
+it('shows an owner-confirmed GA4 record without creating stream access and hides it when the domain changes',async()=>{
+  const {api,db,sqlite}=mockSite();
+  const data={schema:1,kind:'ga4-period',property:'properties/9876',start:'2026-02-01',end:'2026-02-28',received:'2026-03-04',
+    activeUsers:42,newUsers:29,engagementSeconds:31,events:128,changePercent:{activeUsers:null,newUsers:null,engagementSeconds:null,events:null},topPages:[]};
+  const id=crypto.randomUUID();
+  const put=sqlite.prepare(`INSERT INTO owner_ga4_history(id,website_id,domain,property,period,received,payload,digest,imported_by,confirmed_at)
+    VALUES(?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP)`);
+  put.run(id,site,domain,data.property,data.start,data.received,JSON.stringify(data),'a'.repeat(64),'operator');
+  expect(()=>put.run(crypto.randomUUID(),'caliview-main','caliviewbuilders.com',data.property,data.start,data.received,
+    JSON.stringify(data),'a'.repeat(64),'operator')).toThrow();
+  const read=async()=> (await api(base.replace('editor','measurements'))).json();
+  expect(await read()).toMatchObject({imports:[{id,mapping:'owner-confirmed',payload:data}]});
+  expect((await snapshots(db,site,28)).channels).toEqual([]);
+  expect((await api(path,admin,batch(data))).status).toBe(409);
+  sqlite.prepare("UPDATE websites SET canonical_domain=? WHERE id=?").run('changed.example',site);
+  expect(await read()).toMatchObject({imports:[]});
+  sqlite.prepare("UPDATE websites SET canonical_domain=? WHERE id=?").run(domain,site);
+  expect((await api(path,admin,{action:'remove',confirmDomain:domain,id})).status).toBe(200);
+  expect(await read()).toMatchObject({imports:[]});
+});

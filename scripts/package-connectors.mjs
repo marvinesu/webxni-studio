@@ -16,3 +16,5 @@ function pack(name,contents){
 pack('webxni-studio-link',{[wp+'webxni-studio-link.php']:source('wordpress/'+wp+'webxni-studio-link.php'),[wp+'consent.js']:js});
 pack('webxni-worker',{'schema.sql':source('cloudflare/schema.sql'),'README.md':source('cloudflare/README.md'),
   'runtime.mjs':source('cloudflare/runtime.mjs'),'visitor-source.mjs':Buffer.from('export default '+JSON.stringify(js.toString())+';\n')});
+const clarity=['package.json','package-lock.json','README.md','review.mjs','summary.mjs','review.test.mjs','Start-Windows.cmd','start.sh'];
+pack('webxni-clarity',Object.fromEntries(clarity.map(f=>['webxni-clarity/'+f,source('clarity/'+f)])));

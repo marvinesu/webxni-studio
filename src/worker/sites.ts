@@ -51,7 +51,9 @@ const inventoryQuery = `SELECT w.id,w.name,w.canonical_domain domain,w.business_
  w.repository_full_name repository,w.production_branch branch,w.cloudflare_project deployment,
  b.name business, o.renew_on renewOn,o.dns_renew_on dnsRenewOn,COALESCE(o.align_dns,0) alignDns,
  COALESCE(o.pause_on_expiry,0) pauseOnExpiry,o.reason,coalesce(o.state,'active') state,
- w.id IN (SELECT id FROM operational_sites) enabled,
+ w.id IN (SELECT id FROM operational_sites) enabled,o.deleted_at deletedAt,
+ EXISTS(SELECT 1 FROM github_snapshots h WHERE h.website_id=w.id AND h.business_id=w.business_id AND h.domain=w.canonical_domain
+  AND h.commit_sha=i.verified_sha AND h.repository=w.repository_full_name AND h.branch=w.production_branch) hasSnapshot,
  p.website_id IS NOT NULL AND p.authorized_host=w.canonical_domain AS authorized,
  r.public_status liveStatus,r.visible liveVisible,r.checked_at liveChecked,json_extract(r.policy,'$.pauseOn') livePauseOn,
  json_extract(r.policy,'$.paused') livePaused,i.platform,i.aliases,i.observed,i.checked_at checkedAt,i.domain_verified_at domainVerifiedAt,
@@ -87,7 +89,8 @@ async function verify(c:SiteContext){
   if(!data.Answer?.some(r=>r.type===16&&r.name.replace(/\.$/,'')==='_webxni.'+host&&r.data.replaceAll('"','')===proof))
     fail(409,'The verification TXT record is not visible yet.');
   await c.db.batch([
-    c.db.prepare(`INSERT OR REPLACE INTO site_permissions (website_id,authorized_host,authorized_by) VALUES(?,?,?)`).bind(c.id,host,c.user),
+    c.db.prepare(`INSERT INTO site_permissions (website_id,authorized_host,authorized_by) VALUES(?,?,?)
+      ON CONFLICT(website_id) DO UPDATE SET authorized_host=excluded.authorized_host,authorized_by=excluded.authorized_by,authorized_at=CURRENT_TIMESTAMP`).bind(c.id,host,c.user),
     c.db.prepare(`INSERT INTO site_inventory(website_id,platform,domain_verified_at) VALUES(?,'unconfirmed',CURRENT_TIMESTAMP)
       ON CONFLICT(website_id) DO UPDATE SET domain_verified_at=excluded.domain_verified_at`).bind(c.id),
     audit(c.db,c.b,c.user,'domain.verify','website',c.id,{host})
@@ -130,7 +133,10 @@ export async function operations(c:SiteContext) {
           .bind(state,input.reason,user,state,state,state,site.status,id,site.state),
       ];
       if(op==='delete')statements.push(db.prepare(`UPDATE websites SET status='archived' WHERE id=? AND business_id=?`).bind(id,b));
-      if(op==='restore')statements.push(db.prepare(`UPDATE websites SET status=coalesce(
+      if(op==='restore')statements.push(
+        db.prepare('DELETE FROM site_permissions WHERE website_id=?').bind(id),
+        db.prepare('UPDATE site_inventory SET domain_verified_at=NULL,deployment_verified_at=NULL WHERE website_id=?').bind(id),
+        db.prepare(`UPDATE websites SET status=coalesce(
         (SELECT previous_status FROM site_operations WHERE website_id=?),'setup') WHERE id=? AND business_id=?`).bind(id,id,b));
       statements.push(audit(db,b,user,'site.'+op,'website',id,{state,reason:input.reason}));
       await db.batch(statements);

@@ -7,7 +7,7 @@ Node 24, npm, Python 3 with SQLite, FFmpeg and Chromium are required for the ful
 ```sh
 npm ci
 npm run api:check
-node --test tests/production-inboxes.mjs
+node --test tests/production-inboxes.mjs integrations/clarity/review.test.mjs
 npm run typecheck
 npm test
 npm run build:preview

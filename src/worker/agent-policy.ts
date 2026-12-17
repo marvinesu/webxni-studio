@@ -93,7 +93,7 @@ export async function assertJob(db:D1Database,job:JobRow){
   if(!agent){
     const permission=await db.prepare(`SELECT 1 FROM studio_memberships m JOIN users u ON u.id=m.user_id WHERE u.id=? AND u.status='active'
       AND ((role='webxni_admin' AND business_id IS NULL) OR
-      (business_id=? AND (role='business_owner' OR (role='editor' AND (website_id IS NULL OR website_id=?) AND ?='manual' AND ?!='sync'))))`)
+      (business_id=? AND (role='business_owner' OR (role='editor' AND (website_id IS NULL OR website_id=?) AND ?='manual' AND ? NOT IN ('sync','assist')))))`)
       .bind(job.requested_by,site.business_id,site.id,job.trigger_type,job.kind).first();
     if(!permission)fail(403,'The requesting user no longer has permission');
   }

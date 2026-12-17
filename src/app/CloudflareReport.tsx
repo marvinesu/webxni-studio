@@ -1,4 +1,4 @@
-import {useState} from 'react';
+import {useLayoutEffect,useRef,useState} from 'react';
 import {vitalCounts,vitalNames,type CloudReport,type RouteCheck,type RouteActivity} from '../shared/cloudflare';
 import {time,type Connection} from './live';
 const show=(value?:number)=>value===undefined?'—':value.toLocaleString(undefined,{maximumFractionDigits:0});
@@ -8,21 +8,37 @@ const difference=(a:RouteActivity)=>a.notFound+a.serverErrors;
 
 function Daily({data}:{data:CloudReport}){
   const [day,setDay]=useState(data.ends);
+  const bars=useRef<HTMLDivElement>(null);
+  useLayoutEffect(()=>{
+    const box=bars.current,target=box?.querySelector<HTMLButtonElement>('[aria-pressed=true]');
+    if(!box||!target)return;
+    const start=target.offsetLeft,end=start+target.offsetWidth;
+    if(start<box.scrollLeft)box.scrollLeft=start;
+    else if(end>box.scrollLeft+box.clientWidth)box.scrollLeft=end-box.clientWidth;
+  },[day,data.ends]);
   const entry=data.daily.find(d=>d.date===day);
   const max=Math.max(1,...data.daily.map(d=>d.edge?.requests??0));
   return <div className="wx-traffic">
     <div className="wx-line"><strong>Daily requests</strong><small>Choose a day · UTC</small></div>
-    <div className="wx-series" role="group" aria-label="Requests by day">
+    <div className="wx-series" ref={bars} role="group" aria-label="Requests by day" onKeyDown={e=>{
+      if(!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;
+      const current=e.target;
+      if(!(current instanceof HTMLButtonElement))return;
+      const next=e.key==='Home'?e.currentTarget.firstElementChild:e.key==='End'?e.currentTarget.lastElementChild:
+        e.key==='ArrowLeft'?current.previousElementSibling:current.nextElementSibling;
+      e.preventDefault();
+      if(next instanceof HTMLButtonElement)next.focus();
+    }}>
       {Array.from({length:data.days},(_,i)=>{
         const date=new Date(Date.parse(data.starts+'T00:00:00Z')+86400000*i).toISOString().slice(0,10);
         const value=data.daily.find(d=>d.date===date)?.edge?.requests;
         const detail=date+' · '+(value===undefined?'No estimate':show(value)+' requests');
-        return <button type="button" key={date} aria-label={detail} title={detail} aria-pressed={day===date}
+        return <button type="button" key={date} aria-label={detail} title={detail} data-label={date.slice(-2)} aria-pressed={day===date} tabIndex={day===date?0:-1}
           onClick={()=>setDay(date)} onFocus={()=>setDay(date)} data-missing={value===undefined}>
           <span style={{height:Math.max(3,(value??0)/max*100)+'%'}}/></button>;
       })}
     </div>
-    <div className="wx-line"><small>{dateLabel(data.starts)}</small><small>{dateLabel(data.ends)}</small></div>
+    <small>{dateLabel(data.starts)} – {dateLabel(data.ends)} · Scroll or use the arrow keys to explore</small>
     <div className="wx-actions" role="status"><strong>{dateLabel(day)}</strong>
       {entry?.edge?<small>{show(entry.edge.requests)} requests · {show(entry.edge.visits)} visits · {show(entry.edge.notFound)} returned 404 · {show(entry.edge.serverErrors)} returned 5xx</small>:<small>No edge sample</small>}
       {entry?.pageLoads!==undefined&&<small>{show(entry.pageLoads)} browser page loads</small>}

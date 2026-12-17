@@ -23,7 +23,9 @@ const rows=`SELECT w.id,w.business_id,w.adapter,w.canonical_domain,w.repository_
   (SELECT json_extract(c.public_config,'$.canPublishPages') OR json_extract(c.public_config,'$.canPublishPosts')
     FROM site_connections c WHERE c.website_id=w.id AND c.provider='wordpress' AND c.state='connected') wpAccess,
   (SELECT json_extract(c.public_config,'$.pages') FROM site_connections c WHERE c.website_id=w.id AND c.provider='wordpress') wpPages,
-  (SELECT count(*) FROM website_report_history d WHERE d.website_id=w.id) historical,
+  (SELECT max(cs.captured) FROM clarity_snapshots cs WHERE cs.website_id=w.id AND cs.business_id=w.business_id
+    AND cs.domain=w.canonical_domain AND p.authorized_host=w.canonical_domain) clarityAt,
+  (SELECT count(*) FROM studio_report_history d WHERE d.website_id=w.id) historical,
   (SELECT MAX(r.captured_at) FROM cloudflare_reports r WHERE r.website_id=w.id AND r.domain=w.canonical_domain
     AND p.authorized_host=w.canonical_domain AND (r.origin='operator' OR EXISTS(SELECT 1 FROM site_connections c
       WHERE c.website_id=w.id AND c.provider='cloudflare' AND c.state!='disconnected'))) edgeAt,
@@ -50,7 +52,7 @@ const rows=`SELECT w.id,w.business_id,w.adapter,w.canonical_domain,w.repository_
    AND v.branch=w.production_branch AND v.project IS w.cloudflare_project AND v.renderer=?
   WHERE b.organization_id='webxni' AND b.status!='archived' AND w.status!='archived'
    AND (? OR w.business_id IN (SELECT value FROM json_each(?))) ORDER BY b.name,w.name`;
-type Status=Site&Pick<Coverage,'id'|'release'|'historical'|'edgeAt'|'audit'|'discovery'|'pages'|'lastJob'|'schedules'|'keys'|'importing'|'pendingReview'>&{
+type Status=Site&Pick<Coverage,'id'|'release'|'historical'|'clarityAt'|'edgeAt'|'audit'|'discovery'|'pages'|'lastJob'|'schedules'|'keys'|'importing'|'pendingReview'>&{
   providers:string; wpAccess:number;wpPages:number;canCreate:number;mapped:number;layout:number;agent:number;
   hosted:number;forms:number;calls:number;runtime:Coverage['runtime']|null;
 };
@@ -84,9 +86,9 @@ export async function coverage(env:Env,session:Session) {
     const adapter=!r.enabled||!r.authorized?null:pilot(r)?'astro':
       r.platform==='wordpress'&&providers.wordpress?.state==='connected'?'wordpress':
       r.platform==='repository'&&r.layout?'static':null;
-    const {id,historical,edgeAt,discovery,audit,pages,keys,schedules,lastJob,release}=r;
+    const {id,historical,clarityAt,edgeAt,discovery,audit,pages,keys,schedules,lastJob,release}=r;
     return {id,studioActive:!!r.enabled,providers,adapter,create:adapter==='astro'||adapter==='static'&&!!r.canCreate||adapter==='wordpress'&&!!r.wpPages,
-      gate:gate(r,adapter,installed('github'),production),release,historical,edgeAt,discovery,audit,pages,agent:!!r.agent,
+      gate:gate(r,adapter,installed('github'),production),release,historical,clarityAt,edgeAt,discovery,audit,pages,agent:!!r.agent,
       hostinger:setup?.hostinger?!!r.hosted:null,forms:!!r.forms,calls:!!r.calls,importing:r.importing,pendingReview:r.pendingReview,runtime:r.runtime??'missing',keys,schedules,lastJob};
   });
   return respond({sites:result,production,setup,googleConsent:!!consent} satisfies ConnectionsView);

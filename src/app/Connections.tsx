@@ -95,7 +95,11 @@ export function Connections({site,onUpdate}:{site:SiteRow;onUpdate?:()=>void}){
   const info=(provider:string)=>{
     const record=standard(provider);
     if(!record)return null;
-    return <div className="wx-note"><span><strong>{record.state}</strong> · {String(record.config.property||record.config.model||site.domain)} · {time(record.lastSync)}</span>
+    const usage=summary.usage?.find(r=>r.provider===provider);
+    return <div className="wx-note"><span><strong>{record.state}</strong> · {String(record.config.property||record.config.model||site.domain)} · {record.config.model?
+      (record.config.shared?'Agency key':'Site key')+(record.config.dailyRuns===null?' · Provider limits only':' · '+record.config.dailyRuns+' calls per day'):time(record.lastSync)}</span>
+      {!!record.config.model&&<p>{usage?usage.today+' requests today · '+usage.calls+' total · '+(usage.input+usage.output).toLocaleString()+' tokens reported · Last request '+time(usage.lastCall):'No requests on this website yet.'}</p>}
+      {!!record.config.model&&<a href={'/?site='+site.id+'&tab=agent'}>Open site assistant</a>}
       {record.lastError&&<p className="wx-error">{record.lastError}</p>}{disconnect(provider)}</div>;
   };
   return <div className="wx wx-connections">
@@ -105,7 +109,9 @@ export function Connections({site,onUpdate}:{site:SiteRow;onUpdate?:()=>void}){
       <span>{summary.secure?'Credentials are encrypted. Saved keys are never shown again.':'Set the Worker vault key before storing credentials.'}</span></div>
     <fieldset disabled={pending||!summary.secure}>
     {platform&&<>
-      <h3 className="wx-sub">Administrator connections</h3>
+      <h2 className="wx-sub">Administrator connections</h2>
+      {platform.hints&&<p>Studio account <strong>{platform.hints.agency}</strong>. Use this account when authorizing agency services. A verified API key confirms access to a resource, not the account email.</p>}
+      <p><a href="/?tab=coverage&section=agency">Manage shared models and account preferences</a></p>
       <Service title="GitHub App" letter="GH" color="#222539" connected={!!platform.github}
         detail="Create branches, check builds and review commits in selected repositories.">
         <p>Use a different private app for each environment. Choose <strong>Only select repositories</strong> and start with <strong>{site.repository||'the pilot repository'}</strong>. The app needs read access to Actions, checks, commit statuses and metadata, plus write access to contents and pull requests.</p>
@@ -141,7 +147,7 @@ export function Connections({site,onUpdate}:{site:SiteRow;onUpdate?:()=>void}){
         </>}
       </Service>
     </>}
-    <h3 className="wx-sub">Data for {site.domain}</h3>
+    <h2 className="wx-sub">Data for {site.domain}</h2>
     <Service title="Google Search Console & GA4" color="#2465c6" letter="G"
       detail={summary.googleConsent?'Google authorized. Choose a matching property for each source.':'Read search queries, traffic, engagement and key events.'} connected={ok('gsc')||ok('ga4')}>
       {platform&&<details className="wx-inset" open={!summary.googleConfigured}>
@@ -201,14 +207,17 @@ export function Connections({site,onUpdate}:{site:SiteRow;onUpdate?:()=>void}){
       <p>To refresh daily, open Website → Assistant → Analytics refresh and select Cloudflare Analytics. The token stays in the encrypted vault for this site.</p>
     </Service>
     <Service title="Microsoft Clarity" letter="C" color="#ad5320" connected={ok('clarity')} detail="See scroll depth, engagement, dead clicks and errors by page and device.">
-      {info('clarity')}<p>In <Out href="https://clarity.microsoft.com/projects">Clarity</Out>, open the project for this domain and go to Settings → Data Export. Generate an API token. Studio reads aggregate data for the last 72 hours.</p>
+      {info('clarity')}
+      {platform?.hints?.clarity&&<p>Use <strong>{platform.hints.clarity}</strong> to sign in to Microsoft Clarity. This is your account reminder.</p>}
+      {platform&&<p><a href="/?tab=coverage&section=clarity">Review Clarity MCP projects</a> or use a project token below for recurring reports.</p>}
+      <p>In <Out href="https://clarity.microsoft.com/projects">Clarity</Out>, open the project for this domain and go to Settings → Data Export. Generate an API token. Studio reads aggregate data for the last 72 hours.</p>
       <form onSubmit={submit(v=>({action:'clarity',...v}),'Export checked. Empty projects stay pending.')}>
         <Field label="Clarity project ID" name="project" value={site.observed.observedClarity||''}/>
         <Field label="Data Export API token" name="key" type="password"/>
         <button className="wx-btn primary">Verify export</button>
       </form>
     </Service>
-    <h3 className="wx-sub">Content & automation for {site.domain}</h3>
+    <h2 className="wx-sub">Content & automation for {site.domain}</h2>
     <Service title="WordPress" letter="W" color="#226f91" connected={ok('wordpress')} detail={site.observed.wpRest?'REST API found on this domain. Connect a dedicated WordPress user.':'Connect a self-hosted WordPress site over HTTPS.'}>
       {info('wordpress')}<p>Open <Out href={'https://'+site.domain+'/wp-admin/profile.php'}>WordPress profile</Out> for a dedicated editor. Create an application password. Keep the normal sign-in password private.</p>
       <form onSubmit={submit(v=>({action:'wordpress',...v}),'WordPress capabilities verified')}>
@@ -228,14 +237,15 @@ export function Connections({site,onUpdate}:{site:SiteRow;onUpdate?:()=>void}){
       </details>}
     </Service>
     {(['openai','anthropic'] as const).map(p=><Service key={p} title={p==='openai'?'OpenAI':'Anthropic Claude'} letter={p==='openai'?'O':'A'}
-      color={p==='openai'?'#177963':'#b55227'} connected={ok(p)} detail="Verify a model and set a daily limit. Background work starts only when enabled.">
+      color={p==='openai'?'#177963':'#b55227'} connected={ok(p)} detail={standard(p)?.config.shared?'Shared agency access · Scheduled work requires separate setup.':'Verify a model and set a daily limit. Background work starts only when enabled.'}>
       {info(p)}<p>Use a dedicated <Out href={p==='openai'?'https://platform.openai.com/api-keys':'https://console.anthropic.com/settings/keys'}>provider key</Out> and set a budget with the provider. Model calls can incur usage charges.</p>
+      {!!standard(p)?.config.shared?<p>Disconnect this site before using a separate key. All other websites retain access.</p>:
       <form onSubmit={submit(({model,key,dailyRuns})=>({action:'model',provider:p,model,key,dailyRuns:Number(dailyRuns)}),'Model access verified')}>
         <Field label="API key" name="key" type="password"/>
         <Field label="Model ID" name="model" value={String(standard(p)?.config.model||(p==='openai'?'gpt-5-mini':'claude-sonnet-4-6'))}/>
         <label className="wx-field">Maximum calls per day<input name="dailyRuns" type="number" min="1" max="25" required defaultValue={Number(standard(p)?.config.dailyRuns||2)}/></label>
         <button className="wx-btn primary">Verify model</button>
-      </form>
+      </form>}
     </Service>)}
     </fieldset>
   </div>;
@@ -260,7 +270,7 @@ export function SetupPage(){
   return <div className="wx wx-setup">
     <header><a href={'/?site='+(site?.id||'')}><span className="brand-mark">W</span>WebXNI Studio</a>
       <span>{account}</span></header>
-    <div className="wx-setup-main">
+    <main className="wx-setup-main">
       <a href={'/?site='+(site?.id||'')}>← Back to workspace</a>
       <div className="wx-line"><div><h1>Connections</h1><p>Manage the accounts Studio can use for this website.</p></div>
         {!!sites.length&&<label className="wx-field">Website<select aria-label="Website" value={site?.id||''} onChange={e=>{
@@ -275,6 +285,6 @@ export function SetupPage(){
           'Choose the website that owns this connection before entering credentials.'}</p>
         :account?<p>Owner access is required.</p>:<p>Checking access…</p>}
       <footer><CheckIcon/> Only verified owners can change these settings.</footer>
-    </div>
+    </main>
   </div>;
 }

@@ -10,10 +10,12 @@ const drop=new Set(['nonce','ping','action','formaction','target','formtarget','
 
 // Serve only as JSON to a sandboxed iframe. A second, restrictive CSP lives
 // inside the document. No scripts, analytics, navigation or contact actions.
-export function safeFrame(html:string,domain:string,origin:string,mediaFolder:string,assetRoot?:string){
+type Offline={entry:string;resolve:(path:string,style:boolean)=>string|null};
+export function safeFrame(html:string,domain:string,origin:string,mediaFolder:string,assetRoot?:string,offline?:Offline){
   if(!publicDomain(domain))fail(403,'Website origin unavailable');
   const base='https://'+domain+'/';
   const doc=parse(html,{scriptingEnabled:false});
+  const page=offline?new URL(offline.entry,base):base;
   let head:Element|undefined;
   const sanitize=(parent:Parent,depth:number)=>{
     if(depth>100)fail(422,'Preview markup is too deeply nested');
@@ -25,6 +27,9 @@ export function safeFrame(html:string,domain:string,origin:string,mediaFolder:st
       const tag=node.tagName.toLowerCase();
       const attr=(name:string)=>node.attrs.find(a=>a.name.toLowerCase()===name)?.value;
       if(tag==='head')head=node;
+      if(offline&&tag==='link'&&attr('rel')==='preload'&&attr('as')==='style'){
+        node.attrs.find(a=>a.name==='rel')!.value='stylesheet';
+      }
       if(ban.has(tag)||(tag==='meta'&&!attr('charset')&&attr('name')?.toLowerCase()!=='viewport')||
         (tag==='link'&&attr('rel')?.toLowerCase()!=='stylesheet')){
         tree.detachNode(node);continue;
@@ -36,7 +41,14 @@ export function safeFrame(html:string,domain:string,origin:string,mediaFolder:st
         if(name==='href'&&tag!=='link')return false;
         if(!['img','source','video','link','image'].includes(tag))return false;
         try{
-          const url=new URL(a.value,base);
+          const url=new URL(a.value,page);
+          if(offline){
+            if(!inScope(url,domain))return false;
+            const value=offline.resolve(decodeURIComponent(url.pathname).slice(1),tag==='link');
+            if(!value)return false;
+            a.value=value;
+            return true;
+          }
           if(url.origin===origin&&url.pathname.startsWith(mediaFolder)&&/^[-a-f0-9]{36}\/content$/.test(url.pathname.slice(mediaFolder.length)))return true;
           if(!inScope(url,domain))return false;
           a.value=assetRoot?assetRoot+url.pathname.slice(1):url.href;
@@ -58,13 +70,14 @@ export function safeFrame(html:string,domain:string,origin:string,mediaFolder:st
   sanitize(doc,0);
   if(!head)fail(422,'Missing document head');
   const root=assetRoot??('https://'+domain+' https://www.'+domain);
-  const policy="default-src 'none'; script-src 'none'; style-src 'unsafe-inline' "+root+"; font-src "+root+" data:; img-src "+root+' '+origin+mediaFolder+" data:; media-src "+root+' '+origin+mediaFolder+"; object-src 'none'; form-action 'none'; base-uri "+(assetRoot??base)+"; connect-src 'none'; frame-src 'none'";
+  const policy=offline?"default-src 'none'; script-src 'none'; style-src 'unsafe-inline' data:; font-src data:; img-src data:; form-action 'none'; base-uri 'none'; connect-src 'none'; frame-src 'none'":
+    "default-src 'none'; script-src 'none'; style-src 'unsafe-inline' "+root+"; font-src "+root+" data:; img-src "+root+' '+origin+mediaFolder+" data:; media-src "+root+' '+origin+mediaFolder+"; object-src 'none'; form-action 'none'; base-uri "+(assetRoot??base)+"; connect-src 'none'; frame-src 'none'";
   function add(name:string,attributes:Record<string,string>){
     const element=tree.createElement(name,'http://www.w3.org/1999/xhtml' as Element['namespaceURI'],
       Object.entries(attributes).map(([name,value])=>({name,value})));
     if(head!.childNodes[0])tree.insertBefore(head!,element,head!.childNodes[0]);else tree.appendChild(head!,element);
   }
-  add('base',{href:assetRoot??base});
+  if(!offline)add('base',{href:assetRoot??base});
   add('meta',{name:'referrer',content:'no-referrer'});
   add('meta',{'http-equiv':'Content-Security-Policy',content:policy});
   return serialize(doc);

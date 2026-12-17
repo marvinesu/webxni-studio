@@ -2,6 +2,7 @@ import {useEffect,useState} from 'react';
 import type {Business,SettingsData,Website,WebsiteOnboardingDraft} from '../shared/types';
 import {api,type SessionInfo} from './api';
 import {call,within,errorMessage,time,sourceComparison,type SiteRow,type Summary} from './live';
+import {RecoveryPanel,canRecover} from './RecoveryPanel';
 import {GlobeIcon,ChevronIcon} from './icons';
 
 export const canOwn=(s:SessionInfo,b:string)=>s.memberships.some(m=>m.role==='webxni_admin'||(m.businessId===b&&m.role==='business_owner'));
@@ -65,24 +66,32 @@ export function AddSite({session,close,refresh,initial,host}:{session:SessionInf
   </section></div>;
 }
 
-export function Portfolio({sites,session,open,refresh,coverage}:{coverage:()=>void;sites:SiteRow[];session:SessionInfo;open:(x:SiteRow)=>void;refresh:()=>void}){
-  const [filter,setFilter]=useState('all'),[search,setSearch]=useState(''),[add,setAdd]=useState(false);
+export function Portfolio({sites,session,open,refresh,coverage,deleted,onDeleted}:{deleted:boolean;onDeleted:(show:boolean)=>void;coverage:()=>void;sites:SiteRow[];session:SessionInfo;open:(x:SiteRow)=>void;refresh:()=>void}){
+  const [choice,setChoice]=useState('all'),[search,setSearch]=useState(''),[add,setAdd]=useState(false);
+  const owner=session.memberships.some(m=>m.role==='business_owner'||m.role==='webxni_admin');
+  const filter=owner&&deleted?'deleted':choice;
+  function setFilter(value:string){
+    const show=value==='deleted';
+    setChoice(show?'all':value);
+    if(show!==deleted)onDeleted(show);
+  }
   const current=sites.filter(s=>s.state!=='deleted');
   const count=current.filter(s=>s.platform!=='parked'&&s.platform!=='preview');
   const visible=sites.filter(s=>(filter==='deleted'?s.state==='deleted':s.state!=='deleted')&&
     (['all','deleted'].includes(filter)||filter===s.platform||filter===s.state||filter==='maintenance'&&!!(s.livePaused||s.livePauseOn)||filter==='attention'&&!verified(s)||filter==='renew'&&due(s)<=30||filter==='registry'&&registryDue(s))
     &&[s.name,s.business,s.domain,s.repository,...s.aliases].join(' ').toLowerCase().includes(search.toLowerCase()));
-  const owner=session.memberships.some(m=>m.role==='business_owner'||m.role==='webxni_admin');
+  const removed=sites.length-current.length;
   return <div className="wx wx-stack">
-    <div className="wx-line wx-pagehead"><div><h1>Websites</h1><p>Find a business, review its connections and open the site workspace.</p></div>
+    <div className="wx-line wx-pagehead"><div><h1>{filter==='deleted'?'Deleted websites':'Websites'}</h1>
+      <p>{filter==='deleted'?'Choose a record to review recovery options. Restored sites start paused.':'Find a business, review its connections and open the site workspace.'}</p></div>
       {owner&&<div className="wx-actions"><button className="wx-btn" onClick={coverage}>Connections by website</button><button className="wx-btn primary" onClick={()=>setAdd(true)}>＋ Add website</button></div>}</div>
-    <div className="wx-stats">
+    {filter!=='deleted'&&<div className="wx-stats">
       <div><small>Sites on file</small><strong>{count.length}</strong><small>{current.length-count.length} parked or preview</small></div>
       <div><small>WordPress</small><strong>{current.filter(x=>x.platform==='wordpress').length}</strong><small>REST detected or confirmed</small></div>
       <div><small>Release matches</small><strong>{current.filter(x=>x.repositoryVerifiedAt&&x.deploymentVerifiedAt).length}</strong><small>Commit linked to deployment</small></div>
       <div><small>Renewals in 30 days</small><strong>{count.filter(s=>due(s)<=30).length}</strong><small>{count.filter(s=>!s.renewOn).length} without a date</small></div>
-    </div>
-    {count.some(registryDue)&&<div className="wx-note">
+    </div>}
+    {filter!=='deleted'&&count.some(registryDue)&&<div className="wx-note">
       <strong>Check registry dates within 30 days</strong>
       <div className="wx-actions">{count.filter(registryDue).sort((a,b)=>a.registryExpires!.localeCompare(b.registryExpires!)).map(s=>
         <a className="wx-btn" key={s.id} href={'/?site='+s.id+'&tab=settings'}>{s.registryDomain} · {s.registryExpires}</a>)}</div>
@@ -94,14 +103,17 @@ export function Portfolio({sites,session,open,refresh,coverage}:{coverage:()=>vo
         <select aria-label="Website filter" value={filter} onChange={e=>setFilter(e.target.value)}>
           <option value="all">All websites</option><option value="repository">Repository sites</option><option value="wordpress">WordPress</option>
           <option value="renew">Subscription due in 30 days</option><option value="registry">Registry date within 30 days</option><option value="attention">Needs verification</option><option value="paused">Paused in Studio</option><option value="maintenance">Public pause or schedule</option>
-          <option value="preview">Previews</option><option value="parked">Parked</option>{owner&&<option value="deleted">Trash</option>}
+          <option value="preview">Previews</option><option value="parked">Parked</option>{owner&&<option value="deleted">Deleted websites</option>}
         </select>
+        {owner&&(removed>0||deleted)&&<button className="wx-btn" onClick={()=>{setSearch('');setFilter(deleted?'all':'deleted');}}>
+          {deleted?'Current websites':'Deleted ('+removed+')'}</button>}
       </div>
-      <div className="wx-dir-head"><span>Website</span><span>Platform</span><span>Annual renewal</span><span>Studio status</span><span/></div>
+      <div className="wx-dir-head"><span>Website</span><span>Platform</span><span>{filter==='deleted'?'Recovery':'Annual renewal'}</span><span>Studio status</span><span/></div>
       {visible.map(s=><button key={s.id} onClick={()=>open(s)} className="wx-dir-row"><div className="wx-actions">
         <span className="wx-emblem">{s.name[0]}</span><span className="wx-grow"><strong>{s.name}</strong><small>{s.domain}</small>{(!!s.livePaused||!!s.livePauseOn)&&<small className="wx-error">{s.livePaused?'Maintenance enabled':'Public pause · '+s.livePauseOn}</small>}</span></div>
-        <span>{adapterName(s)}</span><span className={due(s)<=30?'wx-error':''}>{s.renewOn||'No date'}</span>
-        <span className={'wx-tag '+(s.enabled&&verified(s)?'good':'warn')}>{s.state!=='active'?s.state:!s.enabled?'Paused':verified(s)?'Registered':'Check setup'}</span>
+        <span>{adapterName(s)}</span>{s.state==='deleted'?<span>{canRecover(s)?'Restore from GitHub':'Studio record'}</span>:
+          <span className={due(s)<=30?'wx-error':''}>{s.renewOn||'No date'}</span>}
+        <span className={'wx-tag '+(s.enabled&&verified(s)?'good':'warn')}>{s.state==='deleted'?'Deleted':s.state!=='active'?s.state:!s.enabled?'Paused':verified(s)?'Registered':'Check setup'}</span>
         <ChevronIcon/></button>)}
       {!visible.length&&<div className="wx-empty"><strong>No websites match this filter</strong></div>}
     </div>
@@ -116,9 +128,9 @@ export function SiteSettings({site,owner,admin,refresh}:{site:SiteRow;owner:bool
   const [busy,setBusy]=useState(false),[feedback,setFeedback]=useState(''),[error,setError]=useState('');
   const [proof,setProof]=useState(''),[hostDate,setHostDate]=useState('');
   useEffect(()=>{
-    if(!site.authorized&&owner)within<{dnsProof:string}>(site,'operations').then(x=>setProof(x.dnsProof)).catch(e=>setError(errorMessage(e)));
+    if(!site.authorized&&owner&&site.state!=='deleted')within<{dnsProof:string}>(site,'operations').then(x=>setProof(x.dnsProof)).catch(e=>setError(errorMessage(e)));
     if(admin&&site.state!=='deleted')within<Summary>(site,'connections').then(x=>setHostDate(x.platform?.hosts.find(h=>h.domain===site.domain)?.annualDate||'')).catch(()=>{});
-  },[site.id,site.authorized]);
+  },[site.id,site.authorized,site.state]);
   const [registry,setRegistry]=useState({registeredDomain:site.registryDomain,expiresOn:site.registryExpires,checkedAt:site.registryChecked});
   async function checkRegistry(){
     setBusy(true);setError('');setFeedback('');
@@ -133,14 +145,16 @@ export function SiteSettings({site,owner,admin,refresh}:{site:SiteRow;owner:bool
     catch(e){setError(errorMessage(e));}finally{setBusy(false);}
   }
   const status=site.state,removed=status==='deleted',comparison=sourceComparison(site);
+  const recovery=owner&&canRecover(site)&&(removed||!!site.hasSnapshot);
   return <div className="wx wx-stack">
+    {recovery&&<RecoveryPanel key={site.id+site.state} site={site} refresh={refresh}/>}
     <div className="wx-card wx-stack">
       <div className="wx-line"><h2>Site record</h2><span className="wx-tag">{adapterName(site)}</span></div>
       <div className="wx-facts">{[
         ['Domain',site.domain],['Aliases',site.aliases.join(', ')||'None verified'],['Repository',site.repository||'No repository'],
         [site.verifiedSha?'Release branch':'Candidate branch',site.repository?site.branch:'—'],['Hosting project',site.deployment||'Pending'],['Verified commit',site.verifiedSha||'Pending'],
         ['Deployment version',site.deployedVersion||'Pending'],['Last inventory check',site.checkedAt?time(site.checkedAt):'Pending'],
-        ['Observed tracking',site.observed.observedTag||'No tag confirmed'],['Website access',site.authorized?'Allowed for discovery':'Setup required'],
+        ['Observed tracking',site.observed.observedTag||'No tag confirmed'],['Website access',removed?'Disabled while deleted':!site.enabled?'Paused in Studio':site.authorized?'Allowed for discovery':'Setup required'],
       ].map(([label,value])=><div key={label}><small>{label}</small><strong>{value}</strong></div>)}</div>
       {site.notes&&<div className="wx-note">{site.notes}</div>}
       {comparison&&<div className="wx-inset wx-stack">
@@ -185,12 +199,13 @@ export function SiteSettings({site,owner,admin,refresh}:{site:SiteRow;owner:bool
         </div>
       </div>}
       <div className="wx-card wx-stack">
-        <h2>{removed?'Restore website':'Website controls'}</h2>
-        <p>Pausing stops edits, releases, jobs and agent access in Studio. Public maintenance is managed separately in Live site. Deletion moves this record to Trash and clears integration secrets. Restoration starts paused.</p>
+        <h2>{removed?recovery?'Restore the record only':'Restore website':'Website controls'}</h2>
+        <p>{removed?'Restore the saved Studio settings and existing content. This action skips GitHub recovery and leaves the site paused.':
+          'Pausing stops edits, releases, jobs and agent access in Studio. Public maintenance is managed separately in Live site. Deleting a record moves it to Deleted websites and clears integration secrets.'}</p>
         {site.reason&&<p>{site.reason}</p>}
         <div className="wx-actions">{(removed?['restore']:status==='paused'?['resume','delete']:['pause','delete']).map(action=>
           <button key={action} className={'wx-btn '+(action==='delete'?'danger':'')} onClick={()=>{setDialog(action);setConfirm('');setError('');}}>
-            {action==='delete'?'Move to trash':action==='restore'?'Restore website':action==='resume'?'Resume in Studio':'Pause in Studio'}</button>)}</div>
+            {action==='delete'?'Move to trash':action==='restore'?(recovery?'Restore record only':'Restore website'):action==='resume'?'Resume in Studio':'Pause in Studio'}</button>)}</div>
         {dialog&&<div className="wx-inset wx-stack">
           <strong>Confirm {dialog} for {site.domain}</strong>
           {dialog==='delete'&&<p>Moves the site out of daily use. Site credentials are removed, agent keys are revoked and saved content stays available for recovery.</p>}

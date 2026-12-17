@@ -121,3 +121,15 @@ for(const reason of ['revoke','pause','access']){
     expect(sqlite.prepare("SELECT count(*) n FROM leads WHERE source='QA source'").get()?.n).toBe(1);
   });
 }
+
+it('gives the assistant aggregate call outcomes and alert states without event IDs or contact data',async()=>{
+  const {api,send,settings}=await setup('call');
+  expect((await settings(config)).status).toBe(200);
+  expect((await send({...call,phone:'+12025550999'})).status).toBe(201);
+  const r=await api(root+'agent','user-webxni-admin',{action:'run',task:{kind:'lead-summary'}});
+  expect(r.status).toBe(200);
+  const result=await r.json();
+  expect(result).toMatchObject({state:'completed',result:{counts:{'calls missed':1,'alerts queued':1}}});
+  expect(JSON.stringify(result)).not.toMatch(/12025550999|QA source|qa@/);
+  expect(JSON.stringify(result)).not.toContain(call.eventId);
+});

@@ -115,10 +115,16 @@ async function measure(device){
       const ms=value=>Number.isFinite(value)?Math.round(value):null;
       const visible=e=>e.checkVisibility({visibilityProperty:true,opacityProperty:true})&&e.getClientRects().length>0;
       const count=selector=>Array.from(document.querySelectorAll(selector)).filter(visible).length;
+      // Count only controls which are statically unnamed, untabbable and
+      // removed from layout. Do not collect values, selectors or form data.
+      const hiddenUnlabeled=Array.from(document.querySelectorAll('input,select,textarea')).filter(el=>
+        !el.hidden&&!['hidden','submit','reset','button'].includes(el.type)&&el.tabIndex<0&&
+        !el.getAttribute('aria-label')?.trim()&&!el.getAttribute('aria-labelledby')?.trim()&&!el.labels?.length&&
+        getComputedStyle(el).display==='none'&&el.getClientRects().length===0).length;
       const words=(document.querySelector('main')||document.body).innerText.trim().split(/\s+/).filter(Boolean).length;
       return {timing:{ttfb:ms(n.responseStart),load:ms(n.loadEventEnd),fcp:ms(performance.getEntriesByName('first-contentful-paint')[0]?.startTime),
         lcp:ms(v.lcp),cls:v.cls===null?null:Math.round(v.cls*10000)/10000},
-        rendering:{h1:count('h1'),main:count('main'),words,overflow:Math.max(0,document.documentElement.scrollWidth-innerWidth),
+        rendering:{hiddenUnlabeled,h1:count('h1'),main:count('main'),words,overflow:Math.max(0,document.documentElement.scrollWidth-innerWidth),
           brokenImages:Array.from(document.images).filter(e=>e.complete&&!e.naturalWidth&&visible(e)).length}};
     });
     const capturedNetwork={...network},capturedErrors=errors;

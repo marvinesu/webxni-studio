@@ -1636,6 +1636,11 @@
           "rendering": {
             "type": "object",
             "properties": {
+              "hiddenUnlabeled": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000000
+              },
               "h1": {
                 "type": "integer",
                 "minimum": 0,
@@ -2546,11 +2551,214 @@
           "source"
         ]
       },
+      "PublicPosts": {
+        "type": "object",
+        "properties": {
+          "checkedAt": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "operator",
+              "worker"
+            ]
+          },
+          "reportedTotal": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "returned": {
+            "type": "integer"
+          },
+          "excluded": {
+            "type": "integer"
+          },
+          "checksum": {
+            "type": "string"
+          },
+          "checked": {
+            "type": "integer"
+          },
+          "flagged": {
+            "type": "integer"
+          },
+          "placeholders": {
+            "type": "integer"
+          },
+          "repeated": {
+            "type": "integer"
+          },
+          "repeatedTitles": {
+            "type": "integer"
+          },
+          "sharedPaths": {
+            "type": "integer"
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "integer"
+                },
+                "path": {
+                  "type": "string",
+                  "maxLength": 180,
+                  "pattern": "^\\/(?:[a-z0-9][a-z0-9-]*\\/)*$",
+                  "description": "A discovered, imported or root public path on this one website. End the path with a slash."
+                },
+                "placeholder": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "welcome",
+                        "example"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "matchingBodies": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer"
+                  }
+                },
+                "matchingTitles": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer"
+                  }
+                },
+                "matchingPaths": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer"
+                  }
+                }
+              },
+              "required": [
+                "id",
+                "path",
+                "placeholder",
+                "matchingBodies",
+                "matchingTitles",
+                "matchingPaths"
+              ]
+            }
+          }
+        },
+        "required": [
+          "checkedAt",
+          "source",
+          "reportedTotal",
+          "returned",
+          "excluded",
+          "checksum",
+          "checked",
+          "flagged",
+          "placeholders",
+          "repeated",
+          "repeatedTitles",
+          "sharedPaths",
+          "findings"
+        ]
+      },
+      "ClaritySnapshot": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "importedAt": {
+            "type": "string"
+          },
+          "captured": {
+            "type": "string"
+          },
+          "start": {
+            "type": "string"
+          },
+          "end": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "entry": {
+            "type": "object",
+            "properties": {
+              "project": {
+                "type": "string"
+              },
+              "domain": {
+                "type": "string"
+              },
+              "visits": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "number"
+                }
+              },
+              "ai": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "number"
+                }
+              },
+              "dashboard": {
+                "type": "string"
+              },
+              "citations": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "project",
+              "domain",
+              "visits",
+              "ai",
+              "dashboard",
+              "citations"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "importedAt",
+          "captured",
+          "start",
+          "end",
+          "version",
+          "entry"
+        ]
+      },
       "Analytics": {
         "type": "object",
         "properties": {
           "days": {
             "type": "integer"
+          },
+          "claritySnapshots": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ClaritySnapshot"
+            }
+          },
+          "publicPosts": {
+            "$ref": "#/components/schemas/PublicPosts"
           },
           "channels": {
             "type": "array",
@@ -2600,7 +2808,8 @@
                       "type": "string",
                       "enum": [
                         "verified-stream",
-                        "google-notice"
+                        "google-notice",
+                        "owner-confirmed"
                       ]
                     },
                     {
@@ -2801,6 +3010,43 @@
       "Snapshot": {
         "type": "object",
         "properties": {
+          "htmlHash": {
+            "type": "string"
+          },
+          "hiddenUnlabeled": {
+            "type": "integer"
+          },
+          "protections": {
+            "type": "object",
+            "properties": {
+              "https": {
+                "type": "boolean"
+              },
+              "transport": {
+                "type": "boolean"
+              },
+              "noSniff": {
+                "type": "boolean"
+              },
+              "framePolicy": {
+                "type": "boolean"
+              },
+              "referrerPolicy": {
+                "type": "boolean"
+              },
+              "insecureForms": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "https",
+              "transport",
+              "noSniff",
+              "framePolicy",
+              "referrerPolicy",
+              "insecureForms"
+            ]
+          },
           "url": {
             "type": "string",
             "format": "uri"

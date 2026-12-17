@@ -7,6 +7,7 @@ export type SiteRow = {
  adapterVerifiedAt:string|null;verifiedSha:string|null;deployedVersion:string|null;checkedAt:string|null;authorized:number;
  registryDomain?:string|null;registryExpires?:string|null;registryChecked?:string|null;
  liveStatus:number|null;liveVisible:number|null;liveChecked:string|null;livePauseOn:string|null;livePaused:number|null;
+ deletedAt?:string|null;hasSnapshot?:number;
  enabled:number;state:'active'|'paused'|'deleted';renewOn:string|null;dnsRenewOn:string|null;alignDns:number;pauseOnExpiry:number;reason:string|null;
 };
 // A sampled build is useful for narrowing down the source. It never confers a release grant.
@@ -30,7 +31,8 @@ export async function call<T>(url:string,body?:unknown,signal?:AbortSignal):Prom
 export const within=<T>(site:SiteRef,route:string,body?:unknown,signal?:AbortSignal)=>call<T>(endpoint(site,route),body,signal);
 export const errorMessage=(e:unknown)=>e instanceof Error?e.message:'Request failed';
 export const time=(v:string|null)=>v?new Date(/Z|[+-]\d\d:\d\d$/.test(v)?v:v.replace(' ','T')+'Z').toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'}):'No sync yet';
-export type Connection={provider:string;state:string;config:Record<string,string|boolean|number>;lastSync:string|null;lastError:string|null};
+export type Connection={provider:string;state:string;config:Record<string,string|boolean|number|null>;lastSync:string|null;lastError:string|null};
 export type HostingerRow={domain:string;annualDate:string|null;websiteId:string|null;match:'domain'|'alias'|'trash'|null;matchedDomain:string|null;maintenance:string|null;wordpress:number;checkedAt:string};
 export type Summary={connections:Connection[];callback:string;secure:boolean;environment:string;googleConfigured:boolean;googleConsent:boolean;
-  platform:{github:string|null;hostinger:boolean;hosts:HostingerRow[]}|null};
+  usage?:{provider:string;calls:number;lastCall:string;today:number;input:number;output:number}[];
+  platform:{hints?:{agency:string;clarity:string};github:string|null;hostinger:boolean;hosts:HostingerRow[]}|null};

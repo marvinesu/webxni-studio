@@ -26,7 +26,7 @@ const ga4=z.object({schema:z.literal(1),kind:z.literal('ga4-period'),property:z.
   'Use the 28 days shown in the GA4 report.');
 export const digestSchema=z.discriminatedUnion('kind',[search,clarity,ga4]);
 export type ProviderDigest=z.infer<typeof digestSchema>;
-export type DigestRow={id:string;payload:ProviderDigest;importedAt:string;mapping?:'google-notice'|'verified-stream'|null};
+export type DigestRow={id:string;payload:ProviderDigest;importedAt:string;mapping?:'google-notice'|'owner-confirmed'|'verified-stream'|null};
 export const periodOf=(v:ProviderDigest)=>v.kind==='search-console-month'?v.month:v.start;
 export const propertyOf=(v:ProviderDigest)=>v.kind==='clarity-week'?v.project:v.property;
 export const digestSet=z.array(digestSchema).min(1).max(24);

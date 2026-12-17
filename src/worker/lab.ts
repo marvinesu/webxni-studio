@@ -15,8 +15,14 @@ export async function knownPage(db:D1Database,id:string,path:string){
   if(path==='/')return;
   const known=await db.prepare(`SELECT id FROM site_documents WHERE website_id=? AND path=?
       UNION ALL SELECT id FROM discovery_reports r WHERE r.website_id=? AND EXISTS (
-        SELECT 1 FROM json_each(r.report,'$.pages') x WHERE json_extract(x.value,'$.path')=?) LIMIT 1`)
-      .bind(id,path,id,path).first();
+        SELECT 1 FROM json_each(r.report,'$.pages') x WHERE json_extract(x.value,'$.path')=?)
+      UNION ALL SELECT r.website_id FROM wordpress_public_reports r
+        JOIN operational_sites w ON w.id=r.website_id AND w.canonical_domain=r.domain
+        JOIN site_permissions p ON p.website_id=w.id AND p.authorized_host=r.domain
+        JOIN site_inventory i ON i.website_id=w.id AND i.platform='wordpress'
+        WHERE r.website_id=? AND EXISTS(SELECT 1 FROM json_each(r.report,'$.rows') j
+          WHERE json_extract(j.value,'$.path')=?) LIMIT 1`)
+      .bind(id,path,id,path,id,path).first();
   if(!known)fail(403,'Discover or import this page before requesting a task');
 }
 export async function recentChecks(db:D1Database,id:string,path:string,limit=12):Promise<BrowserCheck[]>{

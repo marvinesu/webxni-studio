@@ -77,7 +77,7 @@ export function MediaLibrary({site,edit,onUploaded}:{site:SiteRef;edit:boolean;o
     setShow(!!pending.length);setArchived(false);setProject('');setFilter('');setQuery('');setBusy(false);reload();
   }
   return <div className="wx wx-stack">
-    <div className="wx-line"><div><h2>Project library</h2><p>Photos, video and documents for {site.domain}</p></div>
+    <div className="wx-line"><div>{onUploaded?<h2>Project library</h2>:<h1>Project library</h1>}<p>Photos, video and documents for {site.domain}</p></div>
       {edit&&<button className="wx-btn primary" disabled={busy} onClick={()=>setShow(!show)}><ImageIcon/>{show?'Close upload':'Upload files'}</button>}</div>
     {(error||message)&&<div role="status" className={'wx-feedback '+(error?'error':'')}>{error} {message}</div>}
     {show&&<form className="wx-card wx-stack" onSubmit={upload}>
