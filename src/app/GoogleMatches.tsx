@@ -6,6 +6,17 @@ const url='/api/portfolio?view=google';
 const providerName=(provider:string)=>provider==='gsc'?'Search Console':'Google Analytics 4';
 type Group={site:SiteRow;options:GoogleMatch[];key:string;label:string};
 type Progress={success:boolean;message:string};
+function StreamComparison({choice}:{choice?:GoogleMatch}){
+  if(!choice)return null;
+  const {web,property}=choice;
+  return <small>{property}
+    {web&&<><br/>Google measurement IDs · {web.ids.join(', ')||'Unavailable'}
+      {web.observed&&<><br/>Observed on website · {web.observed}</>}
+      {web.check==='matches'&&<><br/>The public tag matches a Google web stream.</>}
+      {web.check==='different'&&<span className="wx-error">The IDs differ. Review the stream in Analytics before choosing this property.</span>}
+      {web.check==='unknown'&&<><br/>The HTTPS address matches. A direct tag match could not be verified.</>}</>}
+  </small>;
+}
 
 export function GoogleMatcher({sites,reload}:{sites:SiteRow[];reload:()=>void}){
   const [result,setResult]=useState<GoogleMatches>();
@@ -41,7 +52,8 @@ export function GoogleMatcher({sites,reload}:{sites:SiteRow[];reload:()=>void}){
     return options.length?[{site,options,key:site.id+'-'+provider,label:providerName(provider)}]:[];
   }));
   const choices=groups.filter(g=>selected[g.key]&&!status[g.key]?.success);
-  const singles=groups.filter(g=>g.options.length===1&&!status[g.key]?.success);
+  const singles=groups.filter(g=>g.options.length===1&&!status[g.key]?.success&&
+    (!g.options[0].web||!g.options[0].web.observed||g.options[0].web.check==='matches'));
   const complete=Object.values(status).filter(r=>r.success).length;
   async function link(){
     if(busy||!choices.length)return;
@@ -87,7 +99,7 @@ export function GoogleMatcher({sites,reload}:{sites:SiteRow[];reload:()=>void}){
                 <option value="">Skip this connection</option>
                 {g.options.map(o=><option key={o.property} value={o.proof}>{o.label}{o.label===o.property?'':' · '+o.property}</option>)}
               </select>
-              {selected[g.key]&&<small>{g.options.find(o=>o.proof===selected[g.key])?.property}</small>}
+              <StreamComparison choice={g.options.find(o=>o.proof===selected[g.key])??(g.options.length===1?g.options[0]:undefined)}/>
               {status[g.key]&&<small className={status[g.key].success?'':'wx-error'}>{status[g.key].message}</small>}
             </div>
           </div>)}

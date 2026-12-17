@@ -2,10 +2,10 @@ import {publicPath} from '../shared/astro';
 import type {ImpactData,Period,SnapshotChannel} from '../shared/impact';
 import type {SiteAudit} from '../shared/audits';
 import type {Env} from './router';
-import {connection,providerMessage} from './providers';
+import {bearer,connection,providerMessage} from './providers';
 import {audit,fail,rate} from './policy';
 import {findSite,network,type Site,type SiteContext} from './sites';
-import {googleToken} from './google';
+import {checkStreams,googleToken} from './google';
 import {searchConsole,analytics} from './google-reports';
 import type {ChannelConfig} from './measurements';
 
@@ -69,6 +69,7 @@ async function readPair(env:Env,site:Site,original:SnapshotChannel,before:Period
   if(!current||current.config.property!==original.property||!current.config.accountId)fail(409,'Reconnect the original property to measure this change.');
   network(site);
   const token=await googleToken(env,current.config.accountId,site);
+  if(provider==='ga4')await checkStreams(env,bearer(token),original.property,site,current.config.streamHash);
   const query=provider==='gsc'?searchConsole:analytics;
   const results:SnapshotChannel[]=[];
   for(const period of [before,after]){
@@ -79,8 +80,8 @@ async function readPair(env:Env,site:Site,original:SnapshotChannel,before:Period
   if(check?.public_config!==current.public_config)fail(409,'The selected property changed. Check the connection.');
   return results;
 }
-// One comparison per tick. At most two read-only queries and a token refresh
-// per Google property. No automatic paid model calls or tag changes.
+// One comparison per tick. Two report reads, a token refresh and, for
+// Analytics, one web stream verification per Google property. No automatic paid model calls or tag changes.
 export async function closeBaselines(env:Env){
   const db=env.WEBXNI_DB!;
   const lease=crypto.randomUUID();

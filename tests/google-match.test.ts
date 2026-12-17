@@ -21,7 +21,7 @@ async function setup(){
     INSERT INTO provider_accounts(id,provider,actor) VALUES('private-grant','google','fixture-agent-owner');`);
   await db.batch([await saveCredential(env,appScope,'google',actor,{clientId,clientSecret:'private-app-secret'}),
     await saveCredential(env,accountScope('google',actor),'oauth',actor,{refresh:'private-refresh',client:clientId,accountId:'private-grant'})]);
-  const flags={moved:false,denied:false,skipGsc:false,beforeWrite:()=>{},lookups:0};
+  const flags={measurement:'G-9TEST12345',moved:false,denied:false,skipGsc:false,beforeWrite:()=>{},lookups:0};
   env.PROVIDER_FETCH=async(input,opts)=>{
     const uri=new URL(String(input));
     if(uri.host==='oauth2.googleapis.com')return Response.json({access_token:'private-access',scope:scopes.join(' ')});
@@ -39,7 +39,9 @@ async function setup(){
       flags.lookups++;
       if(uri.pathname.includes('/110/'))return new Response('',{status:403});
       const stream=uri.pathname.includes('/101/')&&!flags.moved?'https://'+host+'/':uri.pathname.includes('/102/')?'sc-domain:'+host:'https://beta.example.com/';
-      return Response.json({dataStreams:[{webStreamData:{defaultUri:stream}}]});
+      return Response.json({dataStreams:[{webStreamData:{defaultUri:stream,measurementId:flags.measurement}},
+        {webStreamData:{defaultUri:'https://other.example.org/',measurementId:'G-DIFFERENT'}},
+        {webStreamData:{defaultUri:'https://'+host+'/private',measurementId:'G-NOTPUBLIC'}}]});
     }
     if(uri.pathname.endsWith('runReport')){
       if(flags.denied)return new Response('',{status:403});
@@ -112,4 +114,48 @@ it('runs an approved daily refresh, leaves one-time links unscheduled, and stops
   expect(sqlite.prepare('SELECT kind,state,trigger_type FROM agent_runs').all()).toEqual([{kind:'sync',state:'completed',trigger_type:'scheduled'}]);
   expect((await api('businesses/demo-alpha/websites/demo-alpha-main/studio/connections',actor,{action:'disconnect',provider:'ga4',confirm:true})).status).toBe(200);
   expect(sqlite.prepare('SELECT count(*) n FROM site_schedules WHERE enabled=1').get()?.n).toBe(0);
+});
+
+it('compares only measurement IDs on matching HTTPS streams, binds the review and holds refresh on drift',async()=>{
+  const {scan,flags,link,sqlite,api}=await setup();
+  const observed=(tag:string)=>sqlite.prepare("UPDATE site_inventory SET observed=json_set(observed,'$.observedTag',?) WHERE website_id='demo-alpha-main'").run(tag);
+  sqlite.exec("INSERT INTO site_inventory(website_id,platform) VALUES('demo-alpha-main','repository') ON CONFLICT DO NOTHING");
+  observed('GTM-A12345');
+  const first=(await scan()).matches.find(m=>m.provider==='ga4')!;
+  expect(first.web).toEqual({ids:['G-9TEST12345'],observed:null,check:'unknown'});
+  observed('G-SOMETAG456');
+  const other=(await scan()).matches.find(m=>m.provider==='ga4')!;
+  expect(other.web).toMatchObject({observed:'G-SOMETAG456',check:'different'});
+  expect(JSON.stringify(other)).not.toMatch(/G-DIFFERENT|G-NOTPUBLIC/);
+  expect((await link(first.proof)).status).toBe(409);
+  const manual={action:'property',provider:'ga4',property:other.property};
+  const root='businesses/demo-alpha/websites/demo-alpha-main/studio/';
+  expect((await api(root+'connections',actor,manual)).status).toBe(409);
+  observed('G-9TEST12345');
+  const pick=(await scan()).matches.find(m=>m.provider==='ga4')!;
+  expect(pick.web?.check).toBe('matches');
+  flags.measurement='G-ANOTHER123';
+  expect((await link(pick.proof)).status).toBe(409);
+  flags.measurement='G-9TEST12345';
+  expect((await link(pick.proof,false)).status).toBe(200);
+  const stored=JSON.parse(String(sqlite.prepare("SELECT public_config FROM site_connections WHERE provider='ga4'").get()?.public_config));
+  expect(stored).toMatchObject({measurementIds:flags.measurement,tagCheck:'matches'});
+  expect(stored.streamHash).toHaveLength(64);
+  expect((await api(root+'connections',actor,manual)).status).toBe(409);
+  flags.measurement='G-ANOTHER123';
+  const sync=await api(root+'measurements',actor,{action:'sync',provider:'ga4',days:7});
+  expect(sync.status).toBe(409);
+  expect(sqlite.prepare("SELECT state,last_error FROM site_connections WHERE provider='ga4'").get()).toMatchObject({
+    state:'error',last_error:expect.stringContaining('measurement IDs changed')});
+  expect(sqlite.prepare('SELECT count(*) n FROM measurement_history').get()?.n).toBe(1);
+});
+it('keeps the single-site connection empty when Google refuses the first report',async()=>{
+  const {api,flags,sqlite}=await setup();
+  const route='businesses/demo-alpha/websites/demo-alpha-main/studio/connections',manual={action:'property',provider:'ga4',property:'properties/101'};
+  flags.denied=true;
+  expect((await api(route,actor,manual)).status).toBe(502);
+  expect(sqlite.prepare('SELECT count(*) n FROM site_connections').get()?.n).toBe(0);
+  flags.denied=false;
+  expect((await api(route,actor,manual)).status).toBe(200);
+  expect(sqlite.prepare("SELECT state FROM site_connections WHERE provider='ga4'").get()?.state).toBe('connected');
 });

@@ -16,10 +16,16 @@ export const providerMessage=(e:unknown)=>e instanceof HttpError?e.message:'The 
 // Only call with fixed provider origins or verified WordPress domains. Never
 // forward authorization on redirect, retain response bodies on errors or log tokens.
 export async function remote<T>(env:Env,name:string,url:string,options:RequestInit={},limit=1_500_000):Promise<T> {
+  // Non-streaming generation can take longer than an account check. Keep
+  // other requests short and finish well inside the 240-second job lease.
+  const generation=options.method==='POST'&&(url===modelOrigin('anthropic')+'/messages'||url===modelOrigin('openai')+'/responses');
+  const signal=AbortSignal.timeout(generation?90_000:20_000);
+  const interrupted=()=>name+(signal.aborted?' timed out.':' did not respond.')+
+    (generation?' Check provider usage before starting another paid request.':' Try again later.');
   let response:Response;
   try {
-    response=await (env.PROVIDER_FETCH??fetch)(url,{...options,redirect:'manual',signal:AbortSignal.timeout(20_000)});
-  } catch { fail(502,name+' did not respond. Try again later.'); }
+    response=await (env.PROVIDER_FETCH??fetch)(url,{...options,redirect:'manual',signal});
+  } catch { fail(502,interrupted()); }
   if(!response.ok) {
     await response.body?.cancel();
     fail(response.status===429?429:502,name+' returned '+response.status+(
@@ -27,7 +33,7 @@ export async function remote<T>(env:Env,name:string,url:string,options:RequestIn
   }
   if(response.status===204) return {} as T;
   try { const data=await boundedText(response,limit); return (data?JSON.parse(data):{}) as T; }
-  catch { fail(502,name+' returned an unexpected or oversized response.'); }
+  catch { fail(502,signal.aborted?interrupted():name+' returned an unexpected or oversized response.'); }
 }
 export function connect(db:D1Database,id:string,provider:string,state:'pending'|'connected'|'disconnected',config:object={},synced=false) {
   return db.prepare(`INSERT INTO site_connections(website_id,provider,state,public_config,last_sync)
@@ -43,9 +49,9 @@ export async function connection<T>(db:D1Database,id:string,provider:string) {
     .bind(id,provider).first<ConnectionRow>();
   return row && {...row,config:JSON.parse(row.public_config) as T};
 }
-export async function connectionError(db:D1Database,id:string,provider:string,e:unknown) {
+export async function connectionError(db:D1Database,id:string,provider:string,e:unknown,expectedConfig:string) {
   await db.prepare(`UPDATE site_connections SET state='error',last_error=?,updated_at=CURRENT_TIMESTAMP
-    WHERE website_id=? AND provider=? AND state!='disconnected'`).bind(providerMessage(e).slice(0,220),id,provider).run();
+    WHERE website_id=? AND provider=? AND state!='disconnected' AND public_config=?`).bind(providerMessage(e).slice(0,220),id,provider,expectedConfig).run();
 }
 export function bearer(value:string) {
   return {authorization:'Bearer '+value,accept:'application/json','content-type':'application/json'};

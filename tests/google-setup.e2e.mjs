@@ -50,7 +50,10 @@ try{
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth),0);
     assert.deepEqual(errors,[]);
     await page.screenshot({path:'artifacts/client-setup-'+width+'.png'});
-    console.log('Local client setup checks · '+width);
+    await page.goto(base+'/?setup=google&site=daniels-main&google=account-mismatch');
+    await page.getByText(/Google did not confirm your Studio email/).waitFor();
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth),0);
+    console.log('Local client setup and account mismatch · '+width);
     await page.close();
   }
 }finally{await browser.close();}

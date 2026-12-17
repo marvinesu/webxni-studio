@@ -146,8 +146,12 @@ export async function assist(c:SiteContext,job:JobRow,op:Extract<Task,{kind:'ass
     await db.prepare("UPDATE model_usage SET status='failed' WHERE id=?").bind(usageId).run();
     throw e;
   }
-  const usage={input:response.usage?.input_tokens??0,output:response.usage?.output_tokens??0};
-  await db.prepare("UPDATE model_usage SET status='received',input_tokens=?,output_tokens=? WHERE id=?").bind(usage.input,usage.output,usageId).run();
+  // Missing usage is unknown. A failed or incomplete response can still be billed.
+  const tokens=z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).catch(-1);
+  const input=tokens.parse(response?.usage?.input_tokens),output=tokens.parse(response?.usage?.output_tokens);
+  const usage=input>=0&&output>=0?{input,output}:undefined;
+  await db.prepare("UPDATE model_usage SET status='received',input_tokens=?,output_tokens=? WHERE id=?").bind(input>=0?input:null,output>=0?output:null,usageId).run();
+  if(!response||typeof response!=='object')fail(422,'Empty model response. Check provider usage before starting another paid request.');
   const parts=response.content??response.output?.flatMap(i=>i.content??[])??[];
   const raw=parts.filter(p=>p.type==='text'||p.type==='output_text').map(p=>p.text).join('').replace(/^```json\s*|\s*```$/g,'').trim();
   let result;

@@ -1,4 +1,6 @@
-import {it,expect} from 'vitest';
+import {it,expect,vi} from 'vitest';
+import {remote} from '../src/worker/providers';
+import {runScheduled} from '../src/worker/jobs';
 import {mockSite,base,html} from './sample-site';
 import {nonce,credential} from '../src/worker/vault';
 import {applySharedRequest} from '../src/worker/shared-models';
@@ -201,4 +203,63 @@ it('shows charge authority to the right user and only includes WordPress aggrega
   expect(prompts[1]).not.toMatch(/Never forward|sample\/|wp-json/);
   expect((await start('event')).state).toBe('failed');
   expect(prompts).toHaveLength(2);
+});
+
+it('gives non-streaming model generation a longer deadline only for the two fixed POST endpoints',async()=>{
+  const {env}=mockSite();
+  env.PROVIDER_FETCH=async(_url,opt)=>{
+    expect(opt?.redirect).toBe('manual');
+    expect(opt?.signal).toBeInstanceOf(AbortSignal);
+    return Response.json({});
+  };
+  const timeout=vi.spyOn(AbortSignal,'timeout');
+  try{
+    const gen='https://api.anthropic.com/v1/messages';
+    for(const [url,method,ms] of [[gen,'POST',90_000],['https://api.openai.com/v1/responses','POST',90_000],
+      [gen,'GET',20_000],['https://api.anthropic.com/v1/models/claude-test','GET',20_000],
+      ['https://api.openai.com/v1/responses/batch','POST',20_000],['https://example.com/v1/messages','POST',20_000]] as const){
+      await remote(env,'provider',url,{method});
+      expect(timeout).toHaveBeenLastCalledWith(ms);
+    }
+  }finally{timeout.mockRestore();}
+});
+it('does not automatically repeat a timed out paid request or report it as free',async()=>{
+  const {env,sqlite,run,get,share,api}=await fixture();
+  await share();
+  let calls=0;
+  const timeout=vi.spyOn(AbortSignal,'timeout').mockImplementation(ms=>{
+    const controller=new AbortController();
+    if(ms===90_000)controller.abort();
+    return controller.signal;
+  });
+  env.PROVIDER_FETCH=async(_url,opts)=>{
+    calls++;
+    expect(opts?.signal?.aborted).toBe(true);
+    throw new Error('private response text');
+  };
+  try{
+    const result=await run(wp);
+    expect(result).toMatchObject({state:'failed',attempts:1});
+    expect(result.error).toMatch(/timed out.*Check provider usage/);
+    expect(result.error).not.toMatch(/private|Try again/);
+    await runScheduled(env);
+    expect(calls).toBe(1);
+    expect(sqlite.prepare('SELECT status,input_tokens,output_tokens FROM model_usage').get()).toMatchObject({
+      status:'failed',input_tokens:null,output_tokens:null});
+    expect((await get()).models[0]).toMatchObject({count:1,unreported:1});
+    const data=await api('businesses/caliview/websites/caliview-main/studio/connections',admin);
+    expect((await data.json<{usage:unknown[]}>()).usage).toMatchObject([{calls:1,unreported:1}]);
+    expect(sqlite.prepare('SELECT COUNT(*) n FROM blog_posts').get()?.n).toBe(0);
+  }finally{timeout.mockRestore();}
+});
+it('preserves a useful answer when token counts are missing and marks the count as unknown',async()=>{
+  const {env,run,share,get,sqlite}=await fixture();
+  await share();
+  env.PROVIDER_FETCH=async()=>Response.json({usage:{input_tokens:73},content:[{type:'text',text:JSON.stringify({
+    summary:'Review the heading',reason:'See source 1',recommendations:['Check the page heading.']})}]});
+  const result=await run(wp);
+  expect(result.state,result.error??'').toBe('completed');
+  expect(result.result?.usage).toBeUndefined();
+  expect(sqlite.prepare('SELECT input_tokens,output_tokens FROM model_usage').get()).toMatchObject({input_tokens:73,output_tokens:null});
+  expect((await get()).models[0]).toMatchObject({count:1,input:73,unreported:1});
 });

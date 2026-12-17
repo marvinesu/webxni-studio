@@ -38,6 +38,10 @@ it('requests exact read scopes with PKCE, atomically consumes consent, binds an 
       if(body.has('code'))expect(body.get('code_verifier')).toHaveLength(64);
       return Response.json({refresh_token:'hidden-refresh',access_token:'hidden-access',scope:scopes.join(' ')});
     }
+    if(url.href==='https://openidconnect.googleapis.com/v1/userinfo'){
+      expect(new Headers(opts?.headers).get('authorization')).toBe('Bearer hidden-access');
+      return Response.json({email:params.get('login_hint')?.toUpperCase(),email_verified:true});
+    }
     if(url.pathname==='/webmasters/v3/sites')return Response.json({siteEntry:[
       {siteUrl:'sc-domain:'+host,permissionLevel:'siteOwner'},{siteUrl:'sc-domain:elsewhere.test',permissionLevel:'siteOwner'}]});
     if(url.pathname.endsWith('accountSummaries'))return Response.json({accountSummaries:[{propertySummaries:[{property:'properties/7',displayName:'Demo'}]}]});
@@ -53,6 +57,7 @@ it('requests exact read scopes with PKCE, atomically consumes consent, binds an 
   const callback='integrations/google/callback?state='+params.get('state')+'&code=example';
   expect((await api(callback)).status).toBe(303);
   expect((await api(callback)).status).toBe(409);
+  expect(await (await api(connect)).json()).toMatchObject({googleIdentity:true,expectedGoogle:params.get('login_hint')});
   const list=await post({action:'properties'});
   expect(await list.json()).toMatchObject({gsc:['sc-domain:'+host],ga4:[{id:'properties/7'}]});
   expect((await post({action:'property',provider:'ga4',property:'properties/7'})).status).toBe(409);
@@ -135,4 +140,69 @@ it('distinguishes Hostinger account discovery from an explicitly confirmed maint
   expect(toggled).toBe(false);
   expect((await post({action:'maintenance',confirm:host,enabled:true})).status).toBe(200);
   expect(toggled).toBe(true);
+});
+
+it('verifies Google email before replacing a grant, rejects extra scopes and consumes a mismatch only once',async()=>{
+  const {api,env,sqlite,post}=configure();
+  await post(client);
+  const wrong='wrong-account@example.invalid';
+  let mail='',expected='',verified=true,extra=false;
+  env.PROVIDER_FETCH=async input=>{
+    if(String(input)==='https://oauth2.googleapis.com/token')return Response.json({
+      refresh_token:'sensitive-refresh',access_token:'sensitive-token',
+      scope:scopes.map(s=>s.endsWith('userinfo.email')?'email':s).join(' ')+(extra?' https://www.googleapis.com/auth/analytics.edit':'')});
+    expect(String(input)).toBe('https://openidconnect.googleapis.com/v1/userinfo');
+    return Response.json({email:mail||expected,email_verified:verified});
+  };
+  async function callback(){
+    const redirect=new URL((await (await post({action:'oauth'})).json<{url:string}>()).url);
+    expected=redirect.searchParams.get('login_hint')!;
+    return 'integrations/google/callback?state='+redirect.searchParams.get('state')+'&code=example';
+  }
+  const initial=await api(await callback());
+  expect(initial.headers.get('location')).toContain('google=connected');
+  const grant=()=>sqlite.prepare('SELECT id,metadata FROM provider_accounts').get();
+  const before=grant();
+  expect(before).toBeDefined();
+  mail=wrong;
+  const mismatch=await callback();
+  const response=await api(mismatch);
+  expect(response.headers.get('location')).toContain('google=account-mismatch');
+  expect(response.headers.get('location')).not.toContain(wrong);
+  expect((await api(mismatch)).status).toBe(409);
+  verified=false;mail='';
+  expect((await api(await callback())).headers.get('location')).toContain('account-mismatch');
+  verified=true;extra=true;
+  expect((await api(await callback())).status).toBe(409);
+  expect(grant()).toEqual(before);
+  expect(JSON.stringify(sqlite.prepare("SELECT * FROM audit_events WHERE action='google.consent'").all())).not.toMatch(/sensitive|wrong-account/);
+  expect(sqlite.prepare("SELECT count(*) n FROM audit_events WHERE action='google.consent'").get()?.n).toBe(1);
+});
+
+it('keeps a sync from writing after the owner disconnects or replaces the source',async()=>{
+  for(const change of ['disconnected','replacement']){
+    const {post,env,sqlite,api}=configure();
+    const data=[{metricName:'Traffic',information:[{URL:'https://'+host+'/',totalSessionCount:'4'}]}];
+    env.PROVIDER_FETCH=async()=>Response.json(data);
+    expect((await post({action:'clarity',key:'example-clarity-secret',project:'sample01'})).status).toBe(200);
+    const original=sqlite.prepare('SELECT id,segments FROM measurement_history').all();
+    const database=env.WEBXNI_DB!;
+    const batch=database.batch.bind(database);
+    env.PROVIDER_FETCH=async()=>{
+      database.batch=async statements=>{
+        database.batch=batch;
+        if(change==='disconnected')sqlite.exec("UPDATE site_connections SET state='disconnected',public_config='{}' WHERE provider='clarity'");
+        else sqlite.exec("UPDATE site_connections SET public_config=json_object('property','replacement') WHERE provider='clarity'");
+        return batch(statements);
+      };
+      return Response.json(data);
+    };
+    data[0].information[0].totalSessionCount='18';
+    const result=await api(site+'measurements',admin,{action:'sync',provider:'clarity',days:3});
+    expect(result.status).toBe(409);
+    expect(sqlite.prepare('SELECT id,segments FROM measurement_history').all()).toEqual(original);
+    expect(sqlite.prepare("SELECT state,public_config,last_error FROM site_connections WHERE provider='clarity'").get()).toEqual({
+      state:change==='disconnected'?'disconnected':'connected',
+      public_config:change==='disconnected'?'{}':'{"property":"replacement"}',last_error:null});
+  }
 });

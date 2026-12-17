@@ -11,6 +11,6 @@ export const dailyBudget=z.number().int().min(1).max(100000).nullable();
 export type Target=z.infer<typeof destination>;
 export type ModelSource={provider:ModelProvider;id:string;revision:string;model:string};
 export type SharedAccount={provider:ModelProvider;model:string;generation:string;dailyLimit:number|null;count:number;
-  input:number;output:number;active:number;domains:Target[];managed:number};
+  input:number;output:number;unreported:number;active:number;domains:Target[];managed:number};
 export type AgencyInfo={agency:string;clarity:string;models:SharedAccount[];sources:ModelSource[];
   available:(Target&{platform:string;configured:string[]})[]};

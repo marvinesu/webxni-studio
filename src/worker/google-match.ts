@@ -1,12 +1,12 @@
 import {z} from 'zod';
 import type {GoogleLinked,GoogleMatches,GoogleMatch} from '../shared/google-match';
-import {analyticsProperties,googleAccount,googleToken,propertyMatches,searchProperties,webStreams} from './google';
+import {analyticsProperties,googleAccount,googleToken,propertyMatches,searchProperties,webStreams,webEvidence,checkStreams} from './google';
 import {analytics,searchConsole} from './google-reports';
 import {insertMeasurements,rangeFor} from './measurements';
-import {audit,fail,isAdmin,rate,readBody,requireAccess,respond,type Session} from './policy';
+import {audit,digest,fail,isAdmin,rate,readBody,requireAccess,respond,type Session} from './policy';
 import {bearer,providerMessage} from './providers';
 import type {Env} from './router';
-import {context,network} from './sites';
+import {context,network,type SiteContext} from './sites';
 import {seal,unseal} from './vault';
 
 const action=z.discriminatedUnion('action',[
@@ -15,9 +15,9 @@ const action=z.discriminatedUnion('action',[
 ]);
 const target=z.object({
   site:z.string(),business:z.string(),host:z.string(),accountId:z.string(),provider:z.enum(['ga4','gsc']),
-  property:z.string().max(350),expires:z.number()
+  property:z.string().max(350),webProof:z.string().length(64).optional(),expires:z.number()
 });
-type Eligible={id:string;business_id:string;canonical_domain:string;ga4:number;gsc:number};
+type Eligible={id:string;business_id:string;canonical_domain:string;observed:string|null;ga4:number;gsc:number};
 const purpose='google-match';
 const batchSize=12;
 
@@ -25,6 +25,7 @@ const batchSize=12;
 // user. Having an editor role elsewhere must never add a cross-business match.
 async function owned(db:D1Database,user:string){
   const result=await db.prepare(`SELECT w.id,w.business_id,w.canonical_domain,
+    (SELECT json_extract(i.observed,'$.observedTag') FROM site_inventory i WHERE i.website_id=w.id) observed,
     NOT EXISTS(SELECT 1 FROM site_connections c WHERE c.provider='ga4' AND c.website_id=w.id AND c.state!='disconnected') ga4,
     NOT EXISTS(SELECT 1 FROM site_connections c WHERE c.provider='gsc' AND c.website_id=w.id AND c.state!='disconnected') gsc
     FROM operational_sites w JOIN site_permissions p ON p.website_id=w.id AND p.authorized_host=w.canonical_domain
@@ -45,9 +46,10 @@ async function discover(env:Env,user:string,offset:number):Promise<GoogleMatches
   const accountId=await googleAccount(env,user);
   const headers=bearer(await googleToken(env,accountId));
   const expires=Date.now()+20*60000;
-  async function suggest(s:Eligible,provider:GoogleMatch['provider'],property:string,label:string){
-    const proof=await seal(env,user,purpose,{site:s.id,business:s.business_id,host:s.canonical_domain,provider,property,accountId,expires});
-    result.matches.push({site:s.id,provider,property,label,proof});
+  async function suggest(s:Eligible,provider:GoogleMatch['provider'],property:string,label:string,web?:GoogleMatch['web']){
+    const webProof=web?await digest(JSON.stringify(web)):undefined;
+    const proof=await seal(env,user,purpose,{site:s.id,business:s.business_id,host:s.canonical_domain,provider,property,accountId,webProof,expires});
+    result.matches.push({site:s.id,provider,property,label,proof,web});
   }
   if(offset===0&&sites.some(s=>s.gsc)){
     try{
@@ -73,7 +75,10 @@ async function discover(env:Env,user:string,offset:number):Promise<GoogleMatches
         const {id,name}=pick;
         try{
           const streams=await webStreams(env,headers,id);
-          for(const site of sites)if(site.ga4&&streams.some(uri=>propertyMatches(uri,site.canonical_domain)))await suggest(site,'ga4',id,name);
+          for(const site of sites)if(site.ga4){
+            const web=webEvidence(streams,site.canonical_domain,site.observed);
+            if(web)await suggest(site,'ga4',id,name,web);
+          }
         }catch{missed++;}
       }
     }
@@ -92,16 +97,31 @@ async function link(request:Request,env:Env,session:Session,proof:string,daily:b
   const {site:id,business:b,host,accountId,provider,property}=selected;
   if(Date.now()>selected.expires||accountId!==await googleAccount(env,user))fail(409,'The selected account or match expired. Refresh the list.');
   const c=await context(request,env,session,b,id);
+  if(c.site.canonical_domain!==host)fail(409,'The website domain changed. Check the new domain.');
+  if(provider==='ga4'&&!selected.webProof)fail(409,'Refresh the current Google matches.');
+  return importProperty(c,provider,property,daily,{accountId,webProof:selected.webProof});
+}
+
+// Both the one-site screen and the portfolio use the same authorization,
+// source checks and transactional first import. Neither can overwrite a link.
+export async function importProperty(c:SiteContext,provider:'ga4'|'gsc',property:string,daily=false,choice?:{accountId:string;webProof?:string}):Promise<GoogleLinked>{
   requireAccess(c.owner);
   network(c.site);
-  if(c.site.canonical_domain!==host)fail(409,'The website domain changed. Check the new domain.');
+  const {db,id,user,env,b}=c,host=c.site.canonical_domain;
+  const accountId=choice?.accountId??await googleAccount(env,user);
   if(await db.prepare("SELECT 1 FROM site_connections WHERE website_id=? AND provider=? AND state!='disconnected'").bind(id,provider).first())
     fail(409,'This connection already exists. Open the website settings to change it.');
   await rate(db,'google-link:'+id+':'+provider,4,600);
   const access=await googleToken(env,accountId,c.site),headers=bearer(access);
-  const valid=provider==='gsc'?propertyMatches(property,host)&&(await searchProperties(env,headers)).includes(property):
-    (await webStreams(env,headers,property)).some(uri=>propertyMatches(uri,host));
-  if(!valid)fail(409,'Google no longer confirms this property for the website.');
+  let stream:Awaited<ReturnType<typeof checkStreams>>|undefined;
+  if(provider==='ga4'){
+    stream=await checkStreams(env,headers,property,c.site);
+    if(choice&&choice.webProof!==await digest(JSON.stringify(stream.web)))
+      fail(409,'The observed tag or Google web stream changed. Refresh the matches.');
+    if(!choice&&stream.web.check==='different')
+      fail(409,'The observed GA4 tag differs. Review the stream in Match Google properties across websites before choosing it.');
+  }else if(!propertyMatches(property,host)||!(await searchProperties(env,headers)).includes(property))
+    fail(choice?409:403,'Google no longer confirms this property for the website.');
   const period=rangeFor(provider,28);
   const values=await (provider==='gsc'?searchConsole:analytics)(env,host,property,access,period);
   // Transactional first import. The scalar subquery deliberately resolves to
@@ -116,9 +136,9 @@ async function link(request:Request,env:Env,session:Session,proof:string,daily:b
           SELECT 1 FROM provider_accounts a JOIN users u ON u.id=a.actor AND u.status='active' JOIN studio_memberships m ON m.user_id=a.actor
           WHERE a.actor=? AND a.id=? AND a.provider='google' AND m.website_id IS NULL
             AND ((m.role='webxni_admin' AND m.business_id IS NULL) OR (m.role='business_owner' AND m.business_id=w.business_id)))),
-        ?,'connected',?,CURRENT_TIMESTAMP)`).bind(id,b,host,user,accountId,provider,JSON.stringify({accountId,property})),
+        ?,'connected',?,CURRENT_TIMESTAMP)`).bind(id,b,host,user,accountId,provider,JSON.stringify({accountId,property,streamHash:stream?.signature,measurementIds:stream?.web.ids.join(', '),tagCheck:stream?.web.check})),
     insertMeasurements(db,id,provider,property,28,period,values),
-    audit(db,b,user,'google.property','website',id,{provider,property,portfolio:true,daily}),
+    audit(db,b,user,'google.property','website',id,{provider,property,portfolio:!!choice,daily,tagCheck:stream?.web.check}),
     audit(db,b,user,'metrics.sync','website',id,{provider,days:28,...period,rows:values.segments.length})
   ];
   const kind='sync-'+provider;
