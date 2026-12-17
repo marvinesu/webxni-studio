@@ -1,0 +1,24 @@
+.wx-hours{scroll-margin-top:96px}
+.wx-hours,.wx-hours *{min-width:0;overflow-wrap:anywhere}
+.wx-hours .wx-hours-totals{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(145px,100%),1fr));gap:10px}
+.wx-hours .wx-hours-totals>div{padding:13px;background:white;border:1px solid #d5e2e4;border-radius:12px}
+.wx-hours .wx-hours-totals strong{margin-top:5px;display:block;font-size:1.4rem;line-height:1.15}
+.wx-hours-reader{position:absolute;clip-path:inset(50%);width:1px;height:1px;white-space:nowrap;overflow:hidden}
+.wx-hours-days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}
+.wx-hours-days button{cursor:pointer;border:1px solid #cddcde;background:white;color:#13363f;display:flex;align-items:center;flex-direction:column;gap:5px;padding:9px 2px;border-radius:10px}
+.wx-hours-days button:hover{background:#eef8f6}
+.wx-hours-days button[aria-pressed=true]{border-color:#175954;background:#e3f3ef;box-shadow:inset 0 0 0 1px #175954}
+.wx-hours-days button:focus-visible{outline:3px solid #215a9c;outline-offset:2px}
+.wx-hours-days button small{font-size:.78rem;white-space:nowrap;color:#405565}
+.wx-hours-meter{width:68%;max-width:50px;height:52px;border-radius:5px;background:#edf1f3;display:flex;align-items:flex-end}
+.wx-hours-meter i{width:100%;border-radius:5px;background:#19645c}
+.wx-hours .wx-line>.wx-actions{align-items:flex-end}
+.wx-hours select{display:block;margin-top:5px;min-width:130px;max-width:100%}
+.wx-hours .wx-btn{white-space:normal}
+.wx-hours-row{display:grid;gap:8px;padding:14px;border:1px solid #d4e0e2;border-radius:12px;background:white}
+.wx-hours-row .wx-actions>span{font-size:.9rem;font-weight:650}
+@media(max-width:575px){
+ .wx-hours-days{grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+ .wx-hours-meter{height:32px}
+ .wx-hours-row{padding:12px}
+}

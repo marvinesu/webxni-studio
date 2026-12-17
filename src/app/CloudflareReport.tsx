@@ -1,4 +1,5 @@
-import {useLayoutEffect,useRef,useState} from 'react';
+import {HostingReview} from './HostingReview';
+import {useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {vitalCounts,vitalNames,type CloudReport,type RouteCheck,type RouteActivity} from '../shared/cloudflare';
 import {time,type Connection} from './live';
 const show=(value?:number)=>value===undefined?'—':value.toLocaleString(undefined,{maximumFractionDigits:0});
@@ -68,23 +69,37 @@ function BrowserData({data}:{data:CloudReport}){
     <small>Estimated events in Cloudflare’s performance categories. Each metric has its own sample. Small samples can vary widely. Compare each metric with a later period and with the controlled browser checks below.</small></>}
   </div>;
 }
-type Props={data?:CloudReport|null;connection?:Connection;checks:RouteCheck[];edit:boolean;owner:boolean;days:number;
+type Props={openWeek:()=>void;data?:CloudReport|null;connection?:Connection;checks:RouteCheck[];edit:boolean;owner:boolean;days:number;
   refresh:()=>void;setup:()=>void;verify:(path:string)=>void;inspect:(path:string)=>void};
-export function CloudflareReport({data,connection,checks,edit,owner,days,refresh,setup,verify,inspect}:Props){
+export function CloudflareReport({openWeek,data,connection,checks,edit,owner,days,refresh,setup,verify,inspect}:Props){
   const [search,setSearch]=useState(''),[issues,setIssues]=useState(false);
+  const focus=new URLSearchParams(location.search).get('focus')==='reliability'&&days===7;
+  const checkedFocus=useRef(false);
+  useEffect(()=>{
+    if(!focus||checkedFocus.current)return;
+    const target=document.getElementById('homepage-errors')??document.getElementById('cloudflare-report');
+    if(!target)return;
+    checkedFocus.current=true;
+    (target.querySelector<HTMLElement>('summary')??target).focus({preventScroll:true});
+    target.scrollIntoView({block:'start'});
+  },[focus,data]);
   if(!data&&!owner)return null;
   const routes=data?.routes;
   const available=routes?.pages??[];
   const checked=(path:string)=>checks.find(r=>r.path===path);
   const errors=checks.filter(row=>row.status>=400);
   const rows=available.filter(r=>r.path.includes(search.toLowerCase().trim())&&(!issues||difference(r)||(checked(r.path)?.status??0)>=400));
-  return <section className="wx-card wx-stack wx-edge" aria-label="Cloudflare Analytics">
+  return <section className="wx-card wx-stack wx-edge" id="cloudflare-report" tabIndex={-1} aria-label="Cloudflare Analytics">
     <div className="wx-line"><div><h3>Cloudflare Analytics</h3>
       {data&&<small>{data.starts} to {data.ends} · UTC · {data.origin==='operator'?'Imported':'Synced'} {time(data.capturedAt)} local</small>}</div>
       {owner&&(connection?days!==90&&<button className="wx-btn" onClick={refresh}>Sync Cloudflare</button>:
         <button className="wx-btn" onClick={setup}>Connect for future reports</button>)}
     </div>
     {connection?.lastError&&<span className="wx-error">{connection.lastError}</span>}
+    {days===28&&data&&<div><button className="wx-btn" onClick={openWeek}>Open seven-day report</button></div>}
+    {days===7&&data&&<HostingReview key={data.checksum} data={data} expanded={focus}/>}
+    {days===7&&data&&routes?.pages.find(p=>p.path==='/')?.serverErrors===0&&<p>No homepage 5xx responses in this seven-day sample.</p>}
+    {days===7&&data&&!routes?.pages.some(p=>p.path==='/')&&<p>No matching seven-day homepage sample.</p>}
     {days===90?<p>Choose 7 or 28 days for Cloudflare. The available request history is limited.</p>:
       !data?<p>No Cloudflare report for these dates. An owner can verify a read-only token.</p>:
       <>

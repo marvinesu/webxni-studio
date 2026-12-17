@@ -1,6 +1,8 @@
 import type {ImpactData} from '../shared/impact';
 import type {CloudReport,EdgeData} from '../shared/cloudflare';
 import {edgeTotals} from '../shared/cloudflare';
+import {summarizeErrors} from '../shared/home-errors';
+import {readErrorWindows,breakdown,supportingFields,supportingJoin,type SupportingRows} from './home-errors';
 import {cloudflareData,edgeDates,readZone,routeCounts,scopeHosts} from './cloudflare-data';
 import {audit,digest,fail,rate,requireAccess} from './policy';
 import {connection,providerMessage} from './providers';
@@ -46,6 +48,12 @@ async function collect(env:Env,site:Site,key:string,days:number,original?:Zone,c
     AND json_extract(report,'$.state') IN ('ready','partial') ORDER BY rowid DESC LIMIT 1) r,
     json_each(r.report,'$.pages') j LIMIT 100`).bind(site.id,domain).all<{path:string}>();
   data.routes=await routeCounts(env,access,days,paths.results.map(r=>r.path),now);
+  const root=data.routes?.pages.find(p=>p.path==='/');
+  if(days===7&&root?.serverErrors&&data.routes?.homeErrors){
+    const extra=await readErrorWindows(env,access,{days,starts:data.starts,ends:data.ends,hosts:data.hosts,
+      requests:root.requests,serverErrors:root.serverErrors,codes:data.routes.homeErrors});
+    if(extra)data.routes.errorWindows=extra;
+  }
   if(JSON.stringify((await current(db,site)).hosts)!==JSON.stringify(data.hosts))
     fail(409,'Reporting scope changed. Review the site record.');
   return {access,data,aliases,epoch};
@@ -134,21 +142,33 @@ export async function refreshCloudflare(env:Env,site:Site,days:number,actor:stri
   }
 }
 type Stored={origin:CloudReport['origin'];captured_at:string;report:string;checksum:string};
-export async function latestCloudflare(db:D1Database,id:string,days:number,ends?:string):Promise<CloudReport|null>{
+export async function latestCloudflare(db:D1Database,id:string,days:number,ends?:string,includeMinutes=false):Promise<CloudReport|null>{
   if(days!==7&&days!==28)return null;
   const target=await db.prepare(targetQuery).bind(id).first<Target>();
   if(!target)return null;
   const hosts=JSON.stringify(hostsFor(target));
-  const row=await db.prepare(`SELECT r.origin,r.captured_at,r.report,r.checksum FROM cloudflare_reports r
+  const row=await db.prepare(`SELECT r.origin,r.captured_at,r.report,r.checksum,r.starts,r.ends,${supportingFields} FROM cloudflare_reports r ${supportingJoin}
     WHERE r.website_id=? AND r.domain=? AND r.hosts=? AND r.period_days=? AND (? IS NULL OR r.ends=?) AND
     (r.origin='operator' OR EXISTS(SELECT 1 FROM site_connections c WHERE c.website_id=r.website_id
       AND c.provider='cloudflare' AND c.state!='disconnected' AND json_extract(c.public_config,'$.property')=r.domain))
     ORDER BY r.ends DESC,r.captured_at DESC LIMIT 1`)
-    .bind(id,target.domain,hosts,days,ends??null,ends??null).first<Stored>();
+    .bind(id,target.domain,hosts,days,ends??null,ends??null).first<Stored&SupportingRows&{starts:string;ends:string}>();
   if(!row||await digest(row.report)!==row.checksum)return null;
   const data=JSON.parse(row.report) as EdgeData;
-  if(data.days!==days||ends&&data.ends!==ends||JSON.stringify(data.hosts)!==hosts)return null;
-  return {...data,origin:row.origin,checksum:row.checksum,capturedAt:row.captured_at};
+  if(!data||data.days!==days||ends&&data.ends!==ends||data.starts!==row.starts||data.ends!==row.ends||JSON.stringify(data.hosts)!==hosts||
+    data.routes&&(!Array.isArray(data.routes.pages)||data.routes.pages.some(p=>!p||typeof p.path!=='string')))return null;
+  const root=data.routes?.pages.find(p=>p.path==='/');
+  const verified=root?.serverErrors?await breakdown(row,data,root.requests,root.serverErrors):null;
+  const windows=verified?.windows;
+  // Do not expose unchecked extensions or raw minute groups to gateway callers.
+  if(data.routes)delete data.routes.errorWindows;
+  const report:CloudReport={...data,origin:row.origin,checksum:row.checksum,capturedAt:row.captured_at};
+  delete report.errorWindows;delete report.errorSummary;
+  if(windows){
+    report.errorSummary=summarizeErrors(windows);
+    if(includeMinutes)report.errorWindows=windows;
+  }
+  return report;
 }
 
 // Match supplemental snapshots without replacing the original baseline or

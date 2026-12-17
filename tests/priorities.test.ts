@@ -149,3 +149,41 @@ it('limits assistant focus links to fixed tasks',()=>{
   expect(reviewFocus('speed')).toBe('speed');
   for(const value of ['__proto__','constructor','all','inbox','publish','',null])expect(reviewFocus(value)).toBeUndefined();
 });
+
+it('binds operator minute groups to both report hashes and limits the detailed sequence to site editors and owners',async()=>{
+  const {sqlite,traffic,read,api,db}=await testSite();
+  await (await traffic(7))();
+  const row=sqlite.prepare('SELECT report_id,source_checksum,checksum FROM homepage_error_evidence').get()!;
+  const write=sqlite.prepare('INSERT INTO homepage_error_windows VALUES(?,?,?,?,?,?,?)');
+  const detail={starts:'2025-06-22',ends,hosts,requests:700,serverErrors:3,sampled:false,observedAt:at,
+    minutes:[{host:domain,utc:'2025-06-22T02:00:00Z',method:'GET',status:500,origin:500,count:2},
+      {host:domain,utc:'2025-06-28T14:00:00Z',method:'GET',status:521,origin:null,count:1}]};
+  const payload=JSON.stringify(detail),hash=await digest(payload),alternate='e'.repeat(64);
+  const add=(scope=id,source=row.source_checksum,codes=row.checksum,data=payload,time=at,checksum=hash)=>
+    write.run(row.report_id,scope,source,codes,data,checksum,time);
+  expect(()=>add('demo-beta-main')).toThrow('matching evidence');
+  expect(()=>add(id,alternate)).toThrow('matching evidence');
+  expect(()=>add(id,undefined,alternate)).toThrow('matching evidence');
+  for(const change of [{hosts:['demo.example.org']},{starts:'2025-06-23'},{requests:701},{minutes:[detail.minutes[0]]},{serverErrors:5},{observedAt:'2025-07-01'}]){
+    expect(()=>add(id,undefined,undefined,JSON.stringify({...detail,...change}))).toThrow('matching evidence');
+  }
+  add(id,undefined,undefined,payload,at,alternate);
+  expect((await read())[0].home?.errorSummary).toBeUndefined();
+  sqlite.exec('DELETE FROM homepage_error_windows');
+  add();
+  expect(()=>sqlite.exec('UPDATE homepage_error_windows SET observed_at=CURRENT_TIMESTAMP')).toThrow('immutable');
+  const [site]=await read();
+  expect(site.home?.errorSummary).toMatchObject({originErrors:2,noOriginStatus:1,peakUtc:detail.minutes[0].utc,peakCount:2});
+  expect(JSON.stringify(site)).not.toMatch(/errorWindows|14:00:00Z/);
+  const path='businesses/demo-alpha/websites/demo-alpha-main/studio/measurements?days=7';
+  const response=await api(path,owner);
+  expect(response.status).toBe(200);
+  expect(await response.json()).toMatchObject({cloudflare:{errorWindows:detail}});
+  const {latestCloudflare}=await import('../src/worker/cloudflare');
+  const limited=await latestCloudflare(db,id,7);
+  expect(limited?.errorSummary).toEqual(site.home?.errorSummary);
+  expect(JSON.stringify(limited)).not.toMatch(/errorWindows|14:00:00Z/);
+  sqlite.exec(`UPDATE site_inventory SET aliases='["www.alpha.example.org"]' WHERE website_id='demo-alpha-main'`);
+  expect((await read())[0].home).toBeNull();
+  expect(await latestCloudflare(db,id,7,undefined,true)).toBeNull();
+});

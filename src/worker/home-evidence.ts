@@ -1,4 +1,6 @@
 import {z} from 'zod';
+import {summarizeErrors} from '../shared/home-errors';
+import {breakdown,supportingFields,supportingJoin,type SupportingRows} from './home-errors';
 import {vitalCounts,type EdgeData} from '../shared/cloudflare';
 import type {HomeSample,SiteSignals} from '../shared/priorities';
 import {digest} from './policy';
@@ -6,11 +8,10 @@ import {scopeHosts} from './cloudflare-data';
 
 type Selection=Pick<SiteSignals,'id'|'domain'>;
 type Reading=Pick<SiteSignals,'home'|'response'|'speed'>;
-type Row=Selection&{
+type Row=Selection&SupportingRows&{
   aliases:string; starts:string; ends:string; period_days:number; hosts:string;
   report:string|null; checksum:string;
   status:number|null; checked_at:string|null;
-  counts:string|null; code_hash:string|null;
 };
 
 // A report must match the selected domain, its current www alias policy and
@@ -29,35 +30,13 @@ const sql=`WITH eligible AS (
      AND c.state!='disconnected' AND json_extract(c.public_config,'$.property')=w.domain))
 )
 SELECT w.id,w.domain,w.aliases,r.starts,r.ends,r.period_days,r.hosts,r.report,r.checksum,
-  c.http_status status,c.checked_at,e.counts,e.checksum code_hash
+  c.http_status status,c.checked_at,${supportingFields}
 FROM eligible w
  LEFT JOIN cloudflare_reports r ON r.website_id=w.id AND r.domain=w.domain AND r.id IN (SELECT id FROM current_reports WHERE position=1)
  LEFT JOIN site_route_checks c ON c.website_id=w.id AND c.domain=w.domain AND c.path='/'
- LEFT JOIN homepage_error_evidence e ON e.report_id=r.id AND e.website_id=w.id AND e.source_checksum=r.checksum`;
+ ${supportingJoin}`;
 
 const count=z.number().int().nonnegative().safe();
-const codes=z.record(z.string().regex(/^5[0-9]{2}$/),count);
-const statusData=z.object({
-  requests:count,serverErrors:count,starts:z.iso.date(),ends:z.iso.date(),hosts:z.array(z.string()).max(2),codes,days:z.record(z.iso.date(),count).optional(),
-}).strict();
-
-async function breakdown(row:Row, data:EdgeData, requests:number, errors:number) {
-  let raw:unknown=data.routes?.homeErrors;
-  let peak:HomeSample['peak']=null;
-  if(raw===undefined && row.counts && row.code_hash===await digest(row.counts)) {
-    const check=statusData.safeParse(JSON.parse(row.counts));
-    if(check.success && check.data.requests===requests && check.data.serverErrors===errors &&
-      check.data.starts===data.starts && check.data.ends===data.ends && JSON.stringify(check.data.hosts)===row.hosts) {
-      raw=check.data.codes;
-      const days=Object.entries(check.data.days??{}).sort(([a,x],[b,y])=>y-x||a.localeCompare(b));
-      if(errors>0 && days.every(([d])=>d>=data.starts && d<=data.ends) && days.reduce((sum,[,n])=>sum+n,0)===errors)
-        peak={date:days[0][0],count:days[0][1]};
-    }
-  }
-  const parsed=codes.safeParse(raw);
-  if(!parsed.success || Object.values(parsed.data).reduce((sum,n)=>sum+n,0)!==errors) return {codes:null,peak:null};
-  return {codes:parsed.data,peak};
-}
 
 async function validate(row:Row) {
   if(!row.report || row.checksum!==await digest(row.report)) return null;
@@ -73,8 +52,8 @@ async function validate(row:Row) {
 // forward raw route names, visit histories or provider credentials.
 export async function homepageEvidence(db:D1Database,selection:Selection[]) {
   const result=new Map<string,Reading>();
-  for(let offset=0;offset<selection.length;offset+=40) {
-    const batch=selection.slice(offset,offset+40).map(({id,domain})=>({id,domain}));
+  for(let offset=0;offset<selection.length;offset+=8) {
+    const batch=selection.slice(offset,offset+8).map(({id,domain})=>({id,domain}));
     const rows=await db.prepare(sql).bind(JSON.stringify(batch)).all<Row>();
     for(const row of rows.results){
       const reading=result.get(row.id)??{home:null,response:null,speed:null};
@@ -94,8 +73,9 @@ export async function homepageEvidence(db:D1Database,selection:Selection[]) {
       // Prefer the most recent complete period and the shorter window on ties.
       if(reading.home && (reading.home.ends>ends || (reading.home.ends===ends && reading.home.starts>=starts)))continue;
       const {requests,serverErrors}=root;
-      const summary:HomeSample={starts,ends,requests,serverErrors,sampled:!!data.routes?.sampled,
-        ...await breakdown(row,data,requests,serverErrors)};
+      const {codes,peak,windows}=await breakdown(row,data,requests,serverErrors);
+      const summary:HomeSample={starts,ends,requests,serverErrors,sampled:!!data.routes?.sampled,codes,peak,
+        ...(windows?{errorSummary:summarizeErrors(windows)}:{})};
       reading.home=summary;
     }
   }

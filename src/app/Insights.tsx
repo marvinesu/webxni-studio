@@ -87,7 +87,10 @@ function Observations({report}:{report:SiteAudit}){
   </section>;
 }
 export function Insights({site,directory,edit,owner,go,view,auditId}:WorkProps&{auditId?:string}){
-  const [days,setDays]=useState(28),[hours,setHours]=useState(3);
+  const [days,setDays]=useState<number>(()=>{
+    const q=new URLSearchParams(location.search);
+    return q.get('site')===site.id&&q.get('days')==='7'?7:28;
+  }),[hours,setHours]=useState(3);
   const [report,setReport]=useState<SiteAudit|null>();
   const [snapshot,setMetrics]=useState<Readings>(),[config,setConfig]=useState<Summary>();
   const metrics=snapshot?.days===days?snapshot:undefined;
@@ -179,7 +182,7 @@ export function Insights({site,directory,edit,owner,go,view,auditId}:WorkProps&{
         data={metrics.posts} checks={metrics.checks??[]} reload={()=>bump(n=>n+1)}
         inspect={p=>{setPath(p);document.getElementById('wx-audit-path')?.focus();}}/>}
       <Keywords {...{site,owner,edit,directory,view,days}}/>
-      {metrics&&<CloudflareReport data={metrics.cloudflare} checks={metrics.checks??[]} edit={edit} owner={owner} days={days}
+      {metrics&&<CloudflareReport openWeek={()=>setDays(7)} data={metrics.cloudflare} checks={metrics.checks??[]} edit={edit} owner={owner} days={days}
         connection={config?.connections.find(x=>x.provider==='cloudflare'&&x.state!=='disconnected')}
         setup={()=>location.assign('/?setup=cloudflare&site='+encodeURIComponent(site.id))}
         refresh={()=>run(async()=>{await within(site,'measurements',{action:'sync',provider:'cloudflare',days});setStatus('Cloudflare report updated.');})}

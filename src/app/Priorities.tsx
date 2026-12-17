@@ -98,6 +98,11 @@ function Evidence({signals:s}:{signals:SiteSignals}){
         {home.codes && Object.keys(home.codes).length>0 && <ul>{Object.entries(home.codes).sort((a,b)=>b[1]-a[1]).map(([k,v])=>
           <li key={k}>HTTP {k} · {n(v)}</li>)}</ul>}
         {home.peak&&<p>Highest error count · {n(home.peak.count)} on {date(home.peak.date)} UTC</p>}
+        {home.errorSummary&&<>
+          <p>Origin 5xx · {n(home.errorSummary.originErrors)}<br/>No origin status · {n(home.errorSummary.noOriginStatus)}
+            {home.errorSummary.otherOrigin>0&&<><br/>Other origin status · {n(home.errorSummary.otherOrigin)}</>}</p>
+          <p>Highest minute · {n(home.errorSummary.peakCount)} on {home.errorSummary.peakUtc.slice(0,10)} at {home.errorSummary.peakUtc.slice(11,16)} UTC</p>
+        </>}
         <p>Cloudflare{home.sampled?' sampled estimates':''} · {stale(home.ends)?'Refresh this older report.':'Includes automated requests.'}</p>
       </>:<p>No matching homepage report. Check Cloudflare access and reporting hosts.</p>}
     </section>
@@ -140,7 +145,10 @@ function SiteCard({row,filter}:{row:Row;filter:Filter}){
     <details open={filter==='availability'||filter==='speed'}>
       <summary>Traffic, response and speed evidence</summary>
       <Evidence signals={signals}/>
-      <a href={link(site,'insights')}>Open the full site report</a>
+      <div className="wpq-actions">
+        {signals.home?.errorSummary&&<a className="wx-btn" href={link(site,'insights')+'&days=7&focus=reliability'}>Review error times</a>}
+        <a href={link(site,'insights')}>Open the full site report</a>
+      </div>
     </details>
   </article>;
 }

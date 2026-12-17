@@ -99,9 +99,12 @@ async function historicalTotals(c:SiteContext){
     totals:edgeTotals(cloud)});
   const home=(await homepageEvidence(c.db,[{id:c.id,domain:c.site.canonical_domain}])).get(c.id);
   if(home?.home) {
-    const {starts,ends,requests,serverErrors,codes,peak}=home.home;
+    const {starts,ends,requests,serverErrors,codes,peak,errorSummary}=home.home;
     reports.push({source:'Cloudflare · homepage only'+(home.home.sampled?', sampled estimates':'')+', automated requests possible, cannot establish visitor loss',period:starts+' – '+ends,
       totals:{requests,serverErrors,peakDay:peak?.date,peakDayErrors:peak?.count,...Object.fromEntries(Object.entries(codes??{}).map(([key,value])=>['http'+key,value]))}});
+    if(errorSummary)reports.push({source:'Cloudflare · matched homepage 5xx groups in UTC. No origin code means no status reported. Counts cannot establish an outage duration.',
+      period:starts+' – '+ends,totals:{origin5xx:errorSummary.originErrors,withoutOriginCode:errorSummary.noOriginStatus,
+        otherOriginCode:errorSummary.otherOrigin,peakMinuteUTC:errorSummary.peakUtc,peakMinuteRequests:errorSummary.peakCount}});
     if(home.response)reports.push({source:'Homepage · single independent HTTP check',period:home.response.checkedAt,
       totals:{status:home.response.status}});
   }

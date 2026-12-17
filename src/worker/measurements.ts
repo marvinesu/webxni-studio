@@ -157,6 +157,6 @@ export async function measurementRoute(c:SiteContext) {
     attempts:x.attempts,retryAt:x.retry_at,stoppedAt:x.stopped_at,message:x.message,revision:x.revision_id,
     measuredAt:x.measured_at,before:JSON.parse(x.before_json),after:x.after_json&&JSON.parse(x.after_json)}));
   await matchTraffic(db,id,comparisons.flatMap(r=>[r.before,r.after]));
-  return respond({...await snapshots(db,id,days),posts:await postReview(db,site),cloudflare:await latestCloudflare(db,id,days),checks:await routeChecks(db,site),
+  return respond({...await snapshots(db,id,days),posts:await postReview(db,site),cloudflare:await latestCloudflare(db,id,days,undefined,!c.session.service&&(c.owner||c.edit)),checks:await routeChecks(db,site),
     claritySnapshots:await claritySnapshots(db,id),imports:await digests(db,id),baselines:comparisons});
 }
