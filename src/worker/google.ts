@@ -5,7 +5,7 @@ import {accountScope, appScope, bearer, originFor, remote} from './providers';
 import type {Env} from './router';
 import {credential, forget, nonce, saveCredential, seal, unseal} from './vault';
 import {active,context,type SiteContext} from './sites';
-import {hostKey,inScope} from './public-site';
+import {hostKey,inScope,publicDomain} from './public-site';
 
 export const googleCallback='/api/integrations/google/callback';
 export const scopes=['https://www.googleapis.com/auth/webmasters.readonly','https://www.googleapis.com/auth/analytics.readonly'];
@@ -104,7 +104,7 @@ export async function googleToken(env:Env,accountId:string,site?:{id:string;busi
 export const propertyMatches=(property:string,domain:string)=>{
   if(property.startsWith('sc-domain:')) {
     const name=property.slice(10).toLowerCase();
-    return hostKey(domain)===name||hostKey(domain).endsWith('.'+name);
+    return publicDomain(domain)&&publicDomain(name)&&(hostKey(domain)===name||hostKey(domain).endsWith('.'+name));
   }
   try { const u=new URL(property); return inScope(u,domain)&&u.pathname==='/'&&!u.search&&!u.hash; }
   catch {return false;}
@@ -112,31 +112,53 @@ export const propertyMatches=(property:string,domain:string)=>{
 type Summary={accountSummaries?:{propertySummaries?:{property:string;displayName:string}[]}[];nextPageToken?:string};
 type Streams={dataStreams?:{webStreamData?:{defaultUri?:string}}[]};
 const googleAdmin='https://analyticsadmin.googleapis.com/v1beta/';
-export async function properties(c:SiteContext,checkGa?:string) {
-  requireAccess(c.owner);
-  const {db,site,env}=c;
-  const accountId=await db.prepare("SELECT id FROM provider_accounts WHERE actor=? AND provider='google'").bind(c.user).first<string>('id');
+export async function googleAccount(env:Env,user:string){
+  const accountId=await env.WEBXNI_DB!.prepare("SELECT id FROM provider_accounts WHERE actor=? AND provider='google'").bind(user).first<string>('id');
   if(!accountId)fail(409,'Connect your Google account first.');
-  const headers=bearer(await googleToken(env,accountId,site));
-  const domain=site.canonical_domain;
-  if(checkGa){
-    if(!/^properties\/\d+$/.test(checkGa))fail(400,'Select a GA4 property');
-    const data=await remote<Streams>(env,'Analytics Admin',googleAdmin+checkGa+'/dataStreams?pageSize=200',{headers});
-    if(!data.dataStreams?.some(s=>s.webStreamData?.defaultUri&&propertyMatches(s.webStreamData.defaultUri,domain)))
-      fail(409,'No HTTPS stream in this GA4 property matches the selected website.');
-    return {accountId,ga4:[{id:checkGa,name:checkGa}],gsc:[] as string[]};
-  }
+  return accountId;
+}
+
+export async function searchProperties(env:Env,headers:Record<string,string>){
   const result=await remote<{siteEntry?:{siteUrl:string;permissionLevel:string}[]}>(env,'Search Console','https://www.googleapis.com/webmasters/v3/sites',{headers});
-  const gsc=(result.siteEntry??[]).filter(s=>s.permissionLevel!=='siteUnverifiedUser'&&propertyMatches(s.siteUrl,domain)).map(s=>s.siteUrl);
-  const ga4:{id:string;name:string}[]=[];
+  const allowed=['siteOwner','siteFullUser','siteRestrictedUser'];
+  return [...new Set((result.siteEntry??[]).filter(s=>allowed.includes(s.permissionLevel)&&typeof s.siteUrl==='string').map(s=>s.siteUrl))];
+}
+
+export async function analyticsProperties(env:Env,headers:Record<string,string>){
+  const ga4=new Map<string,string>();
   let cursor='';
   for(let page=0;page<8;page++){
     const data:Summary=await remote(env,'Analytics Admin',googleAdmin+'accountSummaries?pageSize=200'+(cursor?'&pageToken='+encodeURIComponent(cursor):''),{headers});
     for(const account of data.accountSummaries??[]) for(const p of account.propertySummaries??[]) {
-      if(/^properties\/\d+$/.test(p.property))ga4.push({id:p.property,name:p.displayName});
+      if(/^properties\/\d{1,24}$/.test(p.property))ga4.set(p.property,String(p.displayName||p.property).slice(0,150));
     }
     cursor=data.nextPageToken??'';
     if(!cursor)break;
   }
+  return {items:[...ga4].sort(([a],[b])=>a.localeCompare(b)).map(([id,name])=>({id,name})),truncated:!!cursor};
+}
+
+export async function webStreams(env:Env,headers:Record<string,string>,id:string){
+  if(!/^properties\/\d{1,24}$/.test(id))fail(400,'Select a GA4 property');
+  const data=await remote<Streams>(env,'Analytics Admin',googleAdmin+id+'/dataStreams?pageSize=200',{headers});
+  return (data.dataStreams??[]).flatMap(s=>{
+    const uri=s.webStreamData?.defaultUri;
+    return typeof uri==='string'&&/^https:\/\//i.test(uri)?[uri]:[];
+  });
+}
+
+export async function properties(c:SiteContext,checkGa?:string,onlySearch=false) {
+  requireAccess(c.owner);
+  const {site,env}=c;
+  const accountId=await googleAccount(env,c.user);
+  const headers=bearer(await googleToken(env,accountId,site));
+  const domain=site.canonical_domain;
+  if(checkGa!==undefined){
+    const streams=await webStreams(env,headers,checkGa);
+    if(!streams.some(uri=>propertyMatches(uri,domain)))fail(409,'No HTTPS stream in this GA4 property matches the selected website.');
+    return {accountId,ga4:[{id:checkGa,name:checkGa}],gsc:[] as string[]};
+  }
+  const gsc=(await searchProperties(env,headers)).filter(p=>propertyMatches(p,domain));
+  const ga4=onlySearch?[]:(await analyticsProperties(env,headers)).items;
   return {accountId,gsc,ga4};
 }

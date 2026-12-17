@@ -126,6 +126,7 @@ export function Connections({site,onUpdate}:{site:SiteRow;onUpdate?:()=>void}){
       },'Opening Google…')}>Continue with Google</button>}
       {summary.googleConsent&&<>
         <p>Only read access is requested. Metrics are filtered to this domain. Properties are checked before the first sync.</p>
+        <a className="wx-btn" href="/?tab=coverage">Match Google properties across websites</a>
         <button className="wx-btn" onClick={()=>void run(async()=>setProperties(await within<GoogleList>(site,'connections',{action:'properties'})),'Available properties loaded')}>Choose properties</button>
         {(['gsc','ga4'] as const).map(p=><div key={p} className="wx-stack">
           <strong>{p==='gsc'?'Search Console':'Google Analytics 4'}</strong>

@@ -1,6 +1,7 @@
 import {useEffect,useState} from 'react';
 import type {ConnectionsView,Coverage,LinkHealth,ReleaseGate} from '../shared/coverage';
 import {call,errorMessage,time,type SiteRow} from './live';
+import {GoogleMatcher} from './GoogleMatches';
 import {ChevronIcon} from './icons';
 
 type RecordRow={site:SiteRow;status:Coverage};
@@ -137,6 +138,7 @@ export function CoverageView({sites,back,open}:{sites:SiteRow[];back:()=>void;op
           <span>GitHub App · {data.setup.github?'Saved':'Missing'}</span><span>Hostinger · {data.setup.hostinger?'Saved':'Missing'}</span></>}
         <span>Google consent · {data.googleConsent?'Granted':'Pending'}</span>
       </div>
+      {data.googleConsent&&<GoogleMatcher sites={rows.map(r=>r.site)} reload={()=>reload(n=>n+1)}/>}
       <div className="wx-card wx-directory">
         <div className="wx-filters">
           <input value={search} type="search" aria-label="Search connections" placeholder="Find a business, domain or repository" onChange={e=>setSearch(e.target.value)}/>

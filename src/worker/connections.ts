@@ -80,7 +80,7 @@ export async function connections(c:SiteContext) {
     case 'property':{
       network(c.site);
       const {provider,property}=action;
-      const list=await properties(c,provider==='ga4'?property:undefined);
+      const list=await properties(c,provider==='ga4'?property:undefined,provider==='gsc');
       if(provider==='gsc'?!list.gsc.includes(property):!list.ga4.some(p=>p.id===property))fail(403,'Property is not authorized for this site');
       await db.batch([connect(db,id,provider,'pending',{property,accountId:list.accountId}),
         audit(db,b,user,'google.property','website',id,{provider,property})]);
