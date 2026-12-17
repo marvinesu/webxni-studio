@@ -6,7 +6,7 @@ As of December 17, 2026, the full site list, aliases, repositories and provider 
 
 | Scope | Evidence | Remaining boundary |
 | --- | --- | --- |
-| 37 records | 17 repository-backed entries, 17 WordPress candidates, one preview, one parked domain and one unresolved host | Only 32 domains have an active discovery grant |
+| 37 records | 17 repository-backed entries, 17 WordPress candidates, one preview, one parked domain and one unresolved host | 33 domains have a discovery grant. One crawl policy could not be read |
 | 32 discoveries | Public reads of the homepage, crawl policy, sitemaps, page signals and media references | Links are candidates. An owner must authorize material to copy to the library |
 | 32 homepage audits | Public HTML plus 64 Chromium desktop and mobile lab reports | A profile is a point-in-time sample. It does not measure field traffic, indexing, sitelinks or AI citations |
 | 15 imported homepages | Source and snapshot hashes checked after reopening the documents in production. The pilot has a structured adapter. The 14 additional layouts have static HTML checks | Static layouts support reviewed proposals. They have no approved live deployment adapter |

@@ -7,9 +7,9 @@ export interface Finding {
 export type CrawlSample={path:string;status:number;canonical:string;heading:string;words:number;redirects:number};
 export type Snapshot={
   url:string;checkedAt:string;status:number;title:string;description:string;headline:string;canonical:string;
-  robots:{status:number;agents:Record<string,boolean>};noindex:boolean;redirects:number;htmlBytes:number;responseMs:number;
+  robots:{status:number;agents:Record<string,boolean>;conflictingRoot?:boolean};noindex:boolean;redirects:number;htmlBytes:number;responseMs:number;
   words:number;headings:number;main:boolean;language:string;structuredTypes:string[];invalidStructured:number;
-  sitemap:{url:string;status:number;locations:number;index:boolean}|null;internalLinks:number;linkSample:CrawlSample[];
+  sitemap:{url:string;status:number;locations:number;index:boolean;declared?:boolean;upgraded?:boolean}|null;internalLinks:number;linkSample:CrawlSample[];
   images:number;missingAlt:number;unlabeledControls:number;contactLink:boolean;serviceLink:boolean;locationLink:boolean;
 };
 export type SiteAudit={id:string;browserChecks?:string[];page:Snapshot;findings:Finding[];score:number};

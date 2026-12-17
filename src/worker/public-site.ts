@@ -55,7 +55,7 @@ export async function boundedText(response: Response, limit = 1_000_000) {
   return text + decoder.decode();
 }
 
-export function robotsPolicy(text: string, agent = 'webxni-studio') {
+function crawlRules(text:string) {
   const rules: {agents:string[]; allow:boolean; path:string}[] = [];
   let agents: string[] = [], hasRules = false;
   for (const line of text.split(/\r?\n/).slice(0, 3000)) {
@@ -70,6 +70,10 @@ export function robotsPolicy(text: string, agent = 'webxni-studio') {
       if (value) rules.push({agents, allow: field.toLowerCase() === 'allow', path: value.slice(0, 512)});
     }
   }
+  return rules;
+}
+export function robotsPolicy(text: string, agent = 'webxni-studio') {
+  const rules=crawlRules(text);
   const token = rules.some(r => r.agents.includes(agent)) ? agent : '*';
   const matches = rules.filter(r => r.agents.includes(token)).sort((a,b) =>
     b.path.length - a.path.length || Number(b.allow) - Number(a.allow));
@@ -96,5 +100,43 @@ export async function robotsFor(fetcher: SiteFetcher, domain: string) {
   const { response } = result;
   if (response.status >= 500 || [401, 403, 429].includes(response.status)) throw new Error('Unable to verify crawl policy');
   const text = response.ok ? await boundedText(response) : '';
-  return { status: response.status, text, allows: robotsPolicy(text) };
+  const root=crawlRules(text).filter(rule=>rule.agents.includes('*')&&rule.path==='/');
+  const conflictingRoot=root.some(rule=>rule.allow)&&root.some(rule=>!rule.allow);
+  return { status: response.status, text, allows: robotsPolicy(text),conflictingRoot };
+}
+
+// Try the site's own declarations first. WordPress core, its SEO plugins and
+// static generators use different filenames. Keep page fetches bounded.
+export function sitemapCandidates(text:string,site:URL,domain:string){
+  const choices=new Map<string,{url:URL;declared:boolean;upgraded:boolean}>();
+  const add=(value:string,declared:boolean)=>{
+    let url:URL;
+    try{url=new URL(value,site.origin);}catch{return;}
+    const upgraded=declared&&url.protocol==='http:';
+    if(upgraded)url.protocol='https:';
+    if(!inScope(url,domain)||url.search||url.hash||!mapPath(url.pathname))return;
+    if(choices.has(url.href)&&(!declared||upgraded))return;
+    choices.set(url.href,{url,declared,upgraded});
+  };
+  for(const match of text.matchAll(/^[ \t]*sitemap[ \t]*:[ \t]*([^#\s]+)/gim)){
+    add(match[1],true);
+    if(choices.size===3)break;
+  }
+  for(const path of ['/sitemap.xml','/sitemap-index.xml','/sitemap_index.xml','/wp-sitemap.xml'])add(path,false);
+  return [...choices.values()];
+}
+export function mapPath(path:string){
+  return !/[?#]/.test(path)&&!/^\/(?:wp-admin|private|account|login|logout|api|admin|unsubscribe|auth)(?:\/|$)/i.test(path)&&
+    (/\.(?:xml|xml\.gz)$/i.test(path)||/\/(?:wp-)?sitemap(?:[-_][\w-]+)?\/?$/i.test(path));
+}
+export function sitemapXml(text:string){
+  let prefix=text.slice(0,16384).trimStart();
+  for(let n=0;n<16;n++){
+    const end=prefix.startsWith('<?')?'?>':prefix.startsWith('<!--')?'-->':null;
+    if(!end)break;
+    const pos=prefix.indexOf(end);
+    if(pos<0)return false;
+    prefix=prefix.slice(pos+end.length).trimStart();
+  }
+  return /^<(?:urlset|sitemapindex)(?:\s|>)/i.test(prefix);
 }

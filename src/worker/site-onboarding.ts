@@ -1,4 +1,4 @@
-import { boundedText, hostKey as normalizedHost, inScope, publicDomain as isSafeRegisteredDomain, publicGet, robotsFor } from './public-site';
+import { boundedText, hostKey as normalizedHost, inScope, publicDomain as isSafeRegisteredDomain, publicGet, robotsFor, mapPath, sitemapCandidates, sitemapXml } from './public-site';
 import type { DiscoveredMedia, DiscoveredPage, SiteOnboardingDiscovery, Website } from '../shared/types';
 
 export type SiteFetcher = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
@@ -162,7 +162,7 @@ export async function discoverExistingWebsite(input: {
   const errors: string[] = [];
   const pages = new Map<string, DiscoveredPage>();
   const media = new Map<string, DiscoveredMedia>();
-  const sitemapUrls = new Set<string>();
+  let sitemapUrls: ReturnType<typeof sitemapCandidates> = [];
   const successfulSitemapUrls = new Set<string>();
   let homepageStatus: number | null = null;
   let robotsStatus: number | null = null;
@@ -171,16 +171,11 @@ export async function discoverExistingWebsite(input: {
   let homepageFinalUrl = homepageUrl;
 
   let allows = (_path: string) => false;
-  let crawlAvailable = false;
   try {
     const robots = await robotsFor(fetcher, website.domain);
     robotsStatus = robots.status;
     allows = robots.allows;
-    crawlAvailable = true;
-    for (const match of robots.text.matchAll(/^sitemap:\s*(\S+)/gim)) {
-      const url = resolveHttpUrl(match[1], homepageUrl);
-      if (url && inScope(url, canonicalHost)) sitemapUrls.add(url.toString());
-    }
+    sitemapUrls = sitemapCandidates(robots.text, new URL(homepageUrl), canonicalHost);
   } catch (error) {
     errors.push(`robots.txt: ${error instanceof Error ? error.message : 'request failed'}`);
   }
@@ -201,25 +196,34 @@ export async function discoverExistingWebsite(input: {
       errors.push(`Homepage: ${error instanceof Error ? error.message : 'request failed'}`);
     }
   }
-  sitemapUrls.add(`https://${website.domain}/sitemap-index.xml`);
-  sitemapUrls.add(`https://${website.domain}/sitemap.xml`);
   const discoveredPageUrls = new Set<string>();
   let sitemapFound = false;
-  for (const sitemapUrl of [...sitemapUrls].slice(0, crawlAvailable ? 4 : 0)) {
+  for (const {url,declared} of sitemapUrls) {
+    const sitemapUrl=url.href;
+    // Only an explicitly advertised XML file can be listed during a full
+    // sampling block. Guessed files, redirects and children need crawl access.
+    const advertisedIndex=declared&&!robotsAllowsSampling&&/^\/(?:wp-)?sitemap(?:[-_][\w-]+)?\.xml$/i.test(url.pathname);
+    const mayRead=(path:string)=>mapPath(path)&&(allows(path)||advertisedIndex&&path===url.pathname);
+    if(!mayRead(url.pathname))continue;
     try {
-      const sitemap = await fetchText(fetcher, sitemapUrl, canonicalHost, 'application/xml,text/xml');
-      if (!sitemap.response.ok || !/<(?:urlset|sitemapindex)\b/i.test(sitemap.text)) continue;
-      sitemapFound = true;
-      successfulSitemapUrls.add(sitemapUrl);
+      const sitemap = await fetchText(fetcher, sitemapUrl, canonicalHost, 'application/xml,text/xml', mayRead);
+      if (sitemap.response.status===429) {
+        errors.push('Sitemap rate limit reached');
+        break;
+      }
+      if (!sitemap.response.ok || !sitemapXml(sitemap.text)) continue;
+      successfulSitemapUrls.add(sitemap.finalUrl);
       const locations = xmlLocations(sitemap.text);
+      if(!locations.length)continue;
       if (/<sitemapindex\b/i.test(sitemap.text)) {
         for (const childUrl of locations.slice(0, 4)) {
-          const parsed = resolveHttpUrl(childUrl, sitemapUrl);
-          if (!parsed || normalizedHost(parsed.hostname) !== canonicalHost) continue;
+          const parsed = resolveHttpUrl(childUrl, sitemap.finalUrl);
+          const mayReadChild=(path:string)=>mapPath(path)&&allows(path);
+          if (!parsed || !inScope(parsed,canonicalHost) || !mayReadChild(parsed.pathname+parsed.search)) continue;
           try {
-            const child = await fetchText(fetcher, parsed.toString(), canonicalHost, 'application/xml,text/xml');
-            if (child.response.ok) {
-              successfulSitemapUrls.add(parsed.toString());
+            const child = await fetchText(fetcher, parsed.toString(), canonicalHost, 'application/xml,text/xml', mayReadChild);
+            if (child.response.ok && sitemapXml(child.text)) {
+              successfulSitemapUrls.add(child.finalUrl);
               for (const location of xmlLocations(child.text).slice(0, maxPages * 2)) discoveredPageUrls.add(location);
             }
           } catch (error) {
@@ -229,7 +233,7 @@ export async function discoverExistingWebsite(input: {
       } else {
         for (const location of locations.slice(0, maxPages * 2)) discoveredPageUrls.add(location);
       }
-      break;
+      if(discoveredPageUrls.size){sitemapFound=true;break;}
     } catch (error) {
       errors.push(`Sitemap: ${error instanceof Error ? error.message : 'request failed'}`);
     }

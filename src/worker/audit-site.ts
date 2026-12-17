@@ -1,7 +1,7 @@
 import {parse,type DefaultTreeAdapterMap} from 'parse5';
 import {allowedAuditPath,checksFor,labFindings} from './lab';
 import type {Finding,Snapshot,CrawlSample,SiteAudit} from '../shared/audits';
-import {boundedText,inScope,publicGet,robotsFor,robotsPolicy} from './public-site';
+import {boundedText,inScope,publicGet,robotsFor,robotsPolicy,sitemapCandidates,sitemapXml,mapPath} from './public-site';
 import {network,type Site} from './sites';
 import type {Env} from './router';
 import {fail,rate} from './policy';
@@ -89,17 +89,26 @@ export async function observe(env:Env,site:Site,path='/'):Promise<Snapshot>{
   const fetcher=env.SITE_FETCH??fetch,host=site.canonical_domain;
   const data=await publicEvidence(env,site,path);
   const {robots,url,stats}=data;
-  const candidates=robots.text.match(/^\s*Sitemap:\s*(\S+)/im);
   let sitemap:Snapshot['sitemap']=null;
-  try{
-    const mapUrl=new URL(candidates?.[1]??'/sitemap.xml',url);
-    if(inScope(mapUrl,host)&&!mapUrl.search){
-      const {response,finalUrl}=await publicGet(fetcher,mapUrl,host,'application/xml,text/xml','page',robots.allows);
-      const xml=response.ok?await boundedText(response,900000):'';
-      sitemap={url:finalUrl.origin+finalUrl.pathname,status:response.status,
-        locations:xml.match(/<loc(?:\s[^>]*)?>/gi)?.length??0,index:/<sitemapindex\b/i.test(xml)};
-    }
-  }catch{/* Missing evidence remains unknown. */}
+  const mayRead=(p:string)=>mapPath(p)&&robots.allows(p);
+  for(const {url:mapUrl,declared,upgraded} of sitemapCandidates(robots.text,url,host)){
+    if(!mayRead(mapUrl.pathname))continue;
+    try{
+      const {response,finalUrl}=await publicGet(fetcher,mapUrl,host,'application/xml,text/xml','page',mayRead);
+      const answer={url:finalUrl.origin+finalUrl.pathname,status:response.status,locations:0,index:false,declared,...(upgraded?{upgraded:true}:{})};
+      if(!response.ok){
+        await response.body?.cancel();
+        sitemap??=answer;
+        if([429,401,403].includes(response.status))break;
+        continue;
+      }
+      const xml=await boundedText(response,900000);
+      if(!sitemapXml(xml)){sitemap??=answer;continue;}
+      const locations=xml.match(/<loc(?:\s[^>]*)?>/gi)?.length??0;
+      sitemap={...answer,locations,index:/<sitemapindex\b/i.test(xml)};
+      if(locations>0)break;
+    }catch{/* A failed candidate does not establish that a sitemap is absent. */}
+  }
   const planned=[...new Set([/contact|estimate/,/location|area/,/service|repair/].map(r=>data.links.find(x=>r.test(x))).concat(data.links))]
     .filter((x):x is string=>!!x&&robots.allows(x)).slice(0,5);
   const linkSample:CrawlSample[]=[];
@@ -114,7 +123,7 @@ export async function observe(env:Env,site:Site,path='/'):Promise<Snapshot>{
   const agents=Object.fromEntries(['Googlebot','Bingbot','OAI-SearchBot','ChatGPT-User','GPTBot','Claude-SearchBot','ClaudeBot'].map(a=>
     [a,robotsPolicy(robots.text,a.toLowerCase())(path)]));
   return {...stats,checkedAt:new Date().toISOString(),url:url.origin+url.pathname,status:data.status,redirects:data.redirects,
-    noindex:data.noindex||stats.noindex,responseMs:data.ms,htmlBytes:data.bytes,robots:{status:robots.status,agents},sitemap,linkSample};
+    noindex:data.noindex||stats.noindex,responseMs:data.ms,htmlBytes:data.bytes,robots:{status:robots.status,agents,conflictingRoot:robots.conflictingRoot},sitemap,linkSample};
 }
 const guide='https://developers.google.com/search/docs/';
 export function recommendations(p:Snapshot):Finding[]{
@@ -125,10 +134,22 @@ export function recommendations(p:Snapshot):Finding[]{
   if(!p.robots.agents.Googlebot||p.noindex)add('indexing','high','indexing','Check intended search visibility',
     'Googlebot allowed by robots.txt = '+String(p.robots.agents.Googlebot)+', noindex = '+String(p.noindex),
     'Confirm that the page should be public before reviewing the exclusion rule. Keep intentional exclusions.','Indexed status in Search Console','crawling-indexing/robots/intro');
+  if(p.robots.conflictingRoot)add('robots-conflict','medium','indexing','Review conflicting default crawl rules',
+    'The wildcard user agent has both Allow and Disallow for the root path. Equal rules can give inconsistent signals to crawlers.',
+    'Confirm the intended scope and reconcile the origin file with the rules added by the hosting provider. Preserve protected paths and bot-specific restrictions.',
+    'Crawl status in Search Console','crawling-indexing/robots/intro');
   if(!p.canonical||p.canonical!==p.url)add('canonical','medium','indexing','Confirm the preferred page address',
     'Declared canonical '+(p.canonical||'missing')+', final address '+p.url,'Check the canonical and internal links against the preferred public URL.','Google-selected canonical','crawling-indexing/consolidate-duplicate-urls');
   if(!p.sitemap?.locations)add('sitemap','medium','indexing','Verify sitemap discovery',p.sitemap?'Sitemap HTTP '+p.sitemap.status+', zero locations detected':'No readable same-domain sitemap',
     'Check the sitemap location and submit the verified file to Search Console.','Discovered URLs','crawling-indexing/sitemaps/overview');
+  else if(p.sitemap.upgraded)add('sitemap-https','low','indexing','Use HTTPS in the sitemap declaration',
+    'The robots file uses HTTP. The HTTPS address '+p.sitemap.url+' returned '+p.sitemap.locations+' entries.',
+    'Replace the HTTP sitemap reference with the verified HTTPS address. Check submitted URLs and preserve the current crawl policy.',
+    'Sitemap fetch status in Search Console','crawling-indexing/sitemaps/overview');
+  else if(p.sitemap.declared===false)add('sitemap-declaration','low','indexing','List the working sitemap in robots.txt',
+    'Found '+p.sitemap.url+' with '+p.sitemap.locations+' entries at a standard location. No working declaration was confirmed.',
+    'Review the current sitemap declarations and list the verified public XML URL once. Preserve crawl restrictions.',
+    'Submitted and discovered URLs','crawling-indexing/sitemaps/overview');
   if(!p.headline||p.words<40)add('visible-text','high','discoverability','Make the main answer readable in HTML',
     p.words+' visible words in the extracted HTML, '+p.headings+' primary headings','Check rendered and initial HTML. Include the primary service, location and next step as text where relevant.',
     'Rendered page and indexed text','appearance/ai-features');

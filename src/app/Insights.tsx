@@ -38,7 +38,7 @@ function Observations({report}:{report:SiteAudit}){
         <p>These observations come from server responses. Search indexing, AI citations, rendered layout and real visitor performance need separate evidence.</p>
         <div className="wx-facts">{Object.entries({
           'Canonical':p.canonical||'Missing','Description':p.description||'Missing','Main heading':p.headline||'Missing',
-          'Robots file':p.robots.status,'Noindex':p.noindex?'Yes':'No','Sitemap':p.sitemap?p.sitemap.locations+' entries · '+p.sitemap.url:'Unavailable',
+          'Robots file':p.robots.status,'Noindex':p.noindex?'Yes':'No','Sitemap':p.sitemap?p.sitemap.locations+' entries · '+p.sitemap.url+(p.sitemap.declared===false&&p.sitemap.locations?' · Found at a standard path':''):'Unavailable',
           'HTML bytes':p.htmlBytes,'Internal links':p.internalLinks,'Structured types':p.structuredTypes.join(', ')||'No types detected',
           'Invalid JSON-LD':p.invalidStructured,'Missing labels':p.unlabeledControls,Language:p.language||'Not declared',
           'Links detected':[['Service',p.serviceLink],['Contact',p.contactLink],['Location',p.locationLink]].filter(x=>x[1]).map(x=>x[0]).join(', ')||'Unconfirmed',
