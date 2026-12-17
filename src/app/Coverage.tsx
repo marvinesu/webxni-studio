@@ -1,6 +1,6 @@
 import {useEffect,useState} from 'react';
 import type {ConnectionsView,Coverage,LinkHealth,ReleaseGate} from '../shared/coverage';
-import {call,errorMessage,time,type SiteRow} from './live';
+import {call,errorMessage,time,sourceComparison,type SiteRow} from './live';
 import {GoogleMatcher} from './GoogleMatches';
 import {ChevronIcon} from './icons';
 
@@ -34,16 +34,18 @@ const modes:Record<string,[string,(r:RecordRow)=>boolean]>={
   intake:['Form imports running',({status:x})=>x.importing==='active'],
   review:['Submissions to review',({status:x})=>x.pendingReview>0],
   host:['Matched to Hostinger',({status:x})=>x.hostinger===true],
+  candidates:['Unverified repository source',({site:s})=>!!s.repository&&!s.verifiedSha],
   drafts:['Drafts only',({status:x})=>x.gate==='drafts-only']
 };
 function download(rows:RecordRow[]){
   const data=[
-    ['Name','Business','Domain','Aliases','Platform','Repository','Branch','Deployment','Verified SHA','Release verification','Studio state','Renewal UTC',
+    ['Name','Business','Domain','Aliases','Platform','Repository','Branch','Deployment','Verified SHA','Deployment checked UTC','Candidate SHA','Sampled pages','Exact HTML matches','Sampled UTC','Comparison receipt SHA-256','Studio state','Renewal UTC',
       'Domain renewal UTC','Domain verified','Editor','New pages','Publication','Latest release','Discovery','Audit','Pages in Studio',
       ...labels.flatMap(label=>[label,label+' last sync UTC']),'Historical reports','Hostinger match','AI provider','Assistant enabled',
       'Schedules','Active agent keys','Last job','Forms','Calls','Website import','Awaiting review','Live connector'],
     ...rows.map(({site:s,status:x})=>[s.name,s.business,s.domain,s.aliases.join(' '),system(s),s.repository,s.repository?s.branch:'',s.deployment,
-      s.verifiedSha,s.deploymentVerifiedAt,x.studioActive?'active':'paused',s.renewOn,s.dnsRenewOn,s.domainVerifiedAt,
+      s.verifiedSha,s.deploymentVerifiedAt,s.verifiedSha?'':s.observed.sourceHead,sourceComparison(s)?.attempted,sourceComparison(s)?.exact,
+      sourceComparison(s)?.checkedAt,sourceComparison(s)?.receipt,x.studioActive?'active':'paused',s.renewOn,s.dnsRenewOn,s.domainVerifiedAt,
       editor(s,x),x.create,gates[x.gate][0],x.release,x.discovery,x.audit,x.pages,...channelIds.flatMap(k=>[health(x.providers[k]),x.providers[k]?.lastSync]),
       x.historical,x.hostinger,labelFor(x),x.agent,x.schedules,x.keys,x.lastJob,x.forms,x.calls,x.importing,x.pendingReview,x.runtime])
   ];
@@ -63,9 +65,11 @@ function Entry({row,open}:{row:RecordRow;open:Open}){
   const {site:s,status:x}=row;
   const go=(tab:string)=>open(s,x.studioActive||tab==='runtime'?tab:'settings');
   const [gate,tab]=gates[x.gate];
-  const providers=x.providers;
+  const providers=x.providers,sample=sourceComparison(s);
   const details=[
     ['Source',s.repository?s.repository+' · '+s.branch:system(s),'settings'],
+    ...(s.repository?[[s.verifiedSha?'Verified commit':'Deployment commit',s.verifiedSha?.slice(0,12)||'Unconfirmed','settings']]:[]),
+    ...(sample?[['Build comparison',sample.exact+' of '+sample.attempted+' exact HTML matches','settings']]:[]),
     ['Deployment',s.deployment?(s.deployment+' · '+(s.deploymentVerifiedAt?'Matched':'Pending')):'Unverified','settings'],
     ['Site controls',x.runtime==='missing'?'Not paired':x.runtime==='error'?'Check link':'Paired','runtime'],
     ['Hostinger',x.hostinger===null?'No match confirmed':x.hostinger?'Matched':'No match','connections'],

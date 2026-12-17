@@ -1,12 +1,22 @@
+type SourceEvidence={sha:string;branch:string;version:string;checkedAt:string;attempted:number;exact:number;stylesheetDifference:boolean;receipt:string};
 export type SiteRow = {
  id:string;businessId:string;business:string;name:string;domain:string;repository:string;branch:string;deployment:string|null;
  adapter:string;status:string;platform:'repository'|'wordpress'|'preview'|'parked'|'unconfirmed'|null;
- aliases:string[];observed:{home?:number;stack?:string;source?:string;wpRest?:boolean;observedTag?:string;observedClarity?:string;sourceHead?:string};
+ aliases:string[];observed:{home?:number;stack?:string;source?:string;wpRest?:boolean;observedTag?:string;observedClarity?:string;sourceHead?:string;sourceEvidence?:SourceEvidence};
  notes:string;domainVerifiedAt:string|null;repositoryVerifiedAt:string|null;deploymentVerifiedAt:string|null;
  adapterVerifiedAt:string|null;verifiedSha:string|null;deployedVersion:string|null;checkedAt:string|null;authorized:number;
  liveStatus:number|null;liveVisible:number|null;liveChecked:string|null;livePauseOn:string|null;livePaused:number|null;
  enabled:number;state:'active'|'paused'|'deleted';renewOn:string|null;dnsRenewOn:string|null;alignDns:number;pauseOnExpiry:number;reason:string|null;
 };
+// A sampled build is useful for narrowing down the source. It never confers a release grant.
+export function sourceComparison(s:SiteRow){
+  const e=s.observed.sourceEvidence;
+  if(!e||s.verifiedSha||e.sha!==s.observed.sourceHead||e.version!==s.deployedVersion||s.branch!==e.branch||
+    !/^[a-f0-9]{40}$/.test(e.sha)||!Number.isInteger(e.attempted)||!Number.isInteger(e.exact)||
+    e.attempted<1||e.exact<0||e.exact>e.attempted||!Number.isFinite(Date.parse(e.checkedAt))||
+    !/^[\w-]+\/[\w.-]+$/.test(s.repository)||s.repository.endsWith('/..')||s.repository.endsWith('/.'))return null;
+  return e;
+}
 export type SiteRef=Pick<SiteRow,'id'|'businessId'|'domain'>;
 export const endpoint=(site:SiteRef,resource:string)=>'/api/businesses/'+site.businessId+'/websites/'+site.id+'/studio/'+resource;
 export async function call<T>(url:string,body?:unknown,signal?:AbortSignal):Promise<T>{

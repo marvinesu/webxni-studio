@@ -1,7 +1,7 @@
 import {useEffect,useState} from 'react';
 import type {Business,SettingsData,Website,WebsiteOnboardingDraft} from '../shared/types';
 import {api,type SessionInfo} from './api';
-import {call,within,errorMessage,time,type SiteRow,type Summary} from './live';
+import {call,within,errorMessage,time,sourceComparison,type SiteRow,type Summary} from './live';
 import {GlobeIcon,ChevronIcon} from './icons';
 
 export const canOwn=(s:SessionInfo,b:string)=>s.memberships.some(m=>m.role==='webxni_admin'||(m.businessId===b&&m.role==='business_owner'));
@@ -117,17 +117,24 @@ export function SiteSettings({site,owner,admin,refresh}:{site:SiteRow;owner:bool
     try{await within(site,'operations',body);setFeedback('Website settings saved.');setDialog('');setReason('');setConfirm('');refresh();}
     catch(e){setError(errorMessage(e));}finally{setBusy(false);}
   }
-  const status=site.state,removed=status==='deleted';
+  const status=site.state,removed=status==='deleted',comparison=sourceComparison(site);
   return <div className="wx wx-stack">
     <div className="wx-card wx-stack">
       <div className="wx-line"><h2>Site record</h2><span className="wx-tag">{adapterName(site)}</span></div>
       <div className="wx-facts">{[
         ['Domain',site.domain],['Aliases',site.aliases.join(', ')||'None verified'],['Repository',site.repository||'No repository'],
-        ['Release branch',site.repository?site.branch:'—'],['Hosting project',site.deployment||'Pending'],['Verified commit',site.verifiedSha||'Pending'],
+        [site.verifiedSha?'Release branch':'Candidate branch',site.repository?site.branch:'—'],['Hosting project',site.deployment||'Pending'],['Verified commit',site.verifiedSha||'Pending'],
         ['Deployment version',site.deployedVersion||'Pending'],['Last inventory check',site.checkedAt?time(site.checkedAt):'Pending'],
         ['Observed tracking',site.observed.observedTag||'No tag confirmed'],['Website access',site.authorized?'Allowed for discovery':'Setup required'],
       ].map(([label,value])=><div key={label}><small>{label}</small><strong>{value}</strong></div>)}</div>
       {site.notes&&<div className="wx-note">{site.notes}</div>}
+      {comparison&&<div className="wx-inset wx-stack">
+        <div className="wx-line"><strong>Build comparison</strong><small>{time(comparison.checkedAt)}</small></div>
+        <p>{comparison.exact} of {comparison.attempted} sampled pages matched the rebuilt HTML byte for byte.
+          {comparison.stylesheetDifference?' The pages differed only in a stylesheet reference. The live stylesheet contained one extra rule.':''}</p>
+        <p>Confirm the deployment commit before publishing. These samples cover only the pages checked.</p>
+        <a href={'https://github.com/'+site.repository+'/commit/'+comparison.sha} target="_blank" rel="noopener noreferrer">Inspect candidate {comparison.sha.slice(0,12)} on GitHub</a>
+      </div>}
       {proof&&!removed&&<div className="wx-inset wx-stack">
         <strong>Verify your domain</strong>
         <p>Publish a DNS TXT record for _webxni.{site.domain} with this value. Verification enables discovery only.</p>
