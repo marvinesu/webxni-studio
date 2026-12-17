@@ -19,6 +19,8 @@ export function createDemo(dir){
   }
   writeFileSync(join(dir,'images/example.png'),readFileSync(still));
   writeFileSync(join(dir,'index.html'),html.replace('example.jpg','example.png').replace('<body>','<body><div class="hamburger-lines"><i></i></div>'));
+  writeFileSync(join(dir,'layout.html'),html.replaceAll('danielslockkey.com','caliviewlandscape.com')
+    .replace('</body>','<script>window.originalScriptIsInert=true;</script></body>'));
   writeFileSync(join(dir,'theme.css'),'body{margin:0;font:18px system-ui} main{padding:20px} img,video{max-width:100%}.hamburger-lines i{display:block;width:20px;height:3px;background:#00424a}');
   writeFileSync(join(dir,'studio-build.json'),JSON.stringify({version:1,site,domain,adapter:'astro-structured',renderer,commit:head,pages:{}}));
 }
@@ -37,6 +39,7 @@ for f in sorted(pathlib.Path("migrations").glob("*.sql")):
   assert not s.strip(),f
 print(json.dumps(out))`]));
   for(const statement of sql)await db.prepare(statement).run();
+  await db.prepare("INSERT INTO site_inventory(website_id,platform) VALUES('caliview-landscape','repository')").run();
   const root='http://127.0.0.1:3100/api/businesses/daniels/websites/'+site;
   const api=async(path,body)=>{
     const response=await mf.dispatchFetch(root+path,{method:body?'POST':'GET',headers:{'content-type':'application/json'},body:JSON.stringify(body)});

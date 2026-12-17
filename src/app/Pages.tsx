@@ -86,7 +86,7 @@ export function Pages({site,edit,directory,open,scan=false,go}:Props){
       {unsupported}
       {directory.adapter==='static'&&directory.layout&&<details className="wx-inset wx-expand">
         <summary>Page editing available · Drafts and previews</summary>
-        <p>Homepage checked {time(directory.layout.checked)}. Each page is checked again before import. The original template stays in place. Publication requires a separate, reviewed repository adapter.</p>
+        <p>Homepage checked {time(directory.layout.checked)}. Each page is checked again before import. Owners can prepare test files from an accepted revision and the matching original HTML. Publication requires a separate, reviewed repository adapter.</p>
         <p>{directory.layout.fields} text groups · {directory.layout.links} menu links{directory.layout.hero?' · Feature image':''}</p>
         {canProbe&&<button className="wx-btn" disabled={disabled} onClick={probe}>Recheck layout</button>}
       </details>}

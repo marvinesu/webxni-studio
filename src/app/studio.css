@@ -442,3 +442,5 @@
 .wx-service-body input[type="file"]{width:100%;min-width:0;max-width:100%}
 .wx-service-body .wx-field:has(input[type="file"]){grid-template-columns:minmax(0,1fr)}
 .wx-service{scroll-margin-top:70px}
+.wx-build-file{display:grid;gap:8px;grid-template-columns:minmax(0,1fr);overflow-wrap:anywhere}
+.wx-build-file input{width:100%;min-width:0}

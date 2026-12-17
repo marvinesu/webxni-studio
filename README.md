@@ -25,6 +25,8 @@ A private, multi-business CMS for independently hosted websites. Use [Studio](ht
 
 An owner's **Review → Private change request** ZIP contains structured before and after files, differences, a checksum manifest and the exact input to the review hash. Original media are opt-in. Treat the files as private, untrusted data. The archive confers no publishing authority.
 
+For a compatible HTML layout, the owner can also choose **Prepare files for a test build**. Select the matching original build file. Studio compares the source and output checksums with the accepted revision. The file itself stays in the browser. Read the [test build procedure](docs/testing.md#test-an-accepted-static-layout) before using the private output.
+
 ## Operate safely
 
 - A Studio pause stops changes, assistant access and scheduled work. A subscription can follow a manually entered domain date. Live maintenance has its own explicit approval. Moving a website to Trash retains its history and clears site credentials. Restore starts paused. Hosting, repositories and DNS stay in place.

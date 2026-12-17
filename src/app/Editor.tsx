@@ -56,6 +56,7 @@ export function Editor({site,initial,directory,edit,review,owner,onClose,onRelea
   const [blocks,setBlocks]=useState(directory.blocks);
   const [panel,setPanel]=useState<'Content'|'Sections'|'Review'>(edit?'Content':'Review');
   const [mobile,setMobile]=useState(()=>window.matchMedia('(max-width: 700px)').matches),[showPreview,setShowPreview]=useState(false);
+  const [buildFile,setBuildFile]=useState<File|null>(null);
   const [files,setFiles]=useState(false),[includeFiles,setIncludeFiles]=useState(false);
   const [busy,setBusy]=useState(false),[previewing,setPreviewing]=useState(false);
   const [error,setError]=useState(''),[renderError,setRenderError]=useState('');
@@ -97,7 +98,7 @@ export function Editor({site,initial,directory,edit,review,owner,onClose,onRelea
   },[page,data.html,dirty,site.id]);
   const patch=(fields:Partial<PageData>)=>{setPage({...page,...fields});setMessage('');};
   const reset=(next:EditorState)=>{
-    setIncludeFiles(false);setData(next);setPage(next.page);setHtml(next.html);setFeedback('');setSummary('');setRenderError('');setActive('');
+    setBuildFile(null);setIncludeFiles(false);setData(next);setPage(next.page);setHtml(next.html);setFeedback('');setSummary('');setRenderError('');setActive('');
   };
   const guard=()=>!dirty||confirm('Discard the changes that have not been saved?');
   async function run(work:()=>Promise<EditorState>,notice=''){
@@ -113,22 +114,27 @@ export function Editor({site,initial,directory,edit,review,owner,onClose,onRelea
     try{const out=await within<Directory>(site,'editor',{action:'block',label,block});setBlocks(out.blocks);setMessage('Reusable block saved');}
     catch(e){setError(errorMessage(e));}
   }
-  async function exportReview(){
+  async function exportReview(file?:File){
     if(!rev||busy||dirty||!owner||rev.state!=='accepted'||!current)return;
     setBusy(true);setError('');setMessage('');
     try{
+      if(file&&(!file.size||file.size>850000))throw Error('Choose a matching HTML file up to 850,000 bytes.');
+      const local=file?{code:await import('./build-review'),bytes:await file.arrayBuffer()}:null;
+      const buildSource=local?await local.code.checksum(local.bytes):undefined;
+      const request={doc:doc.id,revision:rev.id,hash:rev.hash,media:includeFiles,buildSource};
       const response=await fetch(endpoint(site,'review-package'),{method:'POST',redirect:'error',cache:'no-store',
         headers:{'content-type':'application/json'},
-        body:JSON.stringify({doc:doc.id,revision:rev.id,hash:rev.hash,media:includeFiles})});
+        body:JSON.stringify(request)});
       if(!response.ok)throw Error((await response.json().catch(()=>null))?.error||'Could not download this revision.');
       const bytes=await response.arrayBuffer();
       const checksum=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
       if(response.headers.get('x-content-sha256')!==checksum)throw Error('The archive did not pass verification. Download it again.');
+      const output=local?await local.code.stageFiles(local.bytes,bytes,{...request,domain:site.domain,path:doc.path}):bytes;
       const link=document.createElement('a');
-      link.download=site.domain+'-review-'+rev.hash.slice(0,12)+'.zip';
-      link.href=URL.createObjectURL(new Blob([bytes],{type:'application/zip'}));
+      link.download=site.domain+(local?'-build-review-':'-review-')+rev.hash.slice(0,12)+'.zip';
+      link.href=URL.createObjectURL(new Blob([output as BlobPart],{type:'application/zip'}));
       link.click();setTimeout(()=>URL.revokeObjectURL(link.href),60000);
-      setMessage('Review ZIP verified. Keep the download private.');
+      setMessage(local?'Build files verified. Review in an isolated copy. Nothing was published.':'Review ZIP verified. Keep the download private.');
     }catch(e){setError(errorMessage(e));}finally{setBusy(false);}
   }
   function addBlock(block:SectionData){
@@ -227,6 +233,18 @@ export function Editor({site,initial,directory,edit,review,owner,onClose,onRelea
                   <input type="checkbox" disabled={busy} checked={includeFiles} onChange={e=>setIncludeFiles(e.target.checked)}/>
                   Include original media · up to 14 MiB</label>}
                 <button className="wx-btn" disabled={busy} onClick={()=>void exportReview()}>Download review ZIP</button>
+                {portable&&<details key={rev.id} className="wx-expand">
+                  <summary>Prepare files for a test build</summary>
+                  <div className="wx-stack">
+                    <p>Choose <strong>{page.kind==='existing'?page.path:'/'}index.html</strong> from the original site build. The file stays in this browser. Studio checks its SHA-256 before generating any files.</p>
+                    <label className="wx-build-file">Original build HTML
+                      <input type="file" accept=".html,text/html" disabled={busy} onChange={e=>{setBuildFile(e.target.files?.[0]??null);setError('');setMessage('');}}/></label>
+                    {assetIds(page).size>0&&!includeFiles&&<small>Check “Include original media” above to prepare the files.</small>}
+                    <small>Keep the ZIP private. It contains the proposed page and its original scripts. Inspect it in an isolated copy of the build with outbound connections off.</small>
+                    <button className="wx-btn" disabled={busy||!buildFile||(assetIds(page).size>0&&!includeFiles)}
+                      onClick={()=>{if(buildFile)void exportReview(buildFile);}}>Verify and prepare files</button>
+                  </div>
+                </details>}
               </div>
             </details>}
             <details className="wx-inset" open><summary>Changes · {differences.length}</summary><Diff rows={differences}/></details>

@@ -30,6 +30,16 @@ The `*-preview` suites cover the older fixture workflows at `?legacy=1`. This ro
 
 The Docker test creates a separate project and internal network, installs WordPress, MariaDB and the generated connector, and uses a temporary application password. It checks authenticated import, media, a native draft, release and restoration plus signed availability and consent behavior. It does not use a customer host. Keep the generated QA credentials off disk and out of test logs.
 
+## Test an accepted static layout
+
+Use an isolated checkout and a trusted build of the same site. Never select HTML supplied by a visitor or use a production output directory for testing. A review ZIP is a data record. The separate test build ZIP contains executable site HTML and requires the same handling as source code.
+
+1. Confirm the exact domain, path and accepted hash under Website → Pages → Review. Open **Private change request** and **Prepare files for a test build**. Select the original, unedited `index.html` of that route. For a new page, select the homepage. Use the pre-edge file from the matching build. Retain the original tree separately.
+2. When the revision uses Studio media, verify usage rights and explicitly opt into the selected originals. Maximum size is 14 MiB in total. Select **Verify and prepare files**. The browser sends a SHA-256 and review identifiers. The Worker checks owner access, current acceptance, source, media bytes and expected result. The browser checks the returned review and renders the proposed HTML locally. Neither side executes the build.
+3. If a check fails, verify the branch, build environment, source date and route. Do not bypass the check. For the observed Cloudflare configuration, a single exact analytics tag added by the edge is excluded from the input comparison before checking the original build hash. A second copy or unrecognized format stops the process. There is no change to tracking on the site.
+4. Check `receipt.json` against Studio, compare the proposed HTML with the source and inspect the media. The `files/` subtree only contains a proposed directory-index page and any referenced Studio media. Keep the archive private. Never open its HTML directly. Review scripts, styling, routing and forms in a disposable copy with outbound network access disabled. Verify structured data, canonical and robots behavior on new routes because the homepage shell can contain page-specific assumptions. A new page must have an unused route and links from relevant pages.
+5. Implement the reviewed source change on a branch. Verify the output again in desktop and mobile, then request approval of the exact commit, checks and recovery procedure. No live deployment adapter, publishing grant or tracking consent is established by an exported file. An old download may be superseded, so recheck acceptance before committing.
+
 ## Remote checks
 
 1. Record environment, current Worker version, migration ledger, effective binding names, candidate commit and CI result. Keep private identifiers and tokens in restricted storage. Test anonymous requests without following redirects. A redirect to Access proves the edge gate only.

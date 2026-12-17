@@ -2,13 +2,15 @@ import {strToU8,zipSync} from 'fflate';
 import {z} from 'zod';
 import {pageSchema} from '../shared/astro';
 import {changes} from '../shared/documents';
+import {buildReview} from './build-review';
 import {accepted,owner} from './release-core';
 import {revision} from './content';
 import {assetName,reviewedInput} from './documents';
 import {digest,fail,rate,readBody,safeHeaders} from './policy';
 import type {SiteContext} from './sites';
 
-const schema=z.object({doc:z.uuid(),revision:z.uuid(),hash:z.string().regex(/^[0-9a-f]{64}$/),media:z.boolean()}).strict();
+const schema=z.object({doc:z.uuid(),revision:z.uuid(),hash:z.string().regex(/^[0-9a-f]{64}$/),media:z.boolean(),
+  buildSource:z.string().regex(/^[0-9a-f]{64}$/).optional()}).strict();
 const note=`WebXNI Studio
 Private change request for code review
 
@@ -40,6 +42,8 @@ export async function reviewPackage(c:SiteContext){
   const request=schema.parse(await readBody(c.request,2048));
   await rate(c.db,'export:'+c.id+':'+c.user,12,600);
   const {doc,row,page,media}=await accepted(c,request);
+  if(request.buildSource&&media.size&&!request.media)fail(400,'Include the reviewed media before generating build files.');
+  const build=request.buildSource?await buildReview(doc,page,c.site.canonical_domain,media,request.buildSource):undefined;
   const prior=doc.live_revision?await revision(c,doc,doc.live_revision):null;
   const before=pageSchema.parse(JSON.parse(prior?.page_json??doc.original));
   const files:Record<string,Uint8Array>={
@@ -63,7 +67,7 @@ export async function reviewPackage(c:SiteContext){
     }
     manifest.push({id:file.id,path,type:file.mime_type,bytes:file.bytes,sha256:file.content_sha256});
   }
-  files['manifest.json']=json({version:1,purpose:'review',publicationAuthorized:false,
+  files['manifest.json']=json({version:1,purpose:'review',publicationAuthorized:false,build,
     domain:c.site.canonical_domain,path:doc.path,kind:page.kind,adapter:doc.adapter,
     revision:row.id,reviewHash:row.review_hash,sourceHash:doc.source_hash,templateHash:doc.template_hash,
     comparison:prior?.id??(page.kind==='existing'?'import':'initial'),media:manifest});
@@ -77,7 +81,7 @@ export async function reviewPackage(c:SiteContext){
       JOIN operational_sites w ON w.id=d.website_id JOIN site_permissions p ON p.website_id=w.id AND p.authorized_host=w.canonical_domain
       WHERE w.business_id=? AND w.id=? AND w.canonical_domain=? AND d.id=? AND d.live_revision IS ?
         AND r.website_id=w.id AND r.document_id=d.id AND r.id=? AND r.review_hash=? AND r.state='accepted')`)
-    .bind(crypto.randomUUID(),c.b,c.user,row.id,JSON.stringify({websiteId:c.id,hash:row.review_hash,attachments:request.media?media.size:0,sha256:zipHash}),
+    .bind(crypto.randomUUID(),c.b,c.user,row.id,JSON.stringify({websiteId:c.id,hash:row.review_hash,attachments:request.media?media.size:0,sha256:zipHash,build}),
       c.b,c.id,c.site.canonical_domain,doc.id,doc.live_revision,row.id,row.review_hash).run();
   if(!saved.meta.changes)fail(409,'This revision has changed. Open the current page before exporting.');
   return new Response(body as BodyInit,{headers:{...safeHeaders,'content-type':'application/zip','x-content-sha256':zipHash,

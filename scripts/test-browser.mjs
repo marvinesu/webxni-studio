@@ -40,6 +40,11 @@ const mf=new Miniflare(convertV4MiniflareOptions({
   serviceBindings:{ASSETS:req=>serve(web,new URL(req.url).pathname)},
   outboundService:request=>{
     const url=new URL(request.url);
+    if(url.origin==='https://caliviewlandscape.com'){
+      if(url.pathname==='/robots.txt')return new Response('User-agent: *\nAllow: /');
+      if(url.pathname==='/')return serve(extra,'/layout.html');
+      return new Response('Missing test page',{status:404});
+    }
     if(url.origin!=='https://'+domain)return new Response('Outbound access disabled',{status:403});
     if(url.pathname==='/robots.txt')return new Response('User-agent: *\nAllow: /\nSitemap: '+url.origin+'/sitemap.xml');
     if(url.pathname==='/sitemap.xml')return new Response('<urlset><url><loc>'+url.origin+'/</loc></url></urlset>',{headers:{'content-type':'application/xml'}});

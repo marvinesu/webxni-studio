@@ -1,5 +1,6 @@
 import {it,expect} from 'vitest';
-import {strFromU8,unzipSync} from 'fflate';
+import {checksum,stageFiles} from '../src/app/build-review';
+import {strFromU8,strToU8,unzipSync,zipSync} from 'fflate';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {mockSite} from './sample-site';
@@ -15,7 +16,7 @@ const template=`<!doctype html><html lang="en"><head><meta charset="UTF-8">
 <img src="/old.png" alt="Project" srcset="/other.png 2x"></picture></section><section><h2>Details</h2><p>Details here.</p>
 <p>Keep <a href="/x/">inline markup</a>.</p></section>
 <form><p>Do not rewrite</p><button>Submit</button></form><script>window.example=true;</script></main></body></html>`;
-function site(){
+function site(page=template){
   const app=mockSite();
   app.sqlite.exec("INSERT INTO site_inventory(website_id,platform) VALUES('caliview-landscape','repository')");
   app.env.SITE_FETCH=async input=>{
@@ -23,7 +24,7 @@ function site(){
     expect(u.hostname).toBe(host);
     if(u.pathname==='/robots.txt')return new Response('User-agent: *\nAllow: /');
     if(u.pathname!=='/')return new Response('',{status:404});
-    return new Response(template,{headers:{'content-type':'text/html'}});
+    return new Response(page,{headers:{'content-type':'text/html'}});
   };
   const call=(body?:unknown,user?:string)=>app.api(base+'editor',user,body);
   return {...app,call};
@@ -80,4 +81,80 @@ it('enables editing after a lossless site check, validates imports again and blo
   sqlite.exec("UPDATE websites SET production_branch='other' WHERE id='caliview-landscape'");
   expect((await api(base+'editor?doc='+data.doc.id)).status).toBe(409);
   expect((await (await call()).json<Directory>()).adapter).toBeNull();
+});
+
+const enc=(s:string)=>new TextEncoder().encode(s);
+const injected='<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/v'+'a'.repeat(45)+'" integrity="sha512-'+'b'.repeat(88)+
+  '" data-cf-beacon=\'{"version":"2024.11.0","token":"'+'c'.repeat(32)+'","r":1,"spa":2}\' crossorigin="anonymous"></script>\n';
+async function approvedSite(source:string,article=false){
+  const {api,call,sqlite,env}=site(source);
+  const id=crypto.randomUUID(),photo=Uint8Array.of(137,80,78,71,13,10,26,10,1,2,3);
+  const sum=await checksum(photo);
+  sqlite.prepare(`INSERT INTO media_assets(id,business_id,website_id,uploaded_by,r2_key,media_type,filename,mime_type,bytes,alt_text,metadata_json,content_sha256)
+    VALUES(?,'caliview','caliview-landscape','user-webxni-admin','private/asset.png','image','private.png','image/png',?,'Project entrance','{}',?)`).run(id,photo.length,sum);
+  env.MEDIA={get:async(key:string)=>{
+    expect(key).toBe('private/asset.png');
+    return {size:photo.length,arrayBuffer:async()=>photo.buffer};
+  }} as unknown as R2Bucket;
+  expect((await call({action:'check-layout'})).status).toBe(200);
+  const {sourceHash}=await (await call({action:'inspect'})).json<Proposed>();
+  const {doc,page}=await (await call(article?{action:'create',title:'Another route',path:'/new/',kind:'new'}:{action:'import',sourceHash})).json<EditorState>();
+  page.hero={src:'asset:'+id,alt:'New image'};
+  page.title='Verified home';
+  page.sections.push({type:'text',heading:'A new section',id:'new-section',body:'Review <script>fiction only</script> & confirm.'});
+  const result=await (await call({action:'save',doc:doc.id,page,parent:null,summary:'Private test build'})).json<EditorState>();
+  const approved={doc:doc.id,revision:result.revision!.id,hash:result.revision!.hash};
+  const expected={...approved,domain:host,path:doc.path};
+  const request=(buildSource:string,media=true)=>api(base+'review-package',undefined,{...approved,buildSource,media});
+  for(const decision of ['review','accepted'])expect((await call({action:'decision',decision,...approved})).status).toBe(200);
+  return {call,request,expected,id,photo,sum,sqlite,page};
+}
+
+it.each([false,true])('reproduces an accepted static route with matching source and media only inside the browser, new page = %s',async fresh=>{
+  const {request,expected,sum,photo,sqlite}=await approvedSite(template.replace('</body>',injected+'</body>'),fresh);
+  const hash=await checksum(enc(template));
+  expect((await request(hash,false)).status).toBe(400);
+  expect((await request('e'.repeat(64))).status).toBe(409);
+  const response=await request(hash);
+  expect(response.status).toBe(200);
+  const zip=await response.arrayBuffer(),source=enc(template).buffer;
+  expect(await checksum(zip)).toBe(response.headers.get('x-content-sha256'));
+  expect(strFromU8(new Uint8Array(zip),true)).not.toMatch(/window\.example|cloudflareinsights|asset\.png|private\.png/);
+  const files=unzipSync(await stageFiles(source,zip,expected));
+  const path='files'+expected.path+'index.html';
+  expect(Object.keys(files).sort()).toEqual(['README.txt',path,'files/studio-media/'+sum+'.png','receipt.json'].sort());
+  const html=strFromU8(files[path]);
+  expect(html).toContain('<title>Verified home</title>');
+  expect(html).toContain('Review &lt;script&gt;fiction only&lt;/script&gt; &amp; confirm.');
+  expect(html).toContain('src="/studio-media/'+sum+'.png"');
+  expect(html).not.toContain('cloudflareinsights');
+  expect(html).not.toContain('private/');
+  expect(files['files/studio-media/'+sum+'.png']).toEqual(photo);
+  if(fresh){
+    expect(html).toContain('https://'+host+'/new/');
+    expect(html).not.toContain('Do not rewrite');
+  }else{
+    expect(html).toContain('<script>window.example=true;</script>');
+    expect(html).toContain('<form><p>Do not rewrite</p>');
+  }
+  expect(JSON.parse(strFromU8(files['receipt.json']))).toMatchObject({publicationAuthorized:false,domain:host,
+    review:expected.hash,template:'/index.html',inputSha256:hash,target:expected.path+'index.html',outputSha256:await checksum(files[path])});
+  await expect(stageFiles(enc(template+' ').buffer,zip,expected)).rejects.toThrow(/match/);
+  await expect(stageFiles(source,zip,{...expected,domain:'different.example'})).rejects.toThrow(/match/);
+  const unpacked=unzipSync(new Uint8Array(zip));
+  const modify=(key:string,bytes:Uint8Array)=>zipSync({...unpacked,[key]:bytes},{level:0}).slice().buffer;
+  await expect(stageFiles(source,modify('assets/'+sum+'.png',enc('changed')),expected)).rejects.toThrow(/media checksum/);
+  const manifest=JSON.parse(strFromU8(unpacked['manifest.json']));
+  manifest.build.output='0'.repeat(64);
+  await expect(stageFiles(source,modify('manifest.json',strToU8(JSON.stringify(manifest))),expected)).rejects.toThrow(/differs/);
+  const row=sqlite.prepare("SELECT details_json FROM audit_events WHERE action='content.export'").get();
+  expect(JSON.parse(String(row!.details_json)).build.input).toBe(hash);
+  expect(sqlite.prepare("SELECT COUNT(*) total FROM site_releases").get()!.total).toBe(0);
+});
+it('refuses other changed HTML and ambiguous or modified edge scripts',async()=>{
+  const hash=await checksum(enc(template));
+  for(const changed of [injected+injected,injected.replace('module','text/javascript'),'<script>other()</script>',' ']){
+    const {request}=await approvedSite(template.replace('</body>',changed+'</body>'));
+    expect((await request(hash)).status).toBe(409);
+  }
 });
