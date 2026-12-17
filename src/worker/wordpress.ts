@@ -9,13 +9,15 @@ import {inScope} from './public-site';
 type Auth={host:string;username:string;password:string};
 type WPRights={pages:boolean;posts:boolean;media:boolean;canPublishPages:boolean;canPublishPosts:boolean;account:number};
 const auth=(login:Auth)=>'Basic '+btoa(Array.from(new TextEncoder().encode(login.username+':'+login.password.replaceAll(' ','')),v=>String.fromCharCode(v)).join(''));
-async function requestWp<T>(c:SiteContext,login:Auth,path:string,options:RequestInit={}) {
+async function requestWp<T>(c:SiteContext,login:Auth,path:string,options:RequestInit={},builder=false) {
   network(c.site);
-  const url=new URL('/wp-json/wp/v2/'+path,'https://'+login.host);
-  if(!inScope(url,c.site.canonical_domain)||url.hostname!==login.host||!url.pathname.startsWith('/wp-json/wp/v2/'))fail(403,'WordPress origin changed');
+  const prefix=builder?'/wp-json/webxni-drafts/v1/':'/wp-json/wp/v2/';
+  const url=new URL(prefix+path,'https://'+login.host);
+  if(!inScope(url,c.site.canonical_domain)||url.hostname!==login.host||!url.pathname.startsWith(prefix))fail(403,'WordPress origin changed');
   const headers=new Headers(options.headers);
   headers.set('authorization',auth(login));
   headers.set('accept','application/json');
+  if(builder)headers.set('x-webxni-builder','1');
   return remote<T>(c.env,'WordPress',url.toString(),{...options,headers},3_000_000);
 }
 export async function connectWordPress(c:SiteContext,login:Auth) {
@@ -43,10 +45,18 @@ export async function wp<T>(c:SiteContext,path:string,options:RequestInit={}) {
   if(!login)fail(409,'Connect WordPress for this website first');
   return requestWp<T>(c,login,path,options);
 }
+export async function builderRequest(c:SiteContext,path:string,options:RequestInit={}){
+  const login=await credential<Auth>(c.env,c.id,'wordpress');
+  if(!login)fail(409,'Connect a dedicated WordPress editor for this website.');
+  const write=options.method==='POST';
+  if(!/^(?:pages\/[1-9]\d{0,8}(?:\/drafts\/[a-f0-9-]{36})?|images\/[1-9]\d{0,8}|library\/[1-9]\d{0,2})$/.test(path)||
+     (write&&!path.includes('/drafts/'))||!['GET','POST'].includes(options.method||'GET'))fail(400,'Unknown draft operation.');
+  return {origin:'https://'+login.host,data:await requestWp<unknown>(c,login,path,options,true)};
+}
 export const wpType=z.enum(['pages','posts']);
 const text=z.object({raw:z.string().optional(),rendered:z.string().optional()});
 export const wpRecord=z.object({
-  id:z.number().int().positive(),slug:z.string(),status:z.string(),modified_gmt:z.string(),title:text,
+  webxni_elementor:z.boolean().optional(),id:z.number().int().positive(),slug:z.string(),status:z.string(),modified_gmt:z.string(),title:text,
   link:z.string(),content:text.optional(),excerpt:text.optional(),featured_media:z.number().optional(),
   template:z.string().optional(),permalink_template:z.string().optional(),generated_slug:z.string().optional(),type:z.string().optional(),password:z.string().optional(),
 });
@@ -62,13 +72,15 @@ export async function wpList(c:SiteContext){
   await wpRights(c,type);
   const page=z.coerce.number().int().positive().max(500).parse(c.url.searchParams.get('page')??1);
   await rate(c.db,'wp:'+c.user+':'+c.id,30);
-  const items=z.array(wpRecord).parse(await wp(c,type+'?context=edit&status=publish,draft&per_page=40&page='+page+'&_fields=id,link,slug,status,modified_gmt,title,password'));
+  const items=z.array(wpRecord).parse(await wp(c,type+'?context=edit&status=publish,draft&per_page=40&page='+page+'&_fields=id,link,slug,status,modified_gmt,title,password,webxni_elementor'));
   return respond({items:items.filter(i=>!i.password&&inScope(new URL(i.link),c.site.canonical_domain)).map(i=>({
-    id:i.id,slug:i.slug,status:i.status,title:i.title.raw??'',url:new URL(i.link).origin+new URL(i.link).pathname,modified:i.modified_gmt})),page,more:items.length===40});
+    id:i.id,slug:i.slug,status:i.status,builder:i.webxni_elementor||false,title:i.title.raw??'',url:new URL(i.link).origin+new URL(i.link).pathname,modified:i.modified_gmt})),page,more:items.length===40});
 }
 export async function wpPage(c:SiteContext,type:'pages'|'posts',postId:number){
   await wpRights(c,type);
-  const post=wpRecord.parse(await wp(c,type+'/'+postId+'?context=edit&_fields=id,link,slug,status,modified_gmt,title,content,excerpt,template,featured_media,type,password,permalink_template,generated_slug'));
+  const post=wpRecord.parse(await wp(c,type+'/'+postId+'?context=edit&_fields=id,link,slug,status,modified_gmt,title,content,excerpt,webxni_elementor,template,featured_media,type,password,permalink_template,generated_slug'));
+  if(post.webxni_elementor||/data-elementor-type\s*=\s*["']wp-(?:page|post)["']/i.test(post.content?.rendered??''))
+    fail(409,'This document uses Elementor. Use Elementor drafts for supported pages or open the native editor.');
   if(!['draft','publish'].includes(post.status)||post.password||!inScope(new URL(post.link),c.site.canonical_domain)||post.id!==postId||post.content?.raw===undefined||post.title.raw===undefined||post.excerpt?.raw===undefined||
      post.type!==type.slice(0,-1))
     fail(409,'Only unprotected site posts and pages with readable source can be imported.');

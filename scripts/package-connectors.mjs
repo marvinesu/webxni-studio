@@ -18,3 +18,6 @@ pack('webxni-worker',{'schema.sql':source('cloudflare/schema.sql'),'README.md':s
   'runtime.mjs':source('cloudflare/runtime.mjs'),'visitor-source.mjs':Buffer.from('export default '+JSON.stringify(js.toString())+';\n')});
 const clarity=['package.json','package-lock.json','README.md','review.mjs','summary.mjs','review.test.mjs','Start-Windows.cmd','start.sh'];
 pack('webxni-clarity',Object.fromEntries(clarity.map(f=>['webxni-clarity/'+f,source('clarity/'+f)])));
+const builder='webxni-elementor-drafts/';
+pack('webxni-elementor-drafts',Object.fromEntries(['webxni-elementor-drafts.php','fields.php','drafts.php']
+  .map(file=>[builder+file,source('wordpress/'+builder+file)])));

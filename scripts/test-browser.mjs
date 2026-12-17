@@ -1,6 +1,7 @@
 // Disposable, local-only Studio. No Cloudflare login, developer database or
 // provider keys. Serve the app over an ephemeral loopback port.
 import {build} from 'esbuild';
+import {builderFixture} from './elementor-fixture.mjs';
 import {build as viteBuild} from 'vite';
 import react from '@vitejs/plugin-react';
 import {Miniflare,convertV4MiniflareOptions,Response} from 'miniflare';
@@ -20,12 +21,19 @@ const tmp=mkdtempSync(resolve('artifacts/disposable-'));
 const extra=join(tmp,'demo');
 const web=join(tmp,'app');
 await build({entryPoints:['scripts/browser-fixtures.mjs'],bundle:true,platform:'node',format:'esm',outfile:join(tmp,'seed.mjs')});
-const {seed,seedPortfolio,seedPriorities,createDemo,domain}=await import(pathToFileURL(join(tmp,'seed.mjs')).href);
+const {seed,seedPortfolio,seedPriorities,seedBuilder,createDemo,domain}=await import(pathToFileURL(join(tmp,'seed.mjs')).href);
 createDemo(extra);
 const dist=resolve(process.env.WEBXNI_PILOT_DIST||extra);
 if(!existsSync(join(dist,'studio-build.json')))throw Error('Provide the pilot build directory with its release marker.');
 await viteBuild({configFile:false,mode:'settings-test',envFile:false,plugins:[react()],logLevel:'error',build:{outDir:web}});
-const worker=await build({entryPoints:['src/worker/index.ts'],bundle:true,platform:'browser',format:'esm',target:'es2022',write:false});
+// Only test the draft write against the synthetic provider. No runtime
+// flag or request header can supply this transport on a deployed Worker.
+const entry=`import app from './src/worker/index.ts';
+export default {fetch(request,env){
+  const test=env.APP_ENV==='test'&&new URL(request.url).pathname.startsWith('/api/businesses/daniels/websites/wp-builder-example/studio/');
+  return app.fetch(request,test?{...env,PROVIDER_FETCH:(url,init)=>fetch(url,init)}:env);
+}};`;
+const worker=await build({stdin:{contents:entry,resolveDir:process.cwd(),loader:'ts'},bundle:true,platform:'browser',format:'esm',target:'es2022',write:false});
 const types={'.html':'text/html; charset=utf-8','.js':'text/javascript','.css':'text/css','.woff2':'font/woff2','.zip':'application/zip',
   '.json':'application/json','.png':'image/png','.jpg':'image/jpeg','.md':'text/markdown'};
 function serve(root,key){
@@ -43,6 +51,7 @@ const mf=new Miniflare(convertV4MiniflareOptions({
     if(url.href==='https://api.anthropic.com/v1/models/claude-fixture'&&request.method==='GET'&&
         request.headers.get('x-api-key')==='example-private-model-test-value')
       return Response.json({id:'claude-fixture'});
+    if(url.origin==='https://builder.example.org')return builderFixture(request);
     if(url.origin==='https://priorities.example.org'){
       if(url.pathname==='/robots.txt')return new Response('User-agent: *\nAllow: /');
       if(url.pathname==='/')return new Response(
@@ -72,6 +81,7 @@ try{
   console.log('Disposable Studio ready · '+(dist===extra?'fictional layout':'caller-supplied build'));
   for(const test of pending){
     if(test==='priorities')await seedPriorities(mf);
+    if(test==='elementor')await seedBuilder(mf);
     const started=Date.now();
     const code=await new Promise((ok,fail)=>{
       const child=spawn(process.execPath,['tests/'+test+'.e2e.mjs'],{stdio:'inherit',

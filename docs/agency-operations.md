@@ -56,6 +56,10 @@ The optional `page.phoneLinks` in the audit API covers up to 128 telephone ancho
 
 A number swap may be intentional. A rendered layout, a working phone service and a completed call each need separate evidence. After an approved correction, repeat the audit and inspect the rendered controls. Compare verified call receipts in matching periods only if the site has an authorized call source.
 
+## Prepare a WordPress builder edit
+
+Use the [Elementor draft workflow](elementor-drafts.md) for supported published pages. A human editor selects an exact widget and saves a proposal with a reason. A reviewer can dismiss it. An owner can authorize a single unpublished copy and recheck the receipt after a timeout. The original remains online. Use the native editor for shared templates, unsupported fields and any separately authorized live changes.
+
 ## Restore a deleted static site
 
 Open [Deleted websites](https://studio.webxni.com/?tab=deleted) and select the intended record. For eligible verified public GitHub repositories, Studio checks the pinned commit and public tree, up to 36 static files and 4 MB. A private R2 archive and checksum manifest are retained. Review the sandboxed preview without forms, scripts or outbound requests. Treat the downloaded ZIP as untrusted source material.
@@ -64,4 +68,4 @@ The owner must confirm the domain to restore. Studio verifies the archive and de
 
 ## Upgrade checks
 
-Apply migrations in order through 0034, with a recovery point for each environment. Keep the private production inbox bindings intact. Verify device and role boundaries in preview and compare deployment hashes before promoting. Run `npm run test:browser -- agency recovery public-posts article-review` and the [full test plan](testing.md). Run `node --test integrations/clarity/review.test.mjs` for the local report filter. An optional `node review.mjs --check` in the installed helper verifies the server handshake without interactive login. Neither a handshake nor a fixture proves a live integration.
+Apply migrations in order through 0035, with a recovery point for each environment. Keep the private production inbox bindings intact. Verify device and role boundaries in preview and compare deployment hashes before promoting. Run `npm run test:browser -- agency recovery public-posts article-review` and the [full test plan](testing.md). Run `node --test integrations/clarity/review.test.mjs` for the local report filter. An optional `node review.mjs --check` in the installed helper verifies the server handshake without interactive login. Neither a handshake nor a fixture proves a live integration.

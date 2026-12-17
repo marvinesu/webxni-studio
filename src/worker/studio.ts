@@ -24,6 +24,7 @@ import { connections } from './connections';
 import {registryLookup} from './registry';
 import { measurementRoute } from './measurements';
 import {reviewPosts} from './public-posts';
+import {elementor} from './elementor';
 import {wpList} from './wordpress';
 import type {Env} from './router';
 import {active, context, operations, portfolio} from './sites';
@@ -81,6 +82,7 @@ export async function studio(request:Request,env:Env,session:Session,match:RegEx
   if(action.startsWith('build/')&&request.method==='GET')return buildFile(c,action);
   if(action==='editor') return content(c);
   if(action==='measurements')return measurementRoute(c);
+  if(action==='elementor')return elementor(c);
   if(action==='wordpress-public'&&request.method==='POST')return reviewPosts(c);
   if(action==='wordpress'&&request.method==='GET')return wpList(c);
   fail(404,'Unknown website action');

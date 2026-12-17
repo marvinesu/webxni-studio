@@ -15,7 +15,7 @@ This runbook describes the protected deployments as of 17 December 2026. The [li
 | External inbox bindings | None | Explicit verified set required |
 | Public publication | Disabled | Subject to adapter, target, approval and owner gates |
 
-Use the additive sequence `0001` through `0034`. Check the last applied name on each database separately. See [agency operations](agency-operations.md) for new permissions, Clarity, public WordPress checks, history and restoration. Production was exported before promotion, restored to a separate SQLite database and checked for integrity and migration compatibility. Retain secure backups and Cloudflare recovery timestamps outside the repository. A Worker rollback does not roll back D1, R2 or third-party actions.
+Use the additive sequence `0001` through `0035`. Check the last applied name on each database separately. See [agency operations](agency-operations.md) for new permissions, Clarity, public WordPress checks, history and restoration. Production was exported before promotion, restored to a separate SQLite database and checked for integrity and migration compatibility. Retain secure backups and Cloudflare recovery timestamps outside the repository. A Worker rollback does not roll back D1, R2 or third-party actions.
 
 ### Identity and encryption
 
@@ -85,5 +85,7 @@ The payload in `src/worker/intake.ts` requires affirmative consent. Forms requir
 | Analytics | Search Console and GA4 use read-only grants, reporting periods of 7, 28 and 90 days and capped breakdowns. Clarity exports cover 24–72 hours with a ten-request daily guard per token. Browser reports are controlled lab measurements. Keep provider definitions distinct. |
 | Public changes | WordPress media may become public on upload. A branch on a public repository exposes files before merge. A live Worker connector adds a local D1 read to routed requests. Hostinger maintenance affects visitors. Seek separate informed approval before each action. |
 | Privacy | Keep lead data, service credentials, model prompts, artifacts, provider exports and backups private. Review retention and offboarding per client. Trash is recoverable and does not erase historical data or terminate a hosting contract. |
+
+For sites using a page builder, verify the [optional Elementor draft connector](elementor-drafts.md) with a dedicated editor on each approved WordPress installation. The local Docker configuration tests separate drafts. Each customer connection and real page still needs verification.
 
 Review the [Worker integration](../integrations/cloudflare/README.md) before pairing. Public settings are stored on each site. Disconnecting Studio does not remove a previously applied policy. Return the site to its intended state, verify public responses and consent behavior, then detach and rotate the key. Each customer repository or WordPress host remains the recovery authority for its own deployment.

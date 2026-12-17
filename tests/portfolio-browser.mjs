@@ -17,11 +17,12 @@ export async function usePortfolio(suite,fn){
   });
   page.setDefaultTimeout(7200);
   const button=name=>page.getByRole('button',{name,exact:true});
-  async function screens(label){
+  async function screens(label,anchor){
     await page.evaluate(()=>document.fonts.ready);
     for(const width of [1440,915,390,320]){
       await page.setViewportSize({width,height:985});
       await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done()))));
+      if(anchor)await anchor.evaluate(n=>n.scrollIntoView({block:'start'}));
       await page.screenshot({path:'artifacts/'+suite+'-'+label+'-'+width+'.png'});
       const overflow=await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth);
       if(overflow)console.log(await page.evaluate(()=>Array.from(document.querySelectorAll('body *'))

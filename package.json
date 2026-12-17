@@ -30,6 +30,8 @@
     "deploy:production": "npm run build -- --mode production && cf deploy --mode production --no-provision",
     "pretest:wordpress": "npm run connectors",
     "test:wordpress": "node tests/wordpress/run.mjs",
+    "pretest:elementor": "npm run connectors",
+    "test:elementor": "node tests/wordpress/run.mjs --elementor",
     "audit:browser": "node scripts/browser-audit.mjs",
     "pretest:browser": "npm run connectors",
     "test:browser": "node scripts/test-browser.mjs",
