@@ -20,7 +20,8 @@ try{
       if(body.action==='link')return route.fulfill({json:{empty:body.proof==='gsc-www',daily:body.daily}});
       const gsc=(property,proof)=>({property,provider:'gsc',site:'daniels-main',label:property,proof});
       const matches=body.offset===0?[gsc('sc-domain:danielslockkey.com','gsc-domain'),gsc('https://www.danielslockkey.com/','gsc-www')]:
-        [{site:'daniels-main',property:'properties/101',label:'Test Analytics property with a long account name',provider:'ga4',proof:'ga4'}];
+        [{site:'daniels-main',property:'properties/101',label:'Test Analytics property with a long account name',provider:'ga4',proof:'ga4',
+          web:{observed:'G-TAGTEST001',ids:[width===320?'G-TAGTEST002':'G-TAGTEST001'],check:width===320?'different':'matches'}}];
       return route.fulfill({json:{matches,eligible:2,examined:body.offset?14:12,total:14,next:body.offset?null:12,warnings:[]}});
     });
     const button=name=>page.getByRole('button',{name,exact:true});
@@ -29,8 +30,14 @@ try{
     await button('Review Google matches').click();
     await page.getByText(/14 Analytics properties checked/).waitFor();
     assert(await button('Connect selected (0)').isDisabled());
-    await button('Select unambiguous matches').click();
+    if(width===320)assert(await button('Select unambiguous matches').isDisabled());
+    else await button('Select unambiguous matches').click();
     assert.equal(await page.locator('#match-daniels-main-gsc').inputValue(),'');
+    if(width===320){
+      await page.getByText(/The IDs differ/).waitFor();
+      assert.equal(await page.locator('#match-daniels-main-ga4').inputValue(),'');
+      await page.locator('#match-daniels-main-ga4').selectOption('ga4');
+    }else await page.getByText(/The public tag matches/).waitFor();
     assert(await button('Connect selected (1)').isVisible());
     await page.locator('#match-daniels-main-gsc').selectOption('gsc-www');
     await page.getByLabel(/Refresh the selected reports/).check();

@@ -98,7 +98,9 @@ export function Connections({site,onUpdate}:{site:SiteRow;onUpdate?:()=>void}){
     const usage=summary.usage?.find(r=>r.provider===provider);
     return <div className="wx-note"><span><strong>{record.state}</strong> · {String(record.config.property||record.config.model||site.domain)} · {record.config.model?
       (record.config.shared?'Agency key':'Site key')+(record.config.dailyRuns===null?' · Provider limits only':' · '+record.config.dailyRuns+' calls per day'):time(record.lastSync)}</span>
+      {provider==='ga4'&&!!record.config.measurementIds&&<p>Measurement IDs · {record.config.measurementIds} · {record.config.tagCheck==='matches'?'Public tag matched':record.config.tagCheck==='different'?'Check the different public tag':'Direct tag unconfirmed'}</p>}
       {!!record.config.model&&<p>{usage?usage.today+' requests today · '+usage.calls+' total · '+(usage.input+usage.output).toLocaleString()+' tokens reported · Last request '+time(usage.lastCall):'No requests on this website yet.'}</p>}
+      {!!record.config.model&&!!usage?.unreported&&<p>Requests without complete token counts · {usage.unreported}. Check provider usage for charges.</p>}
       {!!record.config.model&&<a href={'/?site='+site.id+'&tab=agent'}>Open site assistant</a>}
       {record.lastError&&<p className="wx-error">{record.lastError}</p>}{disconnect(provider)}</div>;
   };
@@ -110,7 +112,7 @@ export function Connections({site,onUpdate}:{site:SiteRow;onUpdate?:()=>void}){
     <fieldset disabled={pending||!summary.secure}>
     {platform&&<>
       <h2 className="wx-sub">Administrator connections</h2>
-      {platform.hints&&<p>Studio account <strong>{platform.hints.agency}</strong>. Use this account when authorizing agency services. A verified API key confirms access to a resource, not the account email.</p>}
+      {platform.hints&&<p>Studio account <strong>{platform.hints.agency}</strong>. Use this account when authorizing agency services. An API key verifies access to a resource. Check the account at the provider.</p>}
       <p><a href="/?tab=coverage&section=agency">Manage shared models and account preferences</a></p>
       <Service title="GitHub App" letter="GH" color="#222539" connected={!!platform.github}
         detail="Create branches, check builds and review commits in selected repositories.">
@@ -153,7 +155,7 @@ export function Connections({site,onUpdate}:{site:SiteRow;onUpdate?:()=>void}){
       {platform&&<details className="wx-inset" open={!summary.googleConfigured}>
         <summary>Configure the Google OAuth client for {summary.environment}</summary>
         <ol><li>In <Out href="https://console.cloud.google.com/apis/library">Google Cloud</Out>, enable Search Console API, Google Analytics Admin API and Google Analytics Data API.</li>
-          <li>Configure the consent screen for read-only Analytics and Search Console. Add your account as a test user if needed.</li>
+          <li>Allow email verification, read-only Analytics and read-only Search Console. Add your account as a test user if needed.</li>
           <li>Create a <Out href="https://console.cloud.google.com/auth/clients">Web application client</Out> and use this exact redirect URI.</li></ol>
         <code className="wx-code">{summary.callback}</code>
         <form onSubmit={uploadClient}>
@@ -168,6 +170,9 @@ export function Connections({site,onUpdate}:{site:SiteRow;onUpdate?:()=>void}){
           <button className="wx-btn primary">Save OAuth client</button>
         </form></details>
       </details>}
+      {new URLSearchParams(location.search).get('google')==='account-mismatch'&&
+        <p role="alert" className="wx-error">Google did not confirm your Studio email. No connection was saved or replaced. Choose the verified account shown here.</p>}
+      {summary.expectedGoogle&&<p>{summary.googleIdentity?'Google verified':'Use the same verified email as Studio'} · <strong>{summary.expectedGoogle}</strong></p>}
       {!summary.googleConsent&&new URLSearchParams(location.search).get('google')==='cancelled'&&
         <p className="wx-note">Google authorization was cancelled. You can restart it here.</p>}
       {!summary.googleConfigured&&!platform&&<p>The Studio administrator needs to configure the OAuth client first.</p>}
@@ -177,14 +182,14 @@ export function Connections({site,onUpdate}:{site:SiteRow;onUpdate?:()=>void}){
         location.assign(url);
       },'Opening Google…')}>Continue with Google</button>}
       {summary.googleConsent&&<>
-        <p>Only read access is requested. Metrics are filtered to this domain. Properties are checked before the first sync.</p>
+        <p>Metrics are filtered to this domain. Studio checks property access before importing data.</p>
         <p>Read-only consent is active. Review the exact website matches before importing data.</p>
         <a className="wx-btn primary" href="/?tab=coverage">Match Google properties across websites</a>
         <button className="wx-btn" onClick={()=>void run(async()=>setProperties(await within<GoogleList>(site,'connections',{action:'properties'})),'Available properties loaded')}>Choose properties</button>
         {(['gsc','ga4'] as const).map(p=><div key={p} className="wx-stack">
           <strong>{p==='gsc'?'Search Console':'Google Analytics 4'}</strong>
           {info(p)}
-          {properties&&<form onSubmit={submit(({property})=>({action:'property',provider:p,property}),'Property verified and synchronized')}>
+          {properties&&!standard(p)&&<form onSubmit={submit(({property})=>({action:'property',provider:p,property}),'Property verified and synchronized')}>
             <select aria-label={p+' property'} name="property" required defaultValue=""><option value="">Select property</option>
               {(p==='gsc'?properties.gsc.map(x=>({name:x,id:x})):properties.ga4).map(x=><option key={x.id} value={x.id}>{x.name}{x.name!==x.id?' · '+x.id:''}</option>)}
             </select>

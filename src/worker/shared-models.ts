@@ -43,7 +43,8 @@ async function agencyView(db:D1Database,session:Session){
     WHERE k.provider IN ('anthropic','openai') AND coalesce(json_extract(c.public_config,'$.shared'),0)=0`)
     .bind(session.userId).all<ModelSource>();
   const models=await db.prepare(`SELECT m.provider,m.generation,m.model,m.daily_limit dailyLimit,m.owner_id=? managed,
-    count(u.id) count,coalesce(sum(u.input_tokens),0) input,coalesce(sum(u.output_tokens),0) output,
+    count(u.id) count,count(CASE WHEN u.id IS NOT NULL AND (u.input_tokens IS NULL OR u.output_tokens IS NULL) THEN 1 END) unreported,
+    coalesce(sum(u.input_tokens),0) input,coalesce(sum(u.output_tokens),0) output,
     (SELECT count(*) FROM shared_model_grants g JOIN verified_agency_sites s ON s.id=g.website_id AND s.business_id=g.business_id
        AND s.canonical_domain=g.domain JOIN assistant_profiles p ON p.website_id=s.id AND p.enabled=1
        WHERE g.generation=m.generation AND json_extract(p.config_json,'$.provider')=m.provider

@@ -69,6 +69,7 @@ it('scopes Google reports to the original property and path, ignores Clarity loo
   let googleCalls=0;
   env.PROVIDER_FETCH=async(url,init)=>{
     if(new URL(String(url)).hostname==='oauth2.googleapis.com')return Response.json({access_token:'hidden'});
+    if(new URL(String(url)).pathname.endsWith('/dataStreams'))return Response.json({dataStreams:[{webStreamData:{defaultUri:'https://danielslockkey.com/'}}]});
     const data=JSON.parse(String(init?.body));
     if(String(url).endsWith('/query')){
       expect(data.dimensionFilterGroups[0].filters[0].expression).toBe('^https://(www\\.)?danielslockkey\\.com/([?]|$)');

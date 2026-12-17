@@ -26,6 +26,7 @@ function TaskDetails({site,job,view,go,retry}:{site:SiteRow;job:Job;retry?:()=>v
       <span className={'wx-tag '+(job.state==='completed'?'good':job.state==='failed'?'bad':'warn')}>{job.state}</span></summary>
     <div className="wx-stack">
       {job.error&&<div className="wx-error">{job.error}</div>}
+      {job.kind==='assist'&&job.state==='failed'&&<small>Studio does not retry paid requests automatically. Check provider usage and any saved work before making a new request.</small>}
       {r&&<><strong>{r.summary}</strong>{r.notes&&<p style={{whiteSpace:'pre-wrap'}}>{r.notes}</p>}
         {r.counts&&<div className="wx-actions">{Object.entries(r.counts).map(([name,n])=><span className="wx-tag" key={name}>{name} · {n}</span>)}</div>}
         {r.proposal&&<div className="wx-diff"><strong>{r.proposal.field}</strong><del>{r.proposal.before}</del>
@@ -40,6 +41,7 @@ function TaskDetails({site,job,view,go,retry}:{site:SiteRow;job:Job;retry?:()=>v
           {(job.kind==='media-summary'||r.evidence?.some(e=>e.source==='Media library inventory'))&&<button className="wx-btn" onClick={()=>go('media')}>Open media library</button>}
           {r.auditId&&<button className="wx-btn" onClick={()=>go('insights',{audit:r.auditId})}>Open this audit</button>}
         </div>
+        {job.kind==='assist'&&!r.usage&&<small>Token counts unavailable. Check provider usage for charges.</small>}
         {r.usage&&<small>{r.usage.input} input tokens · {r.usage.output} output tokens</small>}</>}
       {retry&&['failed','retry'].includes(job.state)&&job.attempts<3&&!['assist','draft','suggest'].includes(job.kind)&&
         <button className="wx-btn" onClick={retry}>Retry</button>}
@@ -181,7 +183,7 @@ export function Assistant({site,directory,owner,edit,view,go}:WorkProps){
   const [state,setState]=useState<AgentState>();
   const [error,setError]=useState(''),[message,setMessage]=useState('');
   const [token,setToken]=useState('');
-  const [busy,setBusy]=useState(false);
+  const [busy,setBusy]=useState(false),[generating,setGenerating]=useState(false);
   const [seq,bump]=useState(0);
   async function refresh(){
     setError('');
@@ -190,7 +192,8 @@ export function Assistant({site,directory,owner,edit,view,go}:WorkProps){
   }
   useEffect(()=>{void refresh();},[site.id]);
   async function send(op:object,msg:string){
-    setBusy(true);setError('');setMessage('');
+    const paid='action' in op&&op.action==='run'&&'task' in op&&(op.task as {kind?:string})?.kind==='assist';
+    setBusy(true);setGenerating(paid);setError('');setMessage('');
     try{
       const x=await within<AgentState&Job&{token?:string}>(site,'agent',op);
       if(x.token)setToken(x.token);
@@ -198,8 +201,8 @@ export function Assistant({site,directory,owner,edit,view,go}:WorkProps){
       if(x.state==='failed')setError(x.error||'Task failed. Open the run for details.');
       else setMessage(msg+(x.result?' '+x.result.summary:''));
       if('action' in op&&op.action==='profile')bump(x=>x+1);
-    }catch(e){setError(errorMessage(e));}
-    finally{setBusy(false);}
+    }catch(e){setError(errorMessage(e)+(paid?' Check run history and provider usage before starting another paid request.':''));}
+    finally{setBusy(false);setGenerating(false);}
   }
   function issue(e:FormEvent<HTMLFormElement>){
     e.preventDefault();
@@ -211,7 +214,7 @@ export function Assistant({site,directory,owner,edit,view,go}:WorkProps){
   return <div className="wx wx-stack">
     <div className="wx-line"><div><h2>Site assistant</h2><p>Review findings and prepare drafts. Every publication requires a separate owner decision.</p></div>
       <button className="wx-btn" disabled={busy} onClick={refresh}>Refresh</button></div>
-    <div role="status" className={'wx-feedback '+(error?'error':'')}>{busy?'Working…':error||message}</div>
+    <div role="status" className={'wx-feedback '+(error?'error':'')}>{generating?'Checking the sources and preparing your draft or analysis. The model can take up to 90 seconds.':busy?'Working…':error||message}</div>
     {state&&<fieldset disabled={busy} className="wx-stack">
       <div className="wx-line"><div className="wx-actions">
         <span className={'wx-tag '+(state.profile.enabled?'good':'')}>{state.profile.enabled?'Assistant enabled':'Assistant paused'}</span>

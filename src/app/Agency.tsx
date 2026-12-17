@@ -33,7 +33,8 @@ function ModelControl({data,provider,save}:{data:AgencyInfo;provider:ModelProvid
     {!account&&!direct.length?<p>Verify a dedicated key under Connections in one active website. Return here to share it with selected sites.</p>:
     <div className="wx-stack">
       {account?<><div><strong>{account.model}</strong>
-        <p>{account.count} calls reserved today · {account.input.toLocaleString()} input and {account.output.toLocaleString()} output tokens reported · {account.dailyLimit===null?'Provider limits only':account.dailyLimit+' calls per day'}</p></div>
+        <p>{account.count} calls reserved today · {account.input.toLocaleString()} input and {account.output.toLocaleString()} output tokens reported · {account.dailyLimit===null?'Provider limits only':account.dailyLimit+' calls per day'}</p>
+        {!!account.unreported&&<p className="wx-inset">Requests without complete token counts today · {account.unreported}. Check provider usage for charges.</p>}</div>
         <details className="wx-inset"><summary>Review linked sites and remove access</summary>
           {account.domains.map(t=><div key={t.id} className="wx-line"><a href={'/?site='+t.id+'&tab=agent'}>{t.domain}</a>
             {!!account.managed&&<button className="wx-btn" onClick={()=>confirm('Remove shared '+name[provider]+' from '+t.domain+' and stop model schedules on this website?')&&

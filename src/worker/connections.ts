@@ -1,15 +1,16 @@
 import {z} from 'zod';
 import {accountHints} from './shared-models';
-import {requireAccess,audit,readBody,rate,fail,respond} from './policy';
+import {requireAccess,audit,digest,readBody,rate,fail,respond} from './policy';
 import {network,active,type SiteContext} from './sites';
 import {appScope,remote,modelHeaders,modelOrigin,connect,originFor,type ConnectionRow} from './providers';
 import {credential,forget,saveCredential} from './vault';
+import {importProperty} from './google-match';
 import {googleStart,googleCallback,properties,configSchema,disconnectGoogle} from './google';
 import {appManifest,registerGithub,type AppKey} from './github-app';
 import {hostList,syncHostinger,unplugHostinger,hostingerAvailability} from './hostinger';
 import {linkCloudflare} from './cloudflare';
 import {connectWordPress} from './wordpress';
-import {clarity, insertMeasurements, rangeFor, synchronize} from './measurements';
+import {clarity, insertMeasurements, rangeFor} from './measurements';
 const secret=z.string().trim().min(12).max(6000).regex(/^[\x21-\x7E]+$/);
 const keyBody=z.object({action:z.literal('model'),provider:z.enum(['openai','anthropic']),key:secret,
   model:z.string().trim().regex(/^[A-Za-z0-9_.:-]{2,120}$/),dailyRuns:z.number().int().min(1).max(25)});
@@ -39,20 +40,21 @@ async function summary(c:SiteContext){
   const records=await db.prepare(`SELECT provider,state,public_config,last_error,last_sync FROM site_connections
     WHERE website_id=? AND state!='disconnected'`).bind(id).all<ConnectionRow>();
   const connections=records.results.map(row=>{
-    const {accountId,account,generation,...config}=JSON.parse(row.public_config);
+    const {accountId,account,generation,streamHash,...config}=JSON.parse(row.public_config);
     return {provider:row.provider,state:row.state,config,lastError:row.last_error,lastSync:row.last_sync};
   });
   if(!c.owner)return respond({connections});
   const usage=await db.prepare(`SELECT provider,count(*) calls,max(created_at) lastCall,
+      count(CASE WHEN input_tokens IS NULL OR output_tokens IS NULL THEN 1 END) unreported,
       sum(request_day=date('now')) today,coalesce(sum(input_tokens),0) input,coalesce(sum(output_tokens),0) output
     FROM model_usage WHERE website_id=? GROUP BY provider`).bind(id).all<{provider:string}>();
   const keys=await db.prepare('SELECT provider FROM site_credentials WHERE scope=?').bind(appScope).all<{provider:string}>();
   const configured=keys.results.map(x=>x.provider);
-  const account=await db.prepare("SELECT id,updated_at FROM provider_accounts WHERE actor=? AND provider='google'").bind(user).first<{id:string;updated_at:string}>();
+  const account=await db.prepare("SELECT id,json_extract(metadata,'$.identityHash') verified FROM provider_accounts WHERE actor=? AND provider='google'").bind(user).first<{id:string;verified:string|null}>();
   const github=admin&&configured.includes('github')?await credential<AppKey>(env,appScope,'github'):null;
   const hosts=admin&&configured.includes('hostinger')?await hostList(c):[];
   return respond({connections,usage:usage.results,environment:env.APP_ENV,secure:!!env.VAULT_KEY,googleConfigured:configured.includes('google'),
-    googleConsent:!!account,callback:originFor(env,c.request)+googleCallback,platform:admin?{hosts,hints:await accountHints(db,c.session),
+    googleConsent:!!account,googleIdentity:account?.verified===await digest(c.session.email.trim().toLowerCase()),expectedGoogle:c.session.email,callback:originFor(env,c.request)+googleCallback,platform:admin?{hosts,hints:await accountHints(db,c.session),
       github:github?.slug?'https://github.com/apps/'+github.slug+'/installations/new':null,hostinger:configured.includes('hostinger')}:null});
 }
 export async function connections(c:SiteContext) {
@@ -79,13 +81,7 @@ export async function connections(c:SiteContext) {
       return respond({ga4,gsc});
     }
     case 'property':{
-      network(c.site);
-      const {provider,property}=action;
-      const list=await properties(c,provider==='ga4'?property:undefined,provider==='gsc');
-      if(provider==='gsc'?!list.gsc.includes(property):!list.ga4.some(p=>p.id===property))fail(403,'Property is not authorized for this site');
-      await db.batch([connect(db,id,provider,'pending',{property,accountId:list.accountId}),
-        audit(db,b,user,'google.property','website',id,{provider,property})]);
-      await synchronize(env,c.site,provider,28,user);break;
+      await importProperty(c,action.provider,action.property);break;
     }
     case 'revoke-google':
       await disconnectGoogle(env,user,true);await audit(db,b,user,'google.revoke','website',id).run();break;

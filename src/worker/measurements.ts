@@ -9,8 +9,8 @@ import {latestCloudflare,matchTraffic,refreshCloudflare} from './cloudflare';
 import {digests} from './digests';
 import {z} from 'zod';
 import {audit, digest, fail, rate, requireAccess, respond, readBody} from './policy';
-import {bearer, connect, connection, connectionError, remote} from './providers';
-import {googleToken} from './google';
+import {bearer, connection, connectionError, remote} from './providers';
+import {checkStreams,googleToken} from './google';
 import {credential} from './vault';
 import type {SiteContext, Site} from './sites';
 import type {Env} from './router';
@@ -18,7 +18,7 @@ import {network} from './sites';
 import {inScope} from './public-site';
 
 export type Channel='ga4'|'gsc'|'clarity';
-export type ChannelConfig={accountId?:string;property:string};
+export type ChannelConfig={accountId?:string;property:string;streamHash?:string};
 export type Numbers=Record<string,number>;
 export type Metrics={totals:Numbers;segments:Record<string,string|number>[]};
 const day=86_400_000;
@@ -70,11 +70,17 @@ export async function clarity(env:Env,site:Site,key:string,days:number):Promise<
   return clarityMetrics(response,site.canonical_domain);
 }
 export function insertMeasurements(db:D1Database,id:string,provider:Channel,property:string,days:number,
-  period:{starts:string;ends:string},values:Metrics) {
+  period:{starts:string;ends:string},values:Metrics,expected?:{site:Site;config:string}) {
+  // A sync can outlive a disconnect, a change of domain or a pause. Resolve
+  // a stale identity to NULL inside the transaction so no row can be saved.
+  const subject=expected?`(SELECT w.id FROM operational_sites w JOIN site_permissions p ON p.website_id=w.id
+     AND p.authorized_host=w.canonical_domain JOIN site_connections c ON c.website_id=w.id AND c.provider=?
+     AND c.state!='disconnected' AND c.public_config=? WHERE w.id=? AND w.business_id=? AND w.canonical_domain=?)`:'?';
+  const binding=expected?[provider,expected.config,id,expected.site.business_id,expected.site.canonical_domain]:[id];
   return db.prepare(`INSERT INTO measurement_history(id,website_id,provider,property,period_days,starts,ends,totals,segments)
-     VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(website_id,provider,property,period_days,starts,ends)
+     VALUES(?,${subject},?,?,?,?,?,?,?) ON CONFLICT(website_id,provider,property,period_days,starts,ends)
      DO UPDATE SET totals=excluded.totals,segments=excluded.segments,sync_time=CURRENT_TIMESTAMP`)
-    .bind(crypto.randomUUID(),id,provider,property,days,period.starts,period.ends,JSON.stringify(values.totals),JSON.stringify(values.segments));
+    .bind(crypto.randomUUID(),...binding,provider,property,days,period.starts,period.ends,JSON.stringify(values.totals),JSON.stringify(values.segments));
 }
 export async function synchronize(env:Env,site:Site,provider:Channel|'cloudflare',days:number,actor:string,now=Date.now()) {
   network(site);
@@ -93,15 +99,22 @@ export async function synchronize(env:Env,site:Site,provider:Channel|'cloudflare
     } else {
       if(!accountId)fail(409,'Reconnect Google');
       const token=await googleToken(env,accountId,site);
+      if(provider==='ga4')await checkStreams(env,bearer(token),property,site,row.config.streamHash);
       data=await (provider==='gsc'?searchConsole:analytics)(env,site.canonical_domain,property,token,period);
     }
     const current=await connection<ChannelConfig>(db,site.id,provider);
     if(!current||current.public_config!==row.public_config)fail(409,'Property changed during synchronization');
-    await db.batch([insertMeasurements(db,site.id,provider,property,days,period,data),
-      connect(db,site.id,provider,'connected',row.config,true),
-      audit(db,site.business_id,actor,'metrics.sync','website',site.id,{provider,days,...period,rows:data.segments.length},actor==='scheduler'?'system':'user')]);
+    try{await db.batch([insertMeasurements(db,site.id,provider,property,days,period,data,{site,config:row.public_config}),
+      db.prepare(`UPDATE site_connections SET state='connected',last_error=NULL,last_sync=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP
+        WHERE website_id=? AND provider=? AND public_config=? AND state!='disconnected'`).bind(site.id,provider,row.public_config),
+      audit(db,site.business_id,actor,'metrics.sync','website',site.id,{provider,days,...period,rows:data.segments.length},actor==='scheduler'?'system':'user')]);}
+    catch{
+      const fresh=await connection<ChannelConfig>(db,site.id,provider);
+      if(fresh?.public_config!==row.public_config)fail(409,'Property changed during synchronization');
+      fail(503,'Report was not saved. Check the active website, domain and provider before refreshing.');
+    }
     return data.totals;
-  } catch(e){await connectionError(db,site.id,provider,e);throw e;}
+  } catch(e){await connectionError(db,site.id,provider,e,row.public_config);throw e;}
 }
 interface MeasurementRow{provider:Channel;property:string;starts:string;ends:string;totals:string;segments:string;sync_time:string;period_days:number}
 export async function snapshots(db:D1Database,id:string,days:number,detail=true) {

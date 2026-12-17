@@ -33,6 +33,6 @@ export const errorMessage=(e:unknown)=>e instanceof Error?e.message:'Request fai
 export const time=(v:string|null)=>v?new Date(/Z|[+-]\d\d:\d\d$/.test(v)?v:v.replace(' ','T')+'Z').toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'}):'No sync yet';
 export type Connection={provider:string;state:string;config:Record<string,string|boolean|number|null>;lastSync:string|null;lastError:string|null};
 export type HostingerRow={domain:string;annualDate:string|null;websiteId:string|null;match:'domain'|'alias'|'trash'|null;matchedDomain:string|null;maintenance:string|null;wordpress:number;checkedAt:string};
-export type Summary={connections:Connection[];callback:string;secure:boolean;environment:string;googleConfigured:boolean;googleConsent:boolean;
-  usage?:{provider:string;calls:number;lastCall:string;today:number;input:number;output:number}[];
+export type Summary={connections:Connection[];callback:string;secure:boolean;environment:string;googleConfigured:boolean;googleConsent:boolean;googleIdentity?:boolean;expectedGoogle?:string;
+  usage?:{provider:string;calls:number;lastCall:string;today:number;input:number;output:number;unreported:number}[];
   platform:{hints?:{agency:string;clarity:string};github:string|null;hostinger:boolean;hosts:HostingerRow[]}|null};
