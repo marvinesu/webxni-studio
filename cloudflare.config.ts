@@ -1,3 +1,4 @@
+import { verifiedInboxes } from './scripts/production-inboxes.mjs';
 import { createHash } from 'node:crypto';
 import { bindings, defineConfig, triggers } from 'cf/config';
 import * as entrypoint from './src/worker/index.ts' with { type: 'cf-worker' };
@@ -5,18 +6,15 @@ import * as entrypoint from './src/worker/index.ts' with { type: 'cf-worker' };
 // Only a production build explicitly given the verified D1 source list
 // receives these bindings. Binding names change when the source ID changes.
 function inboxBindings(mode?:string) {
-  if(mode!=='production'||!process.env.WEBXNI_INBOXES)return {};
-  const rows:unknown=JSON.parse(process.env.WEBXNI_INBOXES);
-  if(!Array.isArray(rows)||rows.length>50)throw Error('Check production inbox bindings');
-  const seen=new Set<string>();
-  return Object.fromEntries(rows.map(row=>{
-    if(!row||typeof row.id!=='string'||!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(row.id)||
-      typeof row.name!=='string'||!/^[a-z0-9_-]{1,64}$/.test(row.name)||seen.has(row.id)||
-      ['6cb8bc71-7578-4ed0-97bd-fb14c0202db8','382feecf-e844-455d-9ce7-cc4aee85bf06'].includes(row.id))
-      throw Error('Use separate, verified databases for existing website sources');
-    seen.add(row.id);
-    return ['INBOX_'+createHash('sha256').update(row.id).digest('hex'),bindings.d1({id:row.id,name:row.name})];
-  }));
+  if(mode!=='production')return {};
+  const source=process.env.WEBXNI_INBOXES;
+  // cf deploy delegates to a separate Vite process. Its argv contains
+  // "build", so exclude only our offline npm build, never any cf deploy.
+  if(!source&&process.env.npm_lifecycle_event==='build')return {};
+  const rows=verifiedInboxes(source) as Array<{id:string;name:string}>;
+  return Object.fromEntries(rows.map(row=>[
+    'INBOX_'+createHash('sha256').update(row.id).digest('hex'),bindings.d1({id:row.id,name:row.name})
+  ]));
 }
 
 export default defineConfig((context) => ({
