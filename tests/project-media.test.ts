@@ -1,4 +1,6 @@
 import {it,expect} from 'vitest';
+import {createHash} from 'node:crypto';
+import {strFromU8,unzipSync} from 'fflate';
 import {mockSite,base} from './sample-site';
 import type {EditorState,Proposed} from '../src/shared/documents';
 
@@ -50,4 +52,49 @@ it('keeps descriptions and preview text pinned to a saved revision after a libra
   expect(after.html).toContain(original.description);
   expect(after.html).not.toContain(edit.description);
   expect(after.page).toEqual(version.page);
+});
+
+const sum=(value:Uint8Array)=>createHash('sha256').update(value).digest('hex');
+it('exports only an owner-selected accepted revision, verifies media and refuses stale or incorrect content',async()=>{
+  const {api,env,sqlite}=photoSite();
+  const bytes=new Uint8Array([137,80,78,71,13,10,26,10,51,53,50]);
+  sqlite.prepare('UPDATE media_assets SET content_sha256=?, bytes=? WHERE id=?').run(sum(bytes),bytes.length,id);
+  const call=(data:unknown)=>api(base,undefined,data);
+  const {sourceHash}=await (await call({action:'inspect'})).json<Proposed>();
+  const {page,doc}=await (await call({action:'import',sourceHash})).json<EditorState>();
+  page.hero={src:'asset:'+id,alt:'Fictional project'};
+  const save={action:'save',page,doc:doc.id,parent:null,summary:'Fictional project'};
+  const draft=await (await call(save)).json<EditorState>();
+  const accepted={doc:doc.id,revision:draft.revision!.id,hash:draft.revision!.hash};
+  const download=(media:boolean,user?:string,hash=accepted.hash)=>api(base.replace('editor','review-package'),user,{...accepted,hash,media});
+  expect((await download(false)).status).toBe(409);
+  for(const decision of ['review','accepted'])expect((await call({action:'decision',...accepted,decision,feedback:'Keep this comment private.'})).status).toBe(200);
+  for(const user of ['rev','editor'])expect((await download(true,user)).status).toBe(403);
+  expect((await download(false,undefined,'a'.repeat(64))).status).toBe(409);
+  const without=await download(false);
+  expect(without.status).toBe(200);
+  expect(without.headers.get('cache-control')).toContain('no-store');
+  const binary=new Uint8Array(await without.arrayBuffer());
+  expect(sum(binary)).toBe(without.headers.get('x-content-sha256'));
+  const files=unzipSync(binary);
+  expect(sum(files['review-input.json'])).toBe(accepted.hash);
+  expect(JSON.parse(strFromU8(files['after.json']))).toEqual(draft.page);
+  expect(JSON.parse(strFromU8(files['changes.json']))).toEqual(draft.changes);
+  const manifest=JSON.parse(strFromU8(files['manifest.json']));
+  expect(manifest).toMatchObject({publicationAuthorized:false,reviewHash:accepted.hash,media:[{id,path:null,sha256:sum(bytes)}]});
+  expect(strFromU8(binary,true)).not.toMatch(/Keep this comment|demo\/path|review@example|<script>|Fictional project\.png/);
+  expect((await download(true)).status).toBe(409);
+  let corrupt=true;
+  env.MEDIA={get:async(key:string)=>{
+    expect(key).toBe('demo/path.png');
+    return {size:bytes.length,arrayBuffer:async()=>corrupt?new ArrayBuffer(bytes.length):bytes.buffer};
+  }} as unknown as R2Bucket;
+  expect((await download(true)).status).toBe(409);
+  corrupt=false;
+  const included=unzipSync(new Uint8Array(await (await download(true)).arrayBuffer()));
+  expect(included['assets/'+sum(bytes)+'.png']).toEqual(bytes);
+  await call({...save,parent:accepted.revision,page:{...page,title:'New draft'}});
+  expect((await download(false)).status).toBe(409);
+  expect(sqlite.prepare("SELECT count(*) n FROM audit_events WHERE action='content.export'").get()?.n).toBe(2);
+  expect(sqlite.prepare('SELECT count(*) n FROM site_releases').get()?.n).toBe(0);
 });

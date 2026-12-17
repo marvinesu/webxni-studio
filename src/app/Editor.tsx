@@ -1,8 +1,8 @@
 import {useEffect,useRef,useState} from 'react';
-import {pageSchema,type PageData,type SectionData} from '../shared/astro';
+import {assetIds,pageSchema,type PageData,type SectionData} from '../shared/astro';
 import {changes,type Directory,type EditorState} from '../shared/documents';
 import type {MediaAsset} from '../shared/types';
-import {errorMessage,within,time,type SiteRow} from './live';
+import {endpoint,errorMessage,within,time,type SiteRow} from './live';
 import {BlockForm,Input,Links,Order,Picture,newSection,reorder,types,type Kind} from './Blocks';
 import {library,MediaLibrary} from './Media';
 import {CloseIcon} from './icons';
@@ -56,7 +56,7 @@ export function Editor({site,initial,directory,edit,review,owner,onClose,onRelea
   const [blocks,setBlocks]=useState(directory.blocks);
   const [panel,setPanel]=useState<'Content'|'Sections'|'Review'>(edit?'Content':'Review');
   const [mobile,setMobile]=useState(()=>window.matchMedia('(max-width: 700px)').matches),[showPreview,setShowPreview]=useState(false);
-  const [files,setFiles]=useState(false);
+  const [files,setFiles]=useState(false),[includeFiles,setIncludeFiles]=useState(false);
   const [busy,setBusy]=useState(false),[previewing,setPreviewing]=useState(false);
   const [error,setError]=useState(''),[renderError,setRenderError]=useState('');
   const [message,setMessage]=useState('');
@@ -97,7 +97,7 @@ export function Editor({site,initial,directory,edit,review,owner,onClose,onRelea
   },[page,data.html,dirty,site.id]);
   const patch=(fields:Partial<PageData>)=>{setPage({...page,...fields});setMessage('');};
   const reset=(next:EditorState)=>{
-    setData(next);setPage(next.page);setHtml(next.html);setFeedback('');setSummary('');setRenderError('');setActive('');
+    setIncludeFiles(false);setData(next);setPage(next.page);setHtml(next.html);setFeedback('');setSummary('');setRenderError('');setActive('');
   };
   const guard=()=>!dirty||confirm('Discard the changes that have not been saved?');
   async function run(work:()=>Promise<EditorState>,notice=''){
@@ -112,6 +112,24 @@ export function Editor({site,initial,directory,edit,review,owner,onClose,onRelea
     if(blocks.some(b=>b.label===label)&&!confirm('Update the reusable block named '+label+'?'))return;
     try{const out=await within<Directory>(site,'editor',{action:'block',label,block});setBlocks(out.blocks);setMessage('Reusable block saved');}
     catch(e){setError(errorMessage(e));}
+  }
+  async function exportReview(){
+    if(!rev||busy||dirty||!owner||rev.state!=='accepted'||!current)return;
+    setBusy(true);setError('');setMessage('');
+    try{
+      const response=await fetch(endpoint(site,'review-package'),{method:'POST',redirect:'error',cache:'no-store',
+        headers:{'content-type':'application/json'},
+        body:JSON.stringify({doc:doc.id,revision:rev.id,hash:rev.hash,media:includeFiles})});
+      if(!response.ok)throw Error((await response.json().catch(()=>null))?.error||'Could not download this revision.');
+      const bytes=await response.arrayBuffer();
+      const checksum=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
+      if(response.headers.get('x-content-sha256')!==checksum)throw Error('The archive did not pass verification. Download it again.');
+      const link=document.createElement('a');
+      link.download=site.domain+'-review-'+rev.hash.slice(0,12)+'.zip';
+      link.href=URL.createObjectURL(new Blob([bytes],{type:'application/zip'}));
+      link.click();setTimeout(()=>URL.revokeObjectURL(link.href),60000);
+      setMessage('Review ZIP verified. Keep the download private.');
+    }catch(e){setError(errorMessage(e));}finally{setBusy(false);}
   }
   function addBlock(block:SectionData){
     patch({sections:[...page.sections,block]});setActive(block.id);
@@ -201,6 +219,16 @@ export function Editor({site,initial,directory,edit,review,owner,onClose,onRelea
               </>}
               {owner&&rev.state==='accepted'&&<button className="wx-btn primary" onClick={()=>onRelease(data)}>Review release options</button>}
             </fieldset>}
+            {owner&&current&&!dirty&&rev?.state==='accepted'&&<details className="wx-inset wx-expand" open={portable}>
+              <summary>Private change request</summary>
+              <div className="wx-stack">
+                <p>Download the exact reviewed text, changes and file checksums for repository work. This leaves the public website unchanged.</p>
+                {assetIds(page).size>0&&<label className="wx-tick">
+                  <input type="checkbox" disabled={busy} checked={includeFiles} onChange={e=>setIncludeFiles(e.target.checked)}/>
+                  Include original media · up to 14 MiB</label>}
+                <button className="wx-btn" disabled={busy} onClick={()=>void exportReview()}>Download review ZIP</button>
+              </div>
+            </details>}
             <details className="wx-inset" open><summary>Changes · {differences.length}</summary><Diff rows={differences}/></details>
             <h3>Revision history</h3>
             {edit&&doc.head&&<button disabled={busy||dirty} className="wx-btn" onClick={()=>void send({action:'restore',revision:null,parent:doc.head},'Source restored to a new draft')}>Restore original as draft</button>}

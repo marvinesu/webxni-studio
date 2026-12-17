@@ -106,7 +106,7 @@ export function Releases({site,directory,owner,view,go,selected}:Props){
         {site.platform==='wordpress'?<p>WordPress REST · {directory.adapter?'Connected':'Setup required'}</p>:
           <p>{site.repository||'No verified repository'} · {site.branch} · {site.deployment||'No verified deployment'}</p>}
         {adapter&&!result?.app&&<p>Install the GitHub App for this environment to recheck builds and prepare pull requests.</p>}
-        {result?.adapter==='static'&&<p>Public HTML layout verified for editing and preview. Live publication requires a reviewed build adapter for this repository.</p>}
+        {result?.adapter==='static'&&<p>Public HTML layout verified for editing and preview. An owner can open an accepted revision and download its change request from Review. Live publication requires a reviewed build adapter for this repository.</p>}
         {!result?.adapter&&<p>To release a site, connect WordPress or have its repository adapter verified.</p>}
         {owner&&<div className="wx-actions">
           <button className="wx-btn" onClick={()=>go('connections')}>Connections</button>

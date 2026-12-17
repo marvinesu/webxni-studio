@@ -132,6 +132,12 @@ export async function assets(c:SiteContext,page:PageData){
   if(found.size!==ids.size)fail(409,'A file is missing, archived, or belongs to a different website');
   return found;
 }
+// Keep the byte representation identical for saving, release review and
+// offline verification. Existing revision digests depend on this order.
+export function reviewedInput(doc:Doc,page:PageData,media:Map<string,Asset>){
+  return JSON.stringify([doc.id,doc.path,doc.template_hash,doc.source_hash,doc.adapter==='static'?staticRenderer:renderer,
+    JSON.stringify(page),[...media.values()].map(a=>[a.id,a.content_sha256]).sort()]);
+}
 export const assetName=(asset:Asset)=>asset.content_sha256+'.'+mediaExtension(asset.mime_type);
 export const mediaFolder=(c:SiteContext)=>'/api/businesses/'+c.b+'/media/';
 export function fields(doc:Doc){

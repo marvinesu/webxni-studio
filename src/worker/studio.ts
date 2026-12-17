@@ -1,3 +1,4 @@
+import {reviewPackage} from './review-package';
 import {keywords} from './keywords';
 import {editMediaDetails} from './media';
 import {googlePortfolio} from './google-match';
@@ -58,6 +59,7 @@ export async function studio(request:Request,env:Env,session:Session,match:RegEx
   if(action==='lab')return lab(c);
   if(action==='existing-inbox')return existingInbox(c);
   if(action==='inbox')return intakeSettings(c);
+  if(action==='review-package'&&request.method==='POST')return reviewPackage(c);
   if(action==='release')return releases(c);
   if(action.startsWith('build/')&&request.method==='GET')return buildFile(c,action);
   if(action==='editor') return content(c);

@@ -4,7 +4,7 @@ import {getPage,pilot} from './documents';
 import {z} from 'zod';
 import {pageSchema,publicPath,section,type PageData} from '../shared/astro';
 import {changes,type Evidence,type Decision,type Version} from '../shared/documents';
-import {addDoc,adapterFor,createSource,docView,document,fields,inspect,previewContent,renderer,type Doc} from './documents';
+import {addDoc,adapterFor,createSource,docView,document,fields,inspect,previewContent,reviewedInput,type Doc} from './documents';
 import {audit,digest,fail,rate,readBody,requireAccess,respond,HttpError} from './policy';
 import type {SiteContext} from './sites';
 
@@ -74,8 +74,7 @@ export async function writeRevision(c:SiteContext,d:Doc,data:PageData,parent:str
   description.parse(summary);
   if(new TextEncoder().encode(pageJson).length>230_000)fail(413,'Page is too large for a review');
   const {media}=await previewContent(c,d,page);
-  const hash=await digest(JSON.stringify([d.id,d.path,d.template_hash,d.source_hash,d.adapter==='static'?staticRenderer:renderer,pageJson,
-    [...media.values()].map(a=>[a.id,a.content_sha256]).sort()]));
+  const hash=await digest(reviewedInput(d,page,media));
   const id=crypto.randomUUID();
   const statements=[c.db.prepare(`INSERT INTO content_revisions(id,website_id,document_id,parent_id,author_id,author_type,
     requested_by,summary,review_hash,page_json,evidence_json,restored_from) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`)

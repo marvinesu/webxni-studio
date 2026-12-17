@@ -1,4 +1,5 @@
 import {it,expect} from 'vitest';
+import {strFromU8,unzipSync} from 'fflate';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {mockSite} from './sample-site';
@@ -66,6 +67,12 @@ it('enables editing after a lossless site check, validates imports again and blo
   expect(saved.html).toContain('Event test');
   const approved={doc:data.doc.id,revision:saved.doc.head,hash:saved.revision!.hash};
   for(const decision of ['review','accepted'])expect((await call({action:'decision',decision,...approved})).status).toBe(200);
+  const pack=await api(base+'review-package',undefined,{...approved,media:false});
+  expect(pack.status).toBe(200);
+  const files=unzipSync(new Uint8Array(await pack.arrayBuffer()));
+  expect(strFromU8(files['changes.json'])).toContain('Event test');
+  expect(strFromU8(files['after.json'])).not.toContain('window.example');
+  expect(createHash('sha256').update(files['review-input.json']).digest('hex')).toBe(approved.hash);
   const result=await api(base+'release',undefined,{action:'prepare',...approved,shareFiles:true,confirmDomain:host});
   expect(result.status).toBe(409);
   const create=await (await call({action:'create',title:'Sample page',path:'/example/',kind:'new'})).json<EditorState>();

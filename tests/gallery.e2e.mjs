@@ -1,5 +1,7 @@
 import {chromium} from 'playwright-core';
-import {mkdir} from 'node:fs/promises';
+import {mkdir,readFile} from 'node:fs/promises';
+import {createHash} from 'node:crypto';
+import {unzipSync,strFromU8} from 'fflate';
 import {resolve} from 'node:path';
 import assert from 'node:assert/strict';
 const base=process.env.WEBXNI_PREVIEW_URL||'http://127.0.0.1:3100',dist=process.env.WEBXNI_PILOT_DIST;
@@ -87,6 +89,19 @@ try{
     assert.deepEqual(result.sections.at(-1).images.map(f=>f.alt),[second,first]);
     if(width<850)await button('Edit').click();
     await button('Review').click();
+    await button('Request review').click();
+    await button('Accept this revision').click();
+    await button('Review release options').waitFor();
+    await page.getByText('Private change request').click();
+    await page.getByLabel(/Include original media/).check();
+    const [download]=await Promise.all([page.waitForEvent('download'),button('Download review ZIP').click()]);
+    const files=unzipSync(await readFile(await download.path()));
+    const manifest=JSON.parse(strFromU8(files['manifest.json']));
+    assert.equal(manifest.publicationAuthorized,false);
+    assert.equal(createHash('sha256').update(files['review-input.json']).digest('hex'),manifest.reviewHash);
+    assert.equal(manifest.media.length,2);
+    for(const entry of manifest.media)assert.equal(createHash('sha256').update(files[entry.path]).digest('hex'),entry.sha256);
+    await page.getByText(/Review ZIP verified/).waitFor();
     await button('Restore original as draft').click();
     await page.getByText('Source restored to a new draft').waitFor();
     assert.deepEqual(errors,[]);
