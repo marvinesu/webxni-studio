@@ -9,7 +9,9 @@ import {audit,digest,fail,rate,readBody,requireAccess,respond,HttpError} from '.
 import type {SiteContext} from './sites';
 
 const uuid=z.uuid();
-const source=z.url({protocol:/^https$/}).max(1000);
+const source=z.url({protocol:/^https$/}).max(1000).refine(value=>{
+  const u=new URL(value);return !u.username&&!u.password&&!u.port;
+});
 const selectors={path:publicPath.default('/'),wp:z.object({type:z.enum(['posts','pages']),postId:z.number().int().positive()}).optional()};
 const description=z.string().trim().min(3).max(300);
 const create=z.object({action:z.literal('create'),path:publicPath,title:z.string().trim().min(2).max(150),kind:z.enum(['new','article']),sources:z.array(source).max(15).default([])});
@@ -92,17 +94,23 @@ async function article(c:SiteContext,postId:string){
     WHERE website_id=? AND id=? AND stage='review'`).bind(c.id,postId)
     .first<{title:string;slug:string;research_json:string;content_json:string;updated_at:string}>();
   if(!post)fail(409,'Move the current article to review before preparing a page');
-  const sources=z.array(z.object({url:source})).min(1).max(15).parse(JSON.parse(post.research_json).sources).map(x=>x.url);
-  const content=z.object({body:z.string().trim().min(10).max(90000),metaTitle:z.string().optional(),metaDescription:z.string().optional()}).parse(JSON.parse(post.content_json));
+  const links=z.array(z.object({url:source})).min(1).max(15).safeParse(JSON.parse(post.research_json).sources);
+  if(!links.success)fail(422,'Add one to 15 public HTTPS sources before preparing the article.');
+  const sources=links.data.map(x=>x.url);
+  const article=z.object({body:z.string().trim().min(10).max(100000),metaTitle:z.string().optional(),metaDescription:z.string().optional()}).safeParse(JSON.parse(post.content_json));
+  if(!article.success)fail(422,'Enter the article body before preparing a page. Use at least ten characters.');
+  const content=article.data;
   const path=publicPath.parse('/blog/'+post.slug+'/');
   const prior=await c.db.prepare('SELECT id,origin_data FROM site_documents WHERE website_id=? AND path=?').bind(c.id,path)
     .first<{id:string;origin_data:string}>();
   if(prior&&JSON.parse(prior.origin_data).blogId!==postId)fail(409,'A different page already uses this address');
-  const d=prior?await document(c,prior.id):await addDoc(c,await createSource(c,path,post.title,'article',sources,postId));
   const sections=content.body.split(/\n(?=## )/).map((part,i)=>{
     const match=part.match(/^## (.{1,180})\r?\n([\s\S]*)$/);
     return {id:'article-'+i,type:'text' as const,heading:match?.[1]??'Overview',body:match?.[2]??part};
   });
+  if(!z.array(section).max(42).safeParse(sections).success)
+    fail(422,'Split long text using ## headings. Use up to 42 sections with at most 6,000 characters each.');
+  const d=prior?await document(c,prior.id):await addDoc(c,await createSource(c,path,post.title,'article',sources,postId));
   const page=pageSchema.parse({...JSON.parse(d.original),title:d.adapter==='wordpress'?post.title:content.metaTitle||post.title,headline:post.title,
     description:content.metaDescription||'',sections,sources});
   await writeRevision(c,d,page,d.head_revision,'Article ready for review',{type:'user',id:c.user,requester:c.user,

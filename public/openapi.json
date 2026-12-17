@@ -2160,6 +2160,15 @@
           "verified": {
             "type": "boolean"
           },
+          "sources": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 180,
+              "pattern": "^\\/(?:[a-z0-9][a-z0-9-]*\\/)*$",
+              "description": "A discovered, imported or root public path on this one website. End the path with a slash."
+            }
+          },
           "scopes": {
             "type": "array",
             "items": {
@@ -2198,6 +2207,7 @@
           "path",
           "adapter",
           "verified",
+          "sources",
           "scopes",
           "tools",
           "reviewRequired",
@@ -3227,6 +3237,15 @@
                 "type": "string",
                 "maxLength": 180,
                 "pattern": "^\\/(?:[a-z0-9][a-z0-9-]*\\/)*$"
+              },
+              "sources": {
+                "maxItems": 3,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 180,
+                  "pattern": "^\\/(?:[a-z0-9][a-z0-9-]*\\/)*$"
+                }
               }
             },
             "required": [
@@ -3341,6 +3360,18 @@
                 "maxLength": 180,
                 "pattern": "^\\/(?:[a-z0-9][a-z0-9-]*\\/)*$"
               },
+              "sources": {
+                "maxItems": 3,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 180,
+                  "pattern": "^\\/(?:[a-z0-9][a-z0-9-]*\\/)*$"
+                }
+              },
+              "useHistory": {
+                "type": "boolean"
+              },
               "purpose": {
                 "type": "string",
                 "enum": [
@@ -3381,7 +3412,7 @@
               "prompt"
             ],
             "additionalProperties": false,
-            "description": "Page and event edits require the imported doc UUID and its current parent, including null. Omit both fields for other purposes.",
+            "description": "The site must allow source review. Supply up to three distinct supporting sources from the known public site paths. Set useHistory only to include the latest dated aggregate per report type. Page and event edits require the imported doc UUID and its current parent, including null. Omit both fields for other purposes.",
             "if": {
               "properties": {
                 "purpose": {

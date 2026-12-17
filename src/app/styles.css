@@ -235,7 +235,7 @@ main { min-width: 0; }
 .draft-card footer button { display: flex; align-items: center; color: #5c7079; border: 0; background: none; font-size: 9px; font-weight: 700; }
 .draft-card footer svg { width: 10px; }
 .column-empty { display: grid; place-items: center; min-height: 120px; color: #9da8ac; border: 1px dashed #cfd7da; border-radius: 8px; font-size: 9px; }
-.blog-editor { margin-bottom: 20px; }.blog-form { grid-template-columns: 1fr 1fr; }.blog-form select { min-height: 37px; }.blog-form .blog-research { min-height: 140px; }.blog-form .blog-body { min-height: 260px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.blog-editor { margin-bottom: 20px; }.blog-editor .editor-actions { flex-wrap: wrap; }.blog-form { grid-template-columns: 1fr 1fr; }.blog-form select { min-height: 37px; }.blog-form .blog-research { min-height: 140px; }.blog-form .blog-body { min-height: 260px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 
 .table-wrap { overflow-x: auto; padding: 0 22px 10px; }
 table { width: 100%; border-collapse: collapse; font-size: 10px; }

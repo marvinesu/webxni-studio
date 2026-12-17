@@ -708,7 +708,7 @@ function MediaSection({ business, websites }: { business: Business; websites: Wo
   </>;
 }
 
-export function BlogSection({ workspace, prepare, readOnly=false }: { workspace: Workspace; readOnly?:boolean; prepare?:(id:string)=>void }) {
+export function BlogSection({ workspace, prepare, readOnly=false, selected }: { workspace: Workspace; selected?:string; readOnly?:boolean; prepare?:(id:string)=>void }) {
   const stages: BlogStage[] = ['idea', 'research', 'draft', 'review'];
   const blank = () => ({
     websiteId: workspace.websites[0]?.id ?? '', title: '', slug: '', stage: 'idea' as BlogStage,
@@ -729,6 +729,12 @@ export function BlogSection({ workspace, prepare, readOnly=false }: { workspace:
     setMessage('');
     setError('');
   }, [workspace.business.id]);
+
+  useEffect(()=>{
+    if(!selected)return;
+    const article=workspace.drafts.find(item=>item.id===selected);
+    if(article)openPost(article);
+  },[workspace.business.id,selected]);
 
   function scrollToEditor() {
     window.setTimeout(() => document.getElementById('blog-editor')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 0);
@@ -757,6 +763,7 @@ export function BlogSection({ workspace, prepare, readOnly=false }: { workspace:
   }
 
   function update<K extends keyof typeof form>(key: K, value: (typeof form)[K]) {
+    setMessage('');
     setForm((current) => ({ ...current, [key]: value }));
   }
 
@@ -787,6 +794,7 @@ export function BlogSection({ workspace, prepare, readOnly=false }: { workspace:
   }
 
   return <><PageHeader eyebrow="Research to publication" title="Blog workspace" description="Turn real customer questions into useful, verified content without inventing business claims." action={!readOnly&&<button className="primary-button" onClick={openNew}><SparkIcon /> Research a topic</button>} />
+    {selected&&!posts.some(item=>item.id===selected)&&<div role="status" className="wx wx-note">This article is no longer in this site's draft queue.</div>}
     <div className="blog-board">{stages.map((stage) => <section className="blog-column" key={stage}><header><span>{stage}</span><small>{posts.filter((draft) => draft.stage === stage).length}</small></header>
       {posts.filter((draft) => draft.stage === stage).map((draft) => <article className="draft-card" key={draft.id}><span className="draft-type">{draft.websiteName}</span><strong>{draft.title}</strong><p>{draft.brief.primaryKeyword || 'SEO brief ready to complete'} · {draft.research.sources.length} sources</p><footer><span>{draft.updatedAt}</span><button onClick={() => openPost(draft)}>Open <ChevronIcon /></button></footer>{stage==='review'&&prepare&&<button className="wx-btn" onClick={()=>prepare(draft.id)}>Prepare page for review</button>}</article>)}
       {posts.filter((draft) => draft.stage === stage).length === 0 && <div className="column-empty">No articles here</div>}
@@ -797,7 +805,7 @@ export function BlogSection({ workspace, prepare, readOnly=false }: { workspace:
       <h3>Sources</h3><p style={{whiteSpace:'pre-wrap'}}>{form.sources||'No sources saved'}</p></section>}
     {!readOnly&&editingId && <section className="panel website-editor blog-editor" id="blog-editor">
       <div className="editor-heading"><div><h2>{editingId === 'new' ? 'Research a new topic' : 'Edit blog draft'}</h2><p>Research, SEO brief and article content stay isolated to {workspace.business.name}.</p></div><button className="secondary-button" type="button" onClick={() => setEditingId(null)}>Close</button></div>
-      <div className="editor-notice"><strong>Draft only</strong><span>{prepare?'Add HTTPS sources and move the article to Review. Save it, then prepare a page from its review card.':'Save the research and copy here. Connect the website adapter to prepare a reviewed release.'}</span></div>
+      <div className="editor-notice"><strong>Draft only</strong><span>{prepare?'Add up to 15 public HTTPS sources. Use ## headings for sections of up to 6,000 characters each. Move to Review and save before preparing the page.':'Save the research and copy here. Connect the website adapter to prepare a reviewed release.'}</span></div>
       <form className="editor-form blog-form" onSubmit={save}>
         <label><span>Website</span><select value={form.websiteId} onChange={(event) => update('websiteId', event.target.value)} required>{workspace.websites.map((site) => <option key={site.id} value={site.id}>{site.name}</option>)}</select></label>
         <label><span>Stage</span><select value={form.stage} onChange={(event) => update('stage', event.target.value as BlogStage)}>{stages.map((stage) => <option key={stage} value={stage}>{stage}</option>)}</select></label>
@@ -814,7 +822,11 @@ export function BlogSection({ workspace, prepare, readOnly=false }: { workspace:
         <label><span>Meta description</span><textarea value={form.metaDescription} onChange={(event) => update('metaDescription', event.target.value)} maxLength={320} /></label>
         {error && <div className="editor-error" role="alert">{error}</div>}
         {message && <div className="editor-success" role="status"><CheckIcon/><div><strong>Saved safely</strong><span>{message}</span></div></div>}
-        <div className="editor-actions"><button className="secondary-button" type="button" onClick={() => setEditingId(null)}>Cancel</button><button className="primary-button" disabled={saving}>{saving ? 'Saving…' : 'Save draft'}</button></div>
+        <div className="editor-actions">
+          <button className="secondary-button" type="button" onClick={() => setEditingId(null)}>Cancel</button>
+          {message&&prepare&&form.stage==='review'&&editingId!=='new'&&<button className="secondary-button" type="button" onClick={()=>prepare(editingId)}>Prepare saved article</button>}
+          <button className="primary-button" disabled={saving}>{saving ? 'Saving…' : 'Save draft'}</button>
+        </div>
       </form>
     </section>}
   </>;

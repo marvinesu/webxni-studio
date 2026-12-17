@@ -1,5 +1,5 @@
 import {parse,type DefaultTreeAdapterMap} from 'parse5';
-import {allowedAuditPath,checksFor,labFindings} from './lab';
+import {allowedAuditPath,checksFor,labFindings,publicTaskPath} from './lab';
 import type {Finding,Snapshot,CrawlSample,SiteAudit} from '../shared/audits';
 import {boundedText,inScope,publicGet,robotsFor,robotsPolicy,sitemapCandidates,sitemapXml,mapPath} from './public-site';
 import {network,type Site} from './sites';
@@ -70,20 +70,30 @@ function analyze(html:string,url:URL,domain:string){
     contactLink,serviceLink,locationLink},links:[...links],sampleText:text.slice(0,4500)};
 }
 
-export async function publicEvidence(env:Env,site:Site,path:string) {
+export async function publicEvidence(env:Env,site:Site,path:string,policy?:Awaited<ReturnType<typeof robotsFor>>,pinPath=false) {
   network(site);
   const fetcher=env.SITE_FETCH??fetch,host=site.canonical_domain;
-  const robots=await robotsFor(fetcher,host);
+  const robots=policy??await robotsFor(fetcher,host);
   const url=new URL('https://'+host+allowedAuditPath(path));
   if(!robots.allows(path))fail(403,'This URL is excluded by the site crawl policy');
   const start=Date.now();
-  const {response,finalUrl,redirects}=await publicGet(fetcher,url,host,'text/html','page',robots.allows);
+  const allowed=(v:string)=>robots.allows(v)&&publicTaskPath(v)&&(!pinPath||v===path);
+  const {response,finalUrl,redirects}=await publicGet(fetcher,url,host,'text/html','page',allowed);
+  if(!allowed(finalUrl.pathname+finalUrl.search))fail(403,'Discover the final public URL before preparing a change.');
   const ms=Date.now()-start;
   if(!response.ok||!response.headers.get('content-type')?.includes('text/html'))fail(502,'Public HTML unavailable. HTTP '+response.status);
   const html=await boundedText(response);
   const parsed=analyze(html,finalUrl,host);
   return {robots,url:finalUrl,redirects:redirects.length,status:response.status,ms,bytes:new TextEncoder().encode(html).length,
     noindex:/\b(noindex|none)\b/i.test(response.headers.get('x-robots-tag')??''),...parsed};
+}
+// Only the caller's site and pre-authorized paths. A redirect must preserve
+// that path (including for the www alias). One robots read covers this task.
+export async function sourceReview(env:Env,site:Site,path:string,sources:string[]=[]){
+  const primary=await publicEvidence(env,site,path,undefined,true);
+  const records=[primary];
+  for(const extra of sources)records.push(await publicEvidence(env,site,extra,primary.robots,true));
+  return records;
 }
 export async function observe(env:Env,site:Site,path='/'):Promise<Snapshot>{
   const fetcher=env.SITE_FETCH??fetch,host=site.canonical_domain;

@@ -1,7 +1,7 @@
 import {z} from 'zod';
 import {pageSchema} from '../shared/astro';
 import type {Job,JobResult} from '../shared/tasks';
-import {auditPage,latestAudit,publicEvidence} from './audit-site';
+import {auditPage,latestAudit,sourceReview} from './audit-site';
 import {assertJob,checkTool,type Agent,type JobRow,type Task,task} from './agent-policy';
 import {assist,localSummary} from './brain';
 import {document} from './documents';
@@ -43,11 +43,13 @@ async function execute(env:Env,job:JobRow):Promise<JobResult>{
         url:a.page.url,evidence:a.findings.map(f=>({source:f.source,url:f.url,observation:f.evidence})),suggestions:a.findings.map(f=>f.change)};
     }
     case 'research':{
-      const evidence=await publicEvidence(env,site,op.path);
-      const url=evidence.url.origin+evidence.url.pathname;
-      return {summary:'Source review · '+evidence.stats.title,notes:evidence.stats.description,url,
-        evidence:[{source:'Public HTML',url,observation:evidence.stats.headline+' · '+evidence.stats.words+' words in the extracted body'}],
-        suggestions:evidence.links.slice(0,8).map(x=>'Check supporting page '+x)};
+      const sources=await sourceReview(env,site,op.path,op.sources);
+      const [primary]=sources;
+      const evidence=sources.map(s=>({source:'Public HTML',url:s.url.origin+s.url.pathname,
+        observation:s.stats.headline+' · '+s.stats.words+' words in the extracted body · '+s.stats.description}));
+      const next=[...new Set(sources.flatMap(s=>s.links))].filter(x=>!sources.some(s=>s.url.pathname===x));
+      return {summary:'Source review · '+primary.stats.title,notes:primary.stats.description,url:evidence[0].url,
+        evidence,suggestions:next.slice(0,8).map(x=>'Check supporting page '+x)};
     }
     case 'sync':{
       const totals=await synchronize(env,site,op.provider,op.days,job.trigger_type==='scheduled'?'scheduler':job.requested_by);

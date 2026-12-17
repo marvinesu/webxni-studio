@@ -21,7 +21,7 @@ const definitions={
   Error:obj({error:str}),
   Page:fromZod(pageSchema),BrowserReport:fromZod(labSchema),HistoricalReport:fromZod(digestSchema),
   Website:obj({id:str,domain:str,name:str,path:optional(path),adapter:optional(choice('astro','static','wordpress')),
-    verified:bool,scopes:list(choice(...scopes)),tools:list(str),reviewRequired:{const:true},expiresAt:int}),
+    verified:bool,sources:list(path),scopes:list(choice(...scopes)),tools:list(str),reviewRequired:{const:true},expiresAt:int}),
   Pages:obj({pages:list(obj({id:uuid,path,title:str,parent:optional(uuid)}))}),
   Document:obj({id:uuid,parent:optional(uuid),page:ref('Page')}),
   Channel:obj({provider:choice('gsc','ga4','clarity'),property:str,starts:str,ends:str,syncTime:str,days:int,totals:counts,
@@ -59,7 +59,7 @@ for(const schema of taskSchema(pageSchema,publicPath).options){
   const withKind=fromZod(schema),body=fromZod(schema.omit({kind:true}));
   if(kind==='draft')withKind.properties.page=body.properties.page=ref('Page');
   if(kind==='assist'){
-    withKind.description='Page and event edits require the imported doc UUID and its current parent, including null. Omit both fields for other purposes.';
+    withKind.description='The site must allow source review. Supply up to three distinct supporting sources from the known public site paths. Set useHistory only to include the latest dated aggregate per report type. Page and event edits require the imported doc UUID and its current parent, including null. Omit both fields for other purposes.';
     withKind.if={properties:{purpose:{enum:['page','event']}}};
     withKind.then={required:['doc','parent']};
     withKind.else={not:{anyOf:[{required:['parent']},{required:['doc']}]}};

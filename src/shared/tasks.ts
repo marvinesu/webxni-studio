@@ -11,7 +11,7 @@ export type JobResult={
 export type Job={id:string;kind:JobKind;state:string;trigger:string;requestedBy:string;agentId:string|null;
   attempts:number;nextAttempt:number;createdAt:string;finishedAt:string|null;error:string|null;result:JobResult|null;
   history?:{number:number;started:string;ended:string|null;error:string|null}[]};
-export type Schedule={id:string;kind:JobKind;intervalHours:number;enabled:number;nextRun:number;options:Record<string,string|number>};
+export type Schedule={id:string;kind:JobKind;intervalHours:number;enabled:number;nextRun:number;options:Record<string,string|number|boolean|string[]>};
 export type Profile={facts:string;voice:string;restrictions:string;provider:'openai'|'anthropic'|'none';
   tools:JobKind[];enabled:boolean};
-export type AgentState={keys:AccessKey[];jobs:Job[];schedules:Schedule[];profile:Profile};
+export type AgentState={sources?:string[];keys:AccessKey[];jobs:Job[];schedules:Schedule[];profile:Profile};

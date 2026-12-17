@@ -68,6 +68,7 @@ export async function checkTool(db:D1Database,site:Site,op:Task,agent?:Agent|nul
     requireAccess(config.enabled&&config.tools.includes(op.kind),'This task is disabled in site settings');
     if(op.kind==='suggest'&&op.doc)requireAccess(config.tools.includes('draft'),'Page drafts are disabled in site settings');
     if(op.kind==='assist'){
+      requireAccess(config.tools.includes('research'),'Source review is disabled in site settings');
       if(config.provider==='none')fail(409,'Choose and connect an AI provider first.');
       if(op.purpose==='leads')requireAccess(config.tools.includes('lead-summary'),'Lead summaries are disabled in site settings');
       if(op.purpose==='media')requireAccess(config.tools.includes('media-summary'),'Media inventory is disabled in site settings');
@@ -76,6 +77,10 @@ export async function checkTool(db:D1Database,site:Site,op:Task,agent?:Agent|nul
     }
   }
   if('path'in op)await knownPage(db,site.id,op.path);
+  if('sources' in op&&op.sources?.length){
+    if(new Set([op.path,...op.sources]).size!==op.sources.length+1)fail(400,'Choose distinct supporting pages.');
+    for(const path of op.sources)await knownPage(db,site.id,allowedAuditPath(path));
+  }
 }
 export async function assertJob(db:D1Database,job:JobRow){
   const site=await findSite(db,job.website_id);

@@ -1,5 +1,5 @@
 import {digests} from './digests';
-import {allowedAuditPath,knownPage,lab} from './lab';
+import {allowedAuditPath,knownPage,lab,publicTaskPath} from './lab';
 import {uploadAgentMedia} from './media';
 import {z} from 'zod';
 import {accessIdentity,isLocal} from './access';
@@ -25,6 +25,15 @@ const setup=z.discriminatedUnion('action',[
  z.object({action:z.literal('run'),task}).strict(),
  z.object({action:z.literal('retry'),id:uuid}).strict(),
 ]);
+async function sourcePaths(c:SiteContext){
+  if(!c.site.enabled||!c.site.authorized)return [];
+  const {results}=await c.db.prepare(`SELECT path FROM site_documents WHERE website_id=?
+    UNION SELECT json_extract(j.value,'$.path') FROM
+      (SELECT report FROM discovery_reports WHERE website_id=? AND json_extract(report,'$.domain')=?
+        AND json_extract(report,'$.state') IN ('ready','partial') ORDER BY rowid DESC LIMIT 1) r, json_each(r.report,'$.pages') j
+    ORDER BY path LIMIT 200`).bind(c.id,c.id,c.site.canonical_domain).all<{path:string}>();
+  return [...new Set(['/',...results.map(row=>row.path).filter(publicTaskPath)])];
+}
 async function status(c:SiteContext){
   const {db,id}=c;
   const config=await profile(db,id);
@@ -35,7 +44,7 @@ async function status(c:SiteContext){
     .map(({scopes_json,...entry})=>({...entry,scopes:JSON.parse(scopes_json)})):[];
   const schedules=await db.prepare(`SELECT id,kind,interval_hours intervalHours,enabled,next_run nextRun,options_json
     FROM site_schedules WHERE website_id=? ORDER BY kind`).bind(id).all<{id:string;kind:string;options_json:string}>();
-  return respond({profile:c.owner?config:{...config,facts:'',voice:'',restrictions:''},keys,
+  return respond({sources:c.edit?await sourcePaths(c):[],profile:c.owner?config:{...config,facts:'',voice:'',restrictions:''},keys,
     schedules:schedules.results.map(({options_json,...r})=>({...r,options:c.owner?JSON.parse(options_json):{}})),jobs:jobs.results.map(jobView)});
 }
 
@@ -207,5 +216,6 @@ export async function gateway(request:Request,env:Env) {
   const requestedPath=url.searchParams.get('path');
   if(requestedPath!==null)await knownPage(db,id,allowedAuditPath(requestedPath));
   return respond({id,path:requestedPath,domain:site.canonical_domain,name:site.name,adapter:await adapterFor(c),verified:!!site.authorized,
+    sources:cfg.tools.includes('research')&&JSON.parse(row.scopes_json).includes('research:run')?await sourcePaths(c):[],
     scopes:JSON.parse(row.scopes_json),reviewRequired:true,tools:cfg.tools.filter(x=>x!=='sync'),expiresAt:row.expires_at});
 }

@@ -5,7 +5,7 @@ import {errorMessage,time,within,type SiteRow} from './live';
 import {SparkIcon} from './icons';
 
 export type WorkProps={site:SiteRow;directory:Directory;owner:boolean;edit:boolean;
-  view:(doc:string,revision?:string)=>void;go:(tab:string,params?:{audit?:string})=>void};
+  view:(doc:string,revision?:string)=>void;go:(tab:string,params?:{audit?:string;post?:string})=>void};
 const tools:Record<JobKind,string>={audit:'SEO audit',research:'Source review',assist:'AI request',suggest:'Recommendation',
   draft:'Page draft',sync:'Analytics refresh','media-summary':'Media inventory','lead-summary':'Lead summary'};
 const purposes:Record<string,string>={analysis:'Review content and performance',article:'Write a blog draft',page:'Improve a page',
@@ -35,7 +35,7 @@ function TaskDetails({site,job,view,go,retry}:{site:SiteRow;job:Job;retry?:()=>v
           <p>{ev.observation}</p></div>)}
         <div className="wx-actions">
           {r.doc&&<button className="wx-btn primary" onClick={()=>view(r.doc!,r.revision)}>Compare revision {r.hash?.slice(0,9)}</button>}
-          {r.articleId&&<button className="wx-btn primary" onClick={()=>go('blog')}>Review in Blog</button>}
+          {r.articleId&&<button className="wx-btn primary" onClick={()=>go('blog',{post:r.articleId})}>Review in Blog</button>}
           {r.auditId&&<button className="wx-btn" onClick={()=>go('insights',{audit:r.auditId})}>Open this audit</button>}
         </div>
         {r.usage&&<small>{r.usage.input} input tokens · {r.usage.output} output tokens</small>}</>}
@@ -70,28 +70,33 @@ function ProfileSettings({initial,save}:{initial:Profile;save:(profile:Profile)=
 }
 
 type Action=(op:object,success:string)=>void;
-function TaskForm({directory,owner,config,send}:{directory:Directory;owner:boolean;config:Profile;send:Action}){
+function TaskForm({directory,owner,config,send,paths}:{directory:Directory;owner:boolean;config:Profile;send:Action;paths:string[]}){
   const [kind,setKind]=useState<JobKind>('audit');
   const [purpose,setPurpose]=useState('analysis'),[prompt,setPrompt]=useState(''),[provider,setProvider]=useState('gsc');
   const [path,setPath]=useState('/'),[cycle,setCycle]=useState(0);
+  const [support,setSupport]=useState<string[]>([]),[history,setHistory]=useState(false);
+  const options=paths.filter(v=>v!==path);
+  const sources=support.filter(v=>options.includes(v));
+  const research=sources.length?{sources}:{};
   const pageModel=kind==='assist'&&['page','event'].includes(purpose);
   const schedulable=owner&&!pageModel&&(kind==='sync'||config.enabled&&config.tools.includes(kind));
   const doc=directory.documents.find(x=>x.path===path);
   const interval=schedulable?cycle:0;
   const paid=kind==='assist';
   const feature=purpose==='leads'?'lead-summary':purpose==='media'?'media-summary':pageModel||purpose==='article'?'draft':null;
+  const missingResearch=paid&&!config.tools.includes('research');
   const disabledTool=!!feature&&!config.tools.includes(feature);
   const [days,setDays]=useState(28);
   function run(e:FormEvent){
     e.preventDefault();
-    const task=kind==='sync'?{kind,provider,days}:paid?{kind,purpose,prompt,path,...(pageModel?{doc:doc?.id,parent:doc?.head}:{})}:
-        ['audit','research'].includes(kind)?{kind,path}:{kind};
+    const task=kind==='sync'?{kind,provider,days}:paid?{kind,purpose,prompt,path,...research,...(history?{useHistory:true}:{}),...(pageModel?{doc:doc?.id,parent:doc?.head}:{})}:
+        kind==='research'?{kind,path,...research}:kind==='audit'?{kind,path}:{kind};
     if(interval&&!confirm('Save this as the active '+label(kind)+' schedule for the site? It starts on the next scheduler tick.'+(paid?' Provider charges may apply to each run.':'')))return;
     send(interval?{action:'schedule',task,intervalHours:interval}:{action:'run',task},interval?'Schedule saved.':'Run recorded.');
   }
   return <form className="wx-stack" onSubmit={run}>
     <div className="wx-cols">
-      <label className="wx-field">Task<select value={kind} onChange={e=>{setKind(e.target.value as JobKind);setCycle(0);}}>
+      <label className="wx-field">Task<select value={kind} onChange={e=>{setKind(e.target.value as JobKind);setCycle(0);setSupport([]);setHistory(false);}}>
         {Object.entries(tools).filter(([k])=>!['draft','suggest'].includes(k)&&(owner||!['assist','sync'].includes(k)))
           .map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
       {paid&&<label className="wx-field">Request<select value={purpose} onChange={e=>{setPurpose(e.target.value);setCycle(0);}}>
@@ -102,19 +107,35 @@ function TaskForm({directory,owner,config,send}:{directory:Directory;owner:boole
         <label className="wx-field">Period<select value={days} onChange={e=>setDays(+e.target.value)}>
           {(provider==='clarity'?[1,2,3]:[7,28,90]).map(x=><option key={x} value={x}>{x} days</option>)}</select></label></>}
       {['audit','research','assist'].includes(kind)&&<label className="wx-field">Page path<input value={path} required pattern="/.*" list="wx-known"
-        onChange={e=>setPath(e.target.value)}/><datalist id="wx-known">{directory.documents.map(x=><option key={x.id} value={x.path}/>)}</datalist></label>}
+        onChange={e=>{setPath(e.target.value);setSupport(list=>list.filter(s=>s!==e.target.value));}}/><datalist id="wx-known">
+          {(pageModel?directory.documents.map(x=>x.path):paths).map(p=><option key={p} value={p}/>)}</datalist></label>}
       {schedulable&&<label className="wx-field">Frequency<select value={interval} onChange={e=>setCycle(+e.target.value)}>
         <option value={0}>Run once</option>{!paid&&<option value={6}>Every six hours</option>}
         <option value={24}>Daily</option><option value={168}>Weekly</option><option value={720}>Every 30 days</option>
       </select></label>}
     </div>
+    {(kind==='research'||paid)&&!!options.length&&<div className="wx-inset wx-stack">
+      <label className="wx-field">Supporting pages<select value="" disabled={sources.length>=3} onChange={e=>{
+        const choice=e.target.value;
+        if(choice&&!sources.includes(choice))setSupport([...sources,choice]);
+      }}>
+        <option value="">{sources.length>=3?'Three pages selected':'Add a page from this website'}</option>
+        {options.filter(p=>!sources.includes(p)).map(p=><option key={p} value={p}>{p}</option>)}
+      </select></label>
+      {sources.map(p=><div className="wx-line" key={p}><span className="wx-grow">{p}</span>
+        <button type="button" className="wx-btn" aria-label={'Remove '+p} onClick={()=>setSupport(sources.filter(v=>v!==p))}>Remove</button></div>)}
+      <small>Choose up to three additional sources. Studio checks them again on every run.</small>
+    </div>}
     {paid&&<><label className="wx-field">Instructions<textarea required minLength={5} maxLength={1600} value={prompt} onChange={e=>setPrompt(e.target.value)}
       placeholder="Describe the goal and any facts the result must preserve. Avoid personal data."/></label>
+      <label className="wx-tick"><input type="checkbox" checked={history} onChange={e=>setHistory(e.target.checked)}/>Include the latest historical totals per provider</label>
+      <small>Shares dated aggregate counts with the model. Property IDs, page labels and email content stay private.</small>
       <p>{config.provider==='none'||!config.enabled||!config.tools.includes('assist')?'Enable AI requests and choose a connected provider in Assistant settings.':
         'Uses '+config.provider+' and counts toward its daily budget. Review facts before publishing.'}</p>
+      {missingResearch&&<p className="wx-error">Enable Source review in Assistant settings to use public pages.</p>}
       {feature&&disabledTool&&<p className="wx-error">Enable {tools[feature]} in Assistant settings for this request.</p>}
       {pageModel&&!doc&&<p className="wx-error">Choose an imported page.</p>}</>}
-    <button className="wx-btn primary" disabled={pageModel&&!doc||paid&&(disabledTool||config.provider==='none'||!config.enabled||!config.tools.includes('assist'))}>
+    <button className="wx-btn primary" disabled={pageModel&&!doc||paid&&(missingResearch||disabledTool||config.provider==='none'||!config.enabled||!config.tools.includes('assist'))}>
       <SparkIcon/>{interval?'Save schedule':paid?'Run with '+config.provider:'Run now'}</button>
   </form>;
 }
@@ -160,14 +181,14 @@ export function Assistant({site,directory,owner,edit,view,go}:WorkProps){
         <span className="wx-tag">{state.profile.provider==='none'?'Built-in tools':state.profile.provider}</span>
         {owner&&<button className="wx-btn" onClick={()=>go('connections')}>Model connections</button>}
       </div></div>
-      {edit&&<section className="wx-card wx-stack"><h3>New task</h3><TaskForm directory={directory} config={state.profile} owner={owner} send={send}/></section>}
+      {edit&&<section className="wx-card wx-stack"><h3>New task</h3><TaskForm directory={directory} paths={state.sources??directory.documents.map(x=>x.path)} config={state.profile} owner={owner} send={send}/></section>}
       {owner&&<details className="wx-card wx-expand"><summary>Assistant settings</summary>
         <ProfileSettings key={seq} initial={state.profile} save={profile=>send({action:'profile',profile},'Settings saved.')}/>
       </details>}
       {!!state.schedules.length&&<section className="wx-card wx-stack"><h3>Schedules</h3>
         {state.schedules.map(x=><div key={x.id} className="wx-row">
           <div className="wx-grow"><strong>{label(x.kind)}</strong><small>Every {x.intervalHours} h · {x.enabled?'Next run '+timestamp(x.nextRun):'Paused'}</small>
-            {owner&&<small>{[x.options.path,x.options.purpose,x.options.prompt].filter(Boolean).join(' · ')}</small>}</div>
+            {owner&&<small>{[x.options.path,x.options.purpose,x.options.prompt,Array.isArray(x.options.sources)&&x.options.sources.join(', '),x.options.useHistory&&'Historical totals'].filter(Boolean).join(' · ')}</small>}</div>
           {owner&&<button className="wx-btn" onClick={()=>send({action:'toggle',id:x.id,enabled:!x.enabled},'Schedule updated.')}>{x.enabled?'Pause':'Resume'}</button>}
         </div>)}</section>}
       <section className="wx-card wx-stack">

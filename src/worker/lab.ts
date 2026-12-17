@@ -5,8 +5,10 @@ import {network,type SiteContext} from './sites';
 import {audit,digest,fail,rate,readBody,requireAccess,respond} from './policy';
 import {inScope} from './public-site';
 
+export const publicTaskPath=(path:string)=>publicPath.safeParse(path).success&&
+  !/^\/(?:wp-|account|logout|login|checkout|unsubscribe|cart|private|auth)/i.test(path);
 export const allowedAuditPath=(path:string)=>{
-  if(!publicPath.safeParse(path).success||/^\/(?:wp-|account|logout|login|checkout|unsubscribe|cart|private|auth)/i.test(path))fail(400,'Use an approved public page path');
+  if(!publicTaskPath(path))fail(400,'Use an approved public page path');
   return path;
 };
 export async function knownPage(db:D1Database,id:string,path:string){

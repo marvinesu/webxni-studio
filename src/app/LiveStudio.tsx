@@ -37,12 +37,12 @@ const navigation=[['Website','pages',GlobeIcon],['Media','media',ImageIcon],['Bl
   ['Leads','leads',LeadsIcon],['Settings','settings',SettingsIcon]] as const;
 const websiteTabs=[['pages','Pages'],['discovery','Discovery'],['insights','SEO & insights'],['agent','Assistant'],['releases','Releases']];
 const preferences=[['settings','Site & renewal'],['runtime','Live site'],['connections','Connections'],['inbox','Forms & alerts'],['team','Team & activity']];
-type Destination={site:string;tab:string;doc?:string;revision?:string;audit?:string};
+type Destination={site:string;tab:string;doc?:string;revision?:string;audit?:string;post?:string};
 type Go=(tab:string,params?:Partial<Omit<Destination,'site'|'tab'>>)=>void;
 function readLocation():Destination{
   const query=new URLSearchParams(location.search);
   return {site:query.get('site')||'',tab:query.get('tab')||'pages',doc:query.get('doc')||undefined,
-    revision:query.get('revision')||undefined,audit:query.get('audit')||undefined};
+    revision:query.get('revision')||undefined,audit:query.get('audit')||undefined,post:query.get('post')||undefined};
 }
 function navigate(where:Destination,replace=false){
   const query=new URLSearchParams();
@@ -117,7 +117,7 @@ function SiteWorkspace({site,session,where,go,back,refresh}:{site:SiteRow;sessio
     if(tab==='team')return owner?<Team site={site}/>:noAccess;
     if(!workspace||!directory||loading)return !error&&<p className="wx wx-note" role="status">Opening {site.domain}…</p>;
     if(tab==='media')return <MediaLibrary site={site} edit={edit}/>;
-    if(tab==='blog')return <BlogSection workspace={workspace} readOnly={!edit} prepare={edit&&directory.adapter&&(directory.adapter!=='static'||directory.layout?.canCreate)?prepare:undefined}/>;
+    if(tab==='blog')return <BlogSection workspace={workspace} selected={where.post} readOnly={!edit} prepare={edit&&directory.adapter&&(directory.adapter!=='static'||directory.layout?.canCreate)?prepare:undefined}/>;
     if(tab==='leads')return edit?<>{owner&&<ExistingInbox site={site} compact/>}<LeadsSection workspace={workspace} site={site.id}/></>:noAccess;
     if(tab==='agent')return <Assistant {...{site,directory,owner,edit,view,go}}/>;
     if(tab==='insights')return <Insights {...{site,directory,owner,edit,view,go}} auditId={where.audit}/>;

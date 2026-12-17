@@ -1,5 +1,5 @@
 import {it,expect} from 'vitest';
-import {mockSite,base} from './sample-site';
+import {mockSite,base,html} from './sample-site';
 import {runScheduled} from '../src/worker/jobs';
 import {nonce} from '../src/worker/vault';
 import type {Job} from '../src/shared/tasks';
@@ -176,4 +176,99 @@ it('respects the separate lead-count grant on analytics and checks the tool for 
   await post({action:'profile',profile});
   const noPage=await issue(['analytics:read','draft:write']);
   expect((await noPage.call(route+'/recommendations',request)).status).toBe(403);
+});
+
+it('uses distinct known supporting pages, rechecks robots and preserves the scope of both site and research keys',async()=>{
+  const {env,sqlite,api,issue}=await fixture();
+  const report={domain:'danielslockkey.com',state:'ready',pages:['/','/services/','/locations/','/private/','/offer/','/old/','/api/'].map(path=>({path}))};
+  sqlite.prepare('INSERT INTO discovery_reports(id,website_id,requested_by,report) VALUES (?,?,?,?)')
+    .run('example-discovery','daniels-main',admin,JSON.stringify(report));
+  const read=await issue(['site:read']),key=await issue(['site:read','research:run']);
+  expect(await (await read.call(route)).json()).toMatchObject({sources:[]});
+  const discovered=['/','/locations/','/offer/','/old/','/services/'];
+  expect(await (await key.call(route)).json()).toMatchObject({sources:discovered});
+  expect(await (await api(owner)).json()).toMatchObject({sources:discovered});
+  const calls:string[]=[];
+  env.SITE_FETCH=async input=>{
+    const url=new URL(String(input));
+    calls.push(url.pathname);
+    if(url.pathname==='/robots.txt')return new Response('User-agent: *\nDisallow: /offer/');
+    if(url.pathname==='/old/')return new Response('',{status:301,headers:{location:'/other/'}});
+    return new Response(html.replace('Original',url.pathname),{headers:{'content-type':'text/html'}});
+  };
+  const task={kind:'research',path:'/',sources:['/locations/','/services/']};
+  expect((await read.call(route+'/jobs',task)).status).toBe(403);
+  const run=(sources:string[])=>key.call(route+'/jobs',{...task,sources});
+  expect((await run(['/locations/','/locations/'])).status).toBe(400);
+  expect((await run(['/'])).status).toBe(400);
+  expect((await run(['/locations/','/services/','/offer/','/old/'])).status).toBe(400);
+  expect((await run(['/foreign/'])).status).toBe(403);
+  expect((await run(['/private/'])).status).toBe(400);
+  expect((await run(['https://wrong.example/'])).status).toBe(400);
+  expect(calls).toEqual([]);
+  const done=await (await run(task.sources)).json<Job>();
+  expect(done.state).toBe('completed');
+  expect(done.result?.evidence?.map(e=>new URL(e.url).pathname)).toEqual(['/','/locations/','/services/']);
+  expect(calls).toEqual(['/robots.txt','/','/locations/','/services/']);
+  expect((await (await run(['/offer/'])).json<Job>()).state).toBe('failed');
+  expect((await (await run(['/old/'])).json<Job>()).state).not.toBe('completed');
+  expect(calls).not.toContain('/other/');
+  expect(calls).not.toContain('/offer/');
+});
+it.each(['openai','anthropic'])('keeps long %s article requests editable and traceable through page preparation',async provider=>{
+  const {env,api,issue,post,sqlite}=await fixture();
+  env.VAULT_KEY=nonce();
+  sqlite.prepare('INSERT INTO discovery_reports(id,website_id,requested_by,report) VALUES (?,?,?,?)')
+    .run('d-1','daniels-main',admin,JSON.stringify({domain:'danielslockkey.com',state:'ready',pages:[{path:'/locations/'}]}));
+  const payload={schema:1,kind:'ga4-period',property:'properties/198765',start:'2026-01-01',end:'2026-01-28',received:'2026-01-28',
+    activeUsers:402,newUsers:361,engagementSeconds:11,events:1212,changePercent:{activeUsers:32,newUsers:null,engagementSeconds:0,events:-3},
+    topPages:[{title:'No external labels',views:521,activeUsers:325,bounceRate:32}]};
+  sqlite.prepare(`INSERT INTO ga4_digests(id,website_id,kind,property,period,received,payload,digest,imported_by,mapping)
+    VALUES ('metrics','daniels-main','ga4-period','properties/198765','2026-01-01','2026-01-28',?,'abc','example','google-notice')`).run(JSON.stringify(payload));
+  const original=env.SITE_FETCH!;
+  env.SITE_FETCH=async (url,init)=>new URL(String(url)).pathname==='/locations/'?
+    new Response(html.replace('Example one','Serving the local area. support@example.test'),{headers:{'content-type':'text/html'}}):original(url,init);
+  const prompts:string[]=[];
+  env.PROVIDER_FETCH=async(input,opts)=>{
+    const url=new URL(String(input));
+    expect(url.hostname).toBe('api.'+provider+'.com');
+    if(url.pathname.includes('/models/'))return Response.json({id:'example'});
+    prompts.push(String(opts?.body));
+    const text=JSON.stringify({summary:'Review a service guide',reason:'The location is supported by source 2.',
+      recommendations:['Check local details.'],title:'Local services',description:'Choosing a local service.',
+      body:'Start with verified service coverage.\n## Coverage\nCheck the listed service area.'});
+    return Response.json(provider==='openai'?{output:[{content:[{type:'output_text',text}]}]}:{content:[{type:'text',text}]});
+  };
+  const connect=await api(base.replace('editor','connections'),admin,{action:'model',provider,key:'example-fake-secret',model:'example',dailyRuns:2});
+  expect(connect.status).toBe(200);
+  await post({action:'profile',profile:{...profile,provider}});
+  const prompt='Verify local claims. '.repeat(30)+'Retain this final instruction.';
+  const task={kind:'assist',purpose:'article',path:'/',sources:['/locations/'],prompt};
+  const identity=await issue(['analytics:read','research:run','model:run','draft:write']);
+  const first=await (await identity.call(route+'/jobs',task)).json<Job>();
+  expect(first.state,first.error??'').toBe('completed');
+  expect(prompts[0]).toContain('Serving the local area');
+  expect(prompts[0]).not.toContain('2026-01-28');
+  const second=await (await post({action:'run',task:{...task,useHistory:true}})).json<Job>();
+  expect(second.state,second.error??'').toBe('completed');
+  expect(prompts[1]).toContain('2026-01-28');
+  expect(prompts[1]).not.toMatch(/198765|No external labels|support@example|example-fake-secret/);
+  expect(second.result?.evidence?.at(-1)).toMatchObject({source:'GA4 · historical report'});
+  const blog='businesses/daniels/blog/posts/'+second.result?.articleId;
+  const {post:article}=await (await api(blog)).json<{post:import('../src/shared/types').BlogDraft}>();
+  expect(article.stage).toBe('draft');
+  expect(article.brief.intent.length).toBeLessThanOrEqual(300);
+  expect(article.research.notes).toContain(prompt);
+  const urls=['https://danielslockkey.com/','https://danielslockkey.com/locations/'];
+  expect(article.research.sources.map(s=>s.url)).toEqual(urls);
+  expect((await api(blog,admin,{...article,stage:'review'})).status).toBe(200);
+  const prepared=await api(base,admin,{action:'article',postId:article.id});
+  expect(prepared.ok,await prepared.clone().text().then(t=>t.slice(0,80))).toBe(true);
+  const state=await prepared.json<EditorState>();
+  expect(state.page.sources).toEqual(urls);
+  expect(state.page.sections).toHaveLength(2);
+  expect(state.revision?.state).toBe('draft');
+  expect(sqlite.prepare('SELECT count(*) n FROM site_releases').get()?.n).toBe(0);
+  await post({action:'profile',profile:{...profile,provider,tools:['assist','draft']}});
+  expect((await identity.call(route+'/jobs',task)).status).toBe(403);
 });
