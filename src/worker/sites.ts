@@ -56,10 +56,13 @@ const inventoryQuery = `SELECT w.id,w.name,w.canonical_domain domain,w.business_
  r.public_status liveStatus,r.visible liveVisible,r.checked_at liveChecked,json_extract(r.policy,'$.pauseOn') livePauseOn,
  json_extract(r.policy,'$.paused') livePaused,i.platform,i.aliases,i.observed,i.checked_at checkedAt,i.domain_verified_at domainVerifiedAt,
  i.repository_verified_at repositoryVerifiedAt,i.deployment_verified_at deploymentVerifiedAt,
- i.adapter_verified_at adapterVerifiedAt,i.verified_sha verifiedSha,i.deployed_version deployedVersion,i.notes
+ i.adapter_verified_at adapterVerifiedAt,i.verified_sha verifiedSha,i.deployed_version deployedVersion,i.notes,
+ rc.registered_domain registryDomain,rc.expires_on registryExpires,rc.checked_at registryChecked
  FROM websites w JOIN businesses b ON b.id=w.business_id
  LEFT JOIN site_operations o ON o.website_id=w.id LEFT JOIN site_inventory i ON i.website_id=w.id
- LEFT JOIN runtime_links r ON r.website_id=w.id LEFT JOIN site_permissions p ON p.website_id=w.id WHERE b.organization_id='webxni' AND b.status!='archived'`;
+ LEFT JOIN runtime_links r ON r.website_id=w.id LEFT JOIN site_permissions p ON p.website_id=w.id
+ LEFT JOIN registry_checks rc ON rc.website_id=w.id AND rc.domain=w.canonical_domain AND p.authorized_host=w.canonical_domain
+ WHERE b.organization_id='webxni' AND b.status!='archived'`;
 type InventoryRow={id:string;businessId:string;status:string;aliases:string|null;observed:string|null;domain:string;authorized:number};
 const inventoryMap=(row:InventoryRow)=>({...row,aliases:JSON.parse(row.aliases||'[]'),observed:JSON.parse(row.observed||'{}')});
 export async function portfolio(env:Env, session:Session) {

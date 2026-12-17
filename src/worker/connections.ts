@@ -6,12 +6,14 @@ import {credential,forget,saveCredential} from './vault';
 import {googleStart,googleCallback,properties,configSchema,disconnectGoogle} from './google';
 import {appManifest,registerGithub,type AppKey} from './github-app';
 import {hostList,syncHostinger,unplugHostinger,hostingerAvailability} from './hostinger';
+import {linkCloudflare} from './cloudflare';
 import {connectWordPress} from './wordpress';
 import {clarity, insertMeasurements, rangeFor, synchronize} from './measurements';
 const secret=z.string().trim().min(12).max(6000).regex(/^[\x21-\x7E]+$/);
 const keyBody=z.object({action:z.literal('model'),provider:z.enum(['openai','anthropic']),key:secret,
   model:z.string().trim().regex(/^[A-Za-z0-9_.:-]{2,120}$/),dailyRuns:z.number().int().min(1).max(25)});
 const input=z.discriminatedUnion('action',[
+  z.object({action:z.literal('cloudflare'),key:secret,confirmDomain:z.string().max(253)}).strict(),
   keyBody,configSchema.extend({action:z.literal('google-client')}),
   z.object({action:z.literal('oauth')}),z.object({action:z.literal('properties')}),
   z.object({action:z.literal('property'),provider:z.enum(['ga4','gsc']),property:z.string().max(350)}),
@@ -22,7 +24,7 @@ const input=z.discriminatedUnion('action',[
   z.object({action:z.literal('maintenance'),confirm:z.string(),enabled:z.boolean().optional()}),
   z.object({action:z.literal('wordpress'),host:z.string().max(253),username:z.string().trim().min(1).max(120),password:z.string().trim().max(75)}),
   z.object({action:z.literal('clarity'),key:secret,project:z.string().trim().regex(/^[a-z0-9]{4,40}$/i)}),
-  z.object({action:z.literal('disconnect'),provider:z.enum(['ga4','gsc','wordpress','clarity','openai','anthropic','hostinger','github']),confirm:z.literal(true)}),
+  z.object({action:z.literal('disconnect'),provider:z.enum(['ga4','gsc','wordpress','clarity','cloudflare','openai','anthropic','hostinger','github']),confirm:z.literal(true)}),
 ]);
 export const modelHeaders=(provider:'openai'|'anthropic',key:string):Record<string,string>=>provider==='openai'?bearer(key):
   {'x-api-key':key,'anthropic-version':'2023-06-01','content-type':'application/json'};
@@ -39,7 +41,7 @@ async function summary(c:SiteContext){
   const records=await db.prepare(`SELECT provider,state,public_config,last_error,last_sync FROM site_connections
     WHERE website_id=? AND state!='disconnected'`).bind(id).all<ConnectionRow>();
   const connections=records.results.map(row=>{
-    const {accountId,account,...config}=JSON.parse(row.public_config);
+    const {accountId,account,generation,...config}=JSON.parse(row.public_config);
     return {provider:row.provider,state:row.state,config,lastError:row.last_error,lastSync:row.last_sync};
   });
   if(!c.owner)return respond({connections});
@@ -91,6 +93,9 @@ export async function connections(c:SiteContext) {
       await registerGithub(c,{id:action.id,pem:action.pem,slug:''});break;
     case 'model': await saveModel(c,action);break;
     case 'wordpress': await connectWordPress(c,{host:action.host,username:action.username,password:action.password});break;
+    case 'cloudflare':
+      if(action.confirmDomain!==c.site.canonical_domain)fail(409,'Verify the reporting domain.');
+      await linkCloudflare(c,action.key);break;
     case 'clarity':{
       network(c.site);
       const period=rangeFor('clarity',3);

@@ -41,7 +41,7 @@ All requests require an active key and assistant. The owner must also enable the
 | --- | --- | --- |
 | GET base, optional `?path=/` | `site:read` | Domain, adapter, verified status, capabilities and expiry. With `research:run` and the source tool enabled, `sources` lists eligible path suggestions. A supplied path must be known. |
 | GET `/pages` or `/pages/{doc}` | `site:read` | Up to 500 imported pages or a complete page and parent revision. Includes pending edits. |
-| GET `/analytics?days=28` | `analytics:read` | Current saved reports for 7, 28 or 90 days. Clarity keeps its own 1–3 day window. `imports` contains separate monthly Search Console, 28-day GA4 and weekly Clarity summaries. GA4 `mapping` identifies an exact Google account notice or a property stream verified at import. A report does not establish a current connection. Lead totals additionally require `leads:summary` and `lead-summary`. |
+| GET `/analytics?days=28` | `analytics:read` | Current saved reports for 7, 28 or 90 days. Optional `cloudflare` and `checks` fields cover site traffic and separate public URL checks for the 7 and 28 day selections. Clarity keeps its own 1–3 day window. `imports` contains separate monthly Search Console, 28-day GA4 and weekly Clarity summaries. GA4 `mapping` identifies an exact Google account notice or a property stream verified at import. A report does not establish a current connection. Lead totals additionally require `leads:summary` and `lead-summary`. |
 | GET `/audits` or `/audits/{auditId}` | `analytics:read` | Latest completed audit or an exact report. An absent latest report returns `audit: null`. |
 | GET `/recommendations` | `analytics:read` | Latest findings with source, URL, evidence, priority, change and measurement. |
 | POST `/audits` | `audit:run` and `analytics:read` | `audit`. Send `{"path":"/"}` and read the returned job. |
@@ -82,7 +82,9 @@ Use actual entries from the site response in `sources`. For `research` or `assis
 | `page` or `event` | `draft:write`, `site:read`, enabled draft tool, current `doc` and `parent`. Events need an explicit ISO date in the facts or prompt and a verified contact link. |
 | `leads` | `leads:summary` and enabled lead summary tool. Counts only. |
 
-Leave `useHistory` omitted or false unless you are allowed to send historical aggregates to the model. When enabled, data includes the latest imported totals per report type with dates. No original emails, property identifiers or individual page labels are included in those aggregates. Do not infer current traffic from historical reports.
+For Cloudflare, keep the returned `hosts` and complete UTC period with every estimate. `origin: "operator"` indicates a one-time capture. `connection` uses an owner-supplied token. The reports are independent of Google, Clarity and the Chromium lab. Edge traffic can include automation. Page-load beacons and Web Vitals use separate samples. Missing browser data does not represent zero visits. Use the good, needs-improvement and poor counts for one metric at a time. Never add daily or path estimates to the totals from a separate query. A site-wide 404 count alone does not establish a broken link. Compare errors on discovered routes with the independently dated public `checks` before proposing changes.
+
+Leave `useHistory` omitted or false unless you are allowed to send historical aggregates to the model. When enabled, data includes the latest imported totals per report type with dates and the latest 28-day Cloudflare traffic and browser estimates, when available. No original emails, property identifiers or individual page labels are included in those aggregates. Do not infer current traffic from historical reports.
 | `media` | `media:read` and enabled media inventory tool. Counts only. |
 
 ## Media and browser checks

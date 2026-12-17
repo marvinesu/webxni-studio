@@ -7,6 +7,7 @@ export type SnapshotChannel=Period&{
 export type ImpactData={
   channels:SnapshotChannel[];leads:MetricTotals;days:number;
   window?:Period;planned?:Period;path?:string;domain?:string;
+  cloudflare?:{capturedAt:string;checksum:string;hosts:string[];totals:MetricTotals};
   audit?:{id:string;checkedAt:string;totals:MetricTotals};
 };
 export type ImpactRow={

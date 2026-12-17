@@ -42,6 +42,12 @@ export function Impact({row,owner,change,open}:{row:ImpactRow;owner:boolean;chan
           {item.provider==='gsc'&&<small>CTR changes use percentage points. Lower average positions are closer to the top.</small>}
         </section>;
       })}
+      {(before.cloudflare||after?.cloudflare)&&<section>
+        <strong>Cloudflare · matching dated reports</strong>
+        <small>{(before.cloudflare||after!.cloudflare!).hosts.join(' · ')}</small>
+        <Metrics a={before.cloudflare?.totals??{}} b={after?.cloudflare?.totals}/>
+        <small>Only saved estimates for these exact hosts, dates and scope are shown. A dash means no matching data. Enable a daily Cloudflare refresh for the same period length to collect follow-up data.</small>
+      </section>}
       {(before.audit||after?.audit)&&<section>
         <strong>Public HTML · {before.path||'Homepage'}</strong>
         <Metrics a={before.audit?.totals??{}} b={after?.audit?.totals}/>

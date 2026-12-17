@@ -1,3 +1,5 @@
+import {routeChecks} from './route-check';
+import {latestCloudflare} from './cloudflare';
 import {digests} from './digests';
 import {allowedAuditPath,knownPage,lab,publicTaskPath} from './lab';
 import {uploadAgentMedia} from './media';
@@ -192,7 +194,8 @@ export async function gateway(request:Request,env:Env) {
     if(resource==='analytics'){
       const {leads,...metrics}=await snapshots(db,id,Number(url.searchParams.get('days')??28));
       const includeLeads=cfg.tools.includes('lead-summary')&&JSON.parse(row.scopes_json).includes('leads:summary');
-      return respond({...metrics,...(includeLeads?{leads}:{}),imports:await digests(db,id)});
+      const cloudflare=await latestCloudflare(db,id,metrics.days);
+      return respond({...metrics,...(cloudflare?{cloudflare,checks:await routeChecks(db,site)}:{}),...(includeLeads?{leads}:{}),imports:await digests(db,id)});
     }
     const report=await latestAudit(db,id,record);
     if(record&&!report)fail(404,'Unknown audit');

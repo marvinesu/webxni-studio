@@ -2,6 +2,8 @@ import {changeComparison,startBaseline} from './impact';
 import {publicPath} from '../shared/astro';
 import {allowedAuditPath,knownPage} from './lab';
 import {searchConsole,analytics} from './google-reports';
+import {checkRoute,routeChecks} from './route-check';
+import {latestCloudflare,matchTraffic,refreshCloudflare} from './cloudflare';
 import {digests} from './digests';
 import {z} from 'zod';
 import {audit, digest, fail, rate, requireAccess, respond, readBody} from './policy';
@@ -72,8 +74,9 @@ export function insertMeasurements(db:D1Database,id:string,provider:Channel,prop
      DO UPDATE SET totals=excluded.totals,segments=excluded.segments,sync_time=CURRENT_TIMESTAMP`)
     .bind(crypto.randomUUID(),id,provider,property,days,period.starts,period.ends,JSON.stringify(values.totals),JSON.stringify(values.segments));
 }
-export async function synchronize(env:Env,site:Site,provider:Channel,days:number,actor:string,now=Date.now()) {
+export async function synchronize(env:Env,site:Site,provider:Channel|'cloudflare',days:number,actor:string,now=Date.now()) {
   network(site);
+  if(provider==='cloudflare')return refreshCloudflare(env,site,days,actor);
   const db=env.WEBXNI_DB!,period=rangeFor(provider,days,now);
   const row=await connection<ChannelConfig>(db,site.id,provider);
   if(!row)fail(409,'Connect '+provider+' first');
@@ -116,12 +119,14 @@ export async function snapshots(db:D1Database,id:string,days:number,detail=true)
 export async function measurementRoute(c:SiteContext) {
   const {request,db,id,user,site}=c;
   if(request.method==='POST'){
-    requireAccess(c.owner);
     const input=z.discriminatedUnion('action',[
-      z.object({action:z.literal('sync'),provider:z.enum(['gsc','ga4','clarity']),days:z.number().int()}),
+      z.object({action:z.literal('check-route'),path:publicPath}).strict(),
+      z.object({action:z.literal('sync'),provider:z.enum(['gsc','ga4','clarity','cloudflare']),days:z.number().int()}),
       z.object({action:z.literal('baseline'),title:z.string().trim().min(2).max(140),days:z.number().int(),path:publicPath.optional()}),
       z.object({action:z.enum(['retry','stop']),id:z.string().min(1).max(100)}),
     ]).parse(await readBody(request));
+    if(input.action==='check-route')return respond(await checkRoute(c,input.path));
+    requireAccess(c.owner);
     if(input.action==='sync')return respond({totals:await synchronize(c.env,site,input.provider,input.days,user)});
     if(input.action!=='baseline'){await changeComparison(c,input.action,input.id);return respond({ok:true});}
     if(input.path)await knownPage(db,id,allowedAuditPath(input.path));
@@ -133,7 +138,10 @@ export async function measurementRoute(c:SiteContext) {
   const days=Number(c.url.searchParams.get('days')??28);
   const baselines=await db.prepare(`SELECT * FROM measurement_baselines WHERE website_id=? ORDER BY created_at DESC LIMIT 15`)
     .bind(id).all<{id:string;title:string;before_json:string;after_json:string|null;created_at:string;due_on:string;measured_at:string|null;attempts:number;retry_at:number;message:string|null;stopped_at:string|null;revision_id:string|null}>();
-  return respond({...await snapshots(db,id,days),imports:await digests(db,id),baselines:baselines.results.map(x=>({id:x.id,title:x.title,createdAt:x.created_at,dueOn:x.due_on,
+  const comparisons=baselines.results.map(x=>({id:x.id,title:x.title,createdAt:x.created_at,dueOn:x.due_on,
     attempts:x.attempts,retryAt:x.retry_at,stoppedAt:x.stopped_at,message:x.message,revision:x.revision_id,
-    measuredAt:x.measured_at,before:JSON.parse(x.before_json),after:x.after_json&&JSON.parse(x.after_json)}))});
+    measuredAt:x.measured_at,before:JSON.parse(x.before_json),after:x.after_json&&JSON.parse(x.after_json)}));
+  await matchTraffic(db,id,comparisons.flatMap(r=>[r.before,r.after]));
+  return respond({...await snapshots(db,id,days),cloudflare:await latestCloudflare(db,id,days),checks:await routeChecks(db,site),
+    imports:await digests(db,id),baselines:comparisons});
 }

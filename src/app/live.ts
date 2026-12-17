@@ -5,6 +5,7 @@ export type SiteRow = {
  aliases:string[];observed:{home?:number;stack?:string;source?:string;wpRest?:boolean;observedTag?:string;observedClarity?:string;sourceHead?:string;sourceEvidence?:SourceEvidence};
  notes:string;domainVerifiedAt:string|null;repositoryVerifiedAt:string|null;deploymentVerifiedAt:string|null;
  adapterVerifiedAt:string|null;verifiedSha:string|null;deployedVersion:string|null;checkedAt:string|null;authorized:number;
+ registryDomain?:string|null;registryExpires?:string|null;registryChecked?:string|null;
  liveStatus:number|null;liveVisible:number|null;liveChecked:string|null;livePauseOn:string|null;livePaused:number|null;
  enabled:number;state:'active'|'paused'|'deleted';renewOn:string|null;dnsRenewOn:string|null;alignDns:number;pauseOnExpiry:number;reason:string|null;
 };

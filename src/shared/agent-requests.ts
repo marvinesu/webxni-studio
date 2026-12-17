@@ -15,7 +15,7 @@ export function taskSchema(pageSchema:typeof contract.pageSchema,publicPath:type
       auditId:uuid,code:z.string().regex(/^[a-z0-9-]{1,50}$/)}).strict(),
     z.object({kind:z.literal('assist'),path,sources,useHistory:z.boolean().optional(),purpose:z.enum(['analysis','article','page','event','leads','media']),
       prompt:z.string().trim().min(5).max(1600),doc:uuid.optional(),parent:uuid.nullable().optional()}).strict(),
-    z.object({kind:z.literal('sync'),provider:z.enum(['gsc','ga4','clarity']),days:z.number().int()}).strict(),
+    z.object({kind:z.literal('sync'),provider:z.enum(['gsc','ga4','clarity','cloudflare']),days:z.number().int()}).strict(),
     z.object({kind:z.literal('media-summary')}).strict(),
     z.object({kind:z.literal('lead-summary')}).strict(),
   ]);

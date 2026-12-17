@@ -5,6 +5,8 @@ import {credential} from './vault';
 import {assertJob,profile,type JobRow,type Task} from './agent-policy';
 import {fail,audit} from './policy';
 import {sourceReview} from './audit-site';
+import {latestCloudflare} from './cloudflare';
+import {edgeTotals} from '../shared/cloudflare';
 import {digests} from './digests';
 import {checksFor} from './lab';
 import {snapshots} from './measurements';
@@ -47,7 +49,7 @@ export async function localSummary(c:SiteContext,kind:'lead-summary'|'media-summ
 // forward property IDs, page labels, contact data or the original email.
 async function historicalTotals(c:SiteContext){
   const used=new Set<string>();
-  return (await digests(c.db,c.id)).flatMap(({payload:r})=>{
+  const reports:{source:string;period:string;totals:Record<string,number|string|undefined>}[]=(await digests(c.db,c.id)).flatMap(({payload:r})=>{
     if(used.has(r.kind))return [];
     used.add(r.kind);
     const entry=r.kind==='ga4-period'?{source:'GA4',period:r.start+' – '+r.end,totals:{
@@ -56,6 +58,10 @@ async function historicalTotals(c:SiteContext){
       {source:'Clarity',period:r.start+' – '+r.end,totals:{sessions:r.sessions,deadClicks:r.deadClicks,rageClicks:r.rageClicks,scrollDepth:r.scrollDepth}};
     return [entry];
   });
+  const cloud=await latestCloudflare(c.db,c.id,28);
+  if(cloud)reports.push({source:'Cloudflare · sampled host totals, requests can include bots',period:cloud.starts+' – '+cloud.ends,
+    totals:edgeTotals(cloud)});
+  return reports;
 }
 export async function assist(c:SiteContext,job:JobRow,op:Extract<Task,{kind:'assist'}>):Promise<JobResult>{
   const {db,id,env,site}=c;

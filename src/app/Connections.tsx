@@ -14,7 +14,7 @@ function Service({title,detail,connected,children,letter,color}:{title:string;de
   const panel=useRef<HTMLDetailsElement>(null);
   useEffect(()=>{
     const query=new URLSearchParams(location.search);
-    const key=({GH:'github',H:'hostinger',G:'google',W:'wordpress',C:'clarity',O:'openai',A:'anthropic'} as Record<string,string>)[letter];
+    const key=({GH:'github',H:'hostinger',G:'google',CF:'cloudflare',W:'wordpress',C:'clarity',O:'openai',A:'anthropic'} as Record<string,string>)[letter];
     if(panel.current&&(query.get('setup')===key||key==='google'&&query.has('google'))){
       panel.current.open=true;
       panel.current.scrollIntoView({block:'start'});
@@ -189,6 +189,16 @@ export function Connections({site,onUpdate}:{site:SiteRow;onUpdate?:()=>void}){
         <button className="wx-btn danger" onClick={()=>{if(confirm('Revoke your Google access across all connected websites in this environment?'))void save({action:'revoke-google',confirm:true},'Google consent revoked');}}>Revoke Google account</button>
       </>}
     </Service>
+    <Service title="Cloudflare Analytics" letter="CF" color="#b55227" connected={ok('cloudflare')} detail="Check traffic and browser performance on approved hostnames.">
+      {info('cloudflare')}
+      <p>Use a dedicated <Out href="https://dash.cloudflare.com/profile/api-tokens">read-only API token</Out> for this zone. Grant Zone Read and Analytics Read. For browser measurements, grant Account Analytics Read on the owning account. No DNS or deployment access is needed.</p>
+      <p>Studio checks {site.domain} and any confirmed www equivalent. Only aggregate counts and previously discovered public paths are requested. This connection never installs a tracking script.</p>
+      <form onSubmit={submit(v=>({action:'cloudflare',...v,confirmDomain:site.domain}),'Zone checked. Open SEO & insights to review the 28-day report.')}>
+        <Field label="Cloudflare read-only API token" name="key" type="password"/>
+        <button className="wx-btn primary">Verify {site.domain}</button>
+      </form>
+      <p>To refresh daily, open Website → Assistant → Analytics refresh and select Cloudflare Analytics. The token stays in the encrypted vault for this site.</p>
+    </Service>
     <Service title="Microsoft Clarity" letter="C" color="#ad5320" connected={ok('clarity')} detail="See scroll depth, engagement, dead clicks and errors by page and device.">
       {info('clarity')}<p>In <Out href="https://clarity.microsoft.com/projects">Clarity</Out>, open the project for this domain and go to Settings → Data Export. Generate an API token. Studio reads aggregate data for the last 72 hours.</p>
       <form onSubmit={submit(v=>({action:'clarity',...v}),'Export checked. Empty projects stay pending.')}>
@@ -234,7 +244,7 @@ export function SetupPage(){
   const [sites,setSites]=useState<SiteRow[]>([]);
   const query=new URLSearchParams(location.search);
   const provider=query.get('setup')||'1';
-  const choose=['wordpress','clarity','openai','anthropic'].includes(provider);
+  const choose=['wordpress','clarity','openai','anthropic','cloudflare'].includes(provider);
   const [selected,setSelected]=useState(query.get('site')||'');
   const [account,setAccount]=useState(''),[error,setError]=useState('');
   useEffect(()=>{

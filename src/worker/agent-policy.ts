@@ -57,6 +57,7 @@ export const requireScopes=(a:Agent,required:Scope[])=>{
 };
 export async function checkTool(db:D1Database,site:Site,op:Task,agent?:Agent|null,scheduled=false){
   active(site);
+  if(op.kind==='sync'&&op.provider==='cloudflare'&&![7,28].includes(op.days))fail(400,'Use a 7 or 28 day Cloudflare period.');
   if('path'in op)allowedAuditPath(op.path);
   if(!['media-summary','lead-summary'].includes(op.kind))network(site);
   if(agent){

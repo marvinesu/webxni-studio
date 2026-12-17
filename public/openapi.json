@@ -2348,6 +2348,204 @@
           "segments"
         ]
       },
+      "Cloudflare": {
+        "type": "object",
+        "properties": {
+          "origin": {
+            "type": "string",
+            "enum": [
+              "operator",
+              "connection"
+            ]
+          },
+          "capturedAt": {
+            "type": "string"
+          },
+          "checksum": {
+            "type": "string"
+          },
+          "days": {
+            "type": "integer",
+            "enum": [
+              7,
+              28
+            ]
+          },
+          "starts": {
+            "type": "string"
+          },
+          "ends": {
+            "type": "string"
+          },
+          "hosts": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "browser": {
+            "type": "string",
+            "enum": [
+              "reported",
+              "empty",
+              "unavailable"
+            ]
+          },
+          "edgeSampled": {
+            "type": "boolean"
+          },
+          "browserSampled": {
+            "type": "boolean"
+          },
+          "edge": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "number"
+            }
+          },
+          "vitals": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "number"
+            }
+          },
+          "pageLoads": {
+            "type": "number"
+          },
+          "daily": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "date": {
+                  "type": "string"
+                },
+                "edge": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "number"
+                  }
+                },
+                "pageLoads": {
+                  "type": "number"
+                },
+                "vitals": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "number"
+                  }
+                }
+              },
+              "required": [
+                "date"
+              ]
+            }
+          },
+          "routes": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "checked": {
+                    "type": "integer"
+                  },
+                  "sampled": {
+                    "type": "boolean"
+                  },
+                  "pages": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "path": {
+                          "type": "string",
+                          "maxLength": 180,
+                          "pattern": "^\\/(?:[a-z0-9][a-z0-9-]*\\/)*$",
+                          "description": "A discovered, imported or root public path on this one website. End the path with a slash."
+                        },
+                        "requests": {
+                          "type": "number"
+                        },
+                        "visits": {
+                          "type": "number"
+                        },
+                        "ok": {
+                          "type": "number"
+                        },
+                        "notFound": {
+                          "type": "number"
+                        },
+                        "serverErrors": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "path",
+                        "requests",
+                        "visits",
+                        "ok",
+                        "notFound",
+                        "serverErrors"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "checked",
+                  "sampled",
+                  "pages"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "origin",
+          "capturedAt",
+          "checksum",
+          "days",
+          "starts",
+          "ends",
+          "hosts",
+          "browser",
+          "edgeSampled",
+          "browserSampled",
+          "daily"
+        ]
+      },
+      "RouteCheck": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "maxLength": 180,
+            "pattern": "^\\/(?:[a-z0-9][a-z0-9-]*\\/)*$",
+            "description": "A discovered, imported or root public path on this one website. End the path with a slash."
+          },
+          "status": {
+            "type": "integer"
+          },
+          "checkedAt": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "operator",
+              "worker"
+            ]
+          }
+        },
+        "required": [
+          "path",
+          "status",
+          "checkedAt",
+          "source"
+        ]
+      },
       "Analytics": {
         "type": "object",
         "properties": {
@@ -2374,6 +2572,15 @@
               "total",
               "won"
             ]
+          },
+          "cloudflare": {
+            "$ref": "#/components/schemas/Cloudflare"
+          },
+          "checks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RouteCheck"
+            }
           },
           "imports": {
             "type": "array",

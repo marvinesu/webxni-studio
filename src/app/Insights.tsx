@@ -1,3 +1,5 @@
+import {CloudflareReport} from './CloudflareReport';
+import type {CloudReport,RouteCheck} from '../shared/cloudflare';
 import {Keywords} from './Keywords';
 import {Impact} from './Impact';
 import type {ImpactRow} from '../shared/impact';
@@ -13,7 +15,7 @@ import {within,errorMessage,time,type Summary} from './live';
 type Count=Record<string,number>;
 type Channel={provider:string;property:string;days:number;starts:string;ends:string;syncTime:string;totals:Count;segments:Record<string,number|string>[]};
 type WindowData={channels:Channel[];leads:Count;days:number};
-type Readings=WindowData&{imports:DigestRow[];baselines:ImpactRow[]};
+type Readings=WindowData&{cloudflare?:CloudReport|null;checks?:RouteCheck[];imports:DigestRow[];baselines:ImpactRow[]};
 const sourceNames:Record<string,string>={gsc:'Search Console',ga4:'Google Analytics 4',clarity:'Microsoft Clarity'};
 const pretty=(field:string)=>field==='ctr'?'CTR':(field[0].toUpperCase()+field.slice(1)).replace(/([a-z])([A-Z])/g,'$1 $2').replaceAll('_',' ');
 function show(key:string,n:number|string){
@@ -142,11 +144,18 @@ export function Insights({site,directory,edit,owner,go,view,auditId}:WorkProps&{
         })}
       </section>
       <Keywords {...{site,owner,edit,directory,view,days}}/>
+      {metrics&&<CloudflareReport data={metrics.cloudflare} checks={metrics.checks??[]} edit={edit} owner={owner} days={days}
+        connection={config?.connections.find(x=>x.provider==='cloudflare'&&x.state!=='disconnected')}
+        setup={()=>location.assign('/?setup=cloudflare&site='+encodeURIComponent(site.id))}
+        refresh={()=>run(async()=>{await within(site,'measurements',{action:'sync',provider:'cloudflare',days});setStatus('Cloudflare report updated.');})}
+        inspect={p=>{setPath(p);document.getElementById('wx-audit-path')?.focus();}}
+        verify={p=>run(async()=>{const response=await within<RouteCheck>(site,'measurements',{action:'check-route',path:p});
+          setStatus('Public check · '+p+' · HTTP '+response.status);})}/>}
       {metrics&&<Digests site={site} owner={owner} rows={metrics.imports??[]} refresh={()=>bump(n=>n+1)}/>}
       <div className="wx-card wx-stack">
         <h3>Page audit</h3>
         {edit&&site.authorized?<form className="wx-filters" onSubmit={e=>{e.preventDefault();void run(()=>task({kind:'audit',path}));}}>
-          <input required aria-label="Path to audit" value={path} list="wx-audit-paths" pattern="/.*" onChange={e=>setPath(e.target.value)}/>
+          <input id="wx-audit-path" required aria-label="Path to audit" value={path} list="wx-audit-paths" pattern="/.*" onChange={e=>setPath(e.target.value)}/>
           <datalist id="wx-audit-paths">{directory.documents.map(d=><option key={d.id} value={d.path}/>)}</datalist>
           <button className="wx-btn primary">Run audit</button></form>:edit?<p>Verify the domain in Settings before auditing.</p>:null}
         {report===null&&<p>No audit recorded for this selection.</p>}

@@ -10,7 +10,7 @@ const tools:Record<JobKind,string>={audit:'SEO audit',research:'Source review',a
   draft:'Page draft',sync:'Analytics refresh','media-summary':'Media inventory','lead-summary':'Lead summary'};
 const purposes:Record<string,string>={analysis:'Review content and performance',article:'Write a blog draft',page:'Improve a page',
   event:'Add an event to a page',media:'Suggest media improvements',leads:'Suggest lead follow-up priorities'};
-const providers:Record<string,string>={ga4:'Google Analytics',gsc:'Search Console',clarity:'Microsoft Clarity'};
+const providers:Record<string,string>={ga4:'Google Analytics',gsc:'Search Console',clarity:'Microsoft Clarity',cloudflare:'Cloudflare Analytics'};
 const names:Record<string,string>={'site:read':'Read pages','audit:run':'Run audits','lab:write':'Upload browser reports','analytics:read':'View analytics & audits','research:run':'Review public sources',
   'model:run':'Use a paid model','draft:write':'Prepare drafts','media:read':'Read media counts','media:upload':'Upload media','leads:summary':'Read lead counts'};
 const timestamp=(v:number)=>time(new Date(v*1000).toISOString());
@@ -105,7 +105,7 @@ function TaskForm({directory,owner,config,send,paths}:{directory:Directory;owner
       {kind==='sync'&&<><label className="wx-field">Provider<select value={provider} onChange={e=>{setProvider(e.target.value);setDays(e.target.value==='clarity'?3:28);}}>
         {Object.entries(providers).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
         <label className="wx-field">Period<select value={days} onChange={e=>setDays(+e.target.value)}>
-          {(provider==='clarity'?[1,2,3]:[7,28,90]).map(x=><option key={x} value={x}>{x} days</option>)}</select></label></>}
+          {(provider==='clarity'?[1,2,3]:provider==='cloudflare'?[7,28]:[7,28,90]).map(x=><option key={x} value={x}>{x} days</option>)}</select></label></>}
       {['audit','research','assist'].includes(kind)&&<label className="wx-field">Page path<input value={path} required pattern="/.*" list="wx-known"
         onChange={e=>{setPath(e.target.value);setSupport(list=>list.filter(s=>s!==e.target.value));}}/><datalist id="wx-known">
           {(pageModel?directory.documents.map(x=>x.path):paths).map(p=><option key={p} value={p}/>)}</datalist></label>}
@@ -128,7 +128,7 @@ function TaskForm({directory,owner,config,send,paths}:{directory:Directory;owner
     </div>}
     {paid&&<><label className="wx-field">Instructions<textarea required minLength={5} maxLength={1600} value={prompt} onChange={e=>setPrompt(e.target.value)}
       placeholder="Describe the goal and any facts the result must preserve. Avoid personal data."/></label>
-      <label className="wx-tick"><input type="checkbox" checked={history} onChange={e=>setHistory(e.target.checked)}/>Include the latest historical totals per provider</label>
+      <label className="wx-tick"><input type="checkbox" checked={history} onChange={e=>setHistory(e.target.checked)}/>Include the latest historical totals per provider and Cloudflare estimates</label>
       <small>Shares dated aggregate counts with the model. Property IDs, page labels and email content stay private.</small>
       <p>{config.provider==='none'||!config.enabled||!config.tools.includes('assist')?'Enable AI requests and choose a connected provider in Assistant settings.':
         'Uses '+config.provider+' and counts toward its daily budget. Review facts before publishing.'}</p>

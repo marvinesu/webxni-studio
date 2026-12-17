@@ -16,6 +16,7 @@ import {automation} from './gateway';
 import {latestAudit} from './audit-site';
 import {content} from './content';
 import { connections } from './connections';
+import {registryLookup} from './registry';
 import { measurementRoute } from './measurements';
 import {wpList} from './wordpress';
 import type {Env} from './router';
@@ -53,6 +54,7 @@ export async function studio(request:Request,env:Env,session:Session,match:RegEx
     const row=await c.db.prepare('SELECT report FROM discovery_reports WHERE website_id=? ORDER BY rowid DESC LIMIT 1').bind(c.id).first<string>('report');
     return respond({discovery:row?JSON.parse(row):null});
   }
+  if(action==='registry'&&request.method==='POST')return registryLookup(c);
   if(action==='keywords')return keywords(c);
   if(action==='media-details'&&request.method==='POST')return editMediaDetails(c);
   if(action==='digests'&&request.method==='POST')return importDigests(c);

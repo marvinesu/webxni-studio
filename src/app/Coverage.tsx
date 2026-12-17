@@ -12,8 +12,8 @@ const gates:Record<ReleaseGate,[string,string]>={
 };
 const health=(h?:LinkHealth)=>!h?'Not linked':h.state==='error'?'Sync error':h.state==='pending'?'Pending':
   h.empty?'No data':h.lastSync&&Date.now()-Date.parse(h.lastSync.replace(' ','T')+'Z')>7*86400000?'Over 7d':'Connected';
-const channelIds=['gsc','ga4','clarity'] as const;
-const labels=['Search Console','GA4','Clarity'];
+const channelIds=['gsc','ga4','clarity','cloudflare'] as const;
+const labels=['Search Console','GA4','Clarity','Cloudflare'];
 const attention=(x:Coverage)=>Object.values(x.providers).some(h=>h.state!=='connected'||h.empty||health(h)==='Over 7d')
   ||x.runtime==='error'||x.importing==='error'||x.lastJob==='failed'||['failed','invalidated'].includes(x.release||'');
 const system=(s:SiteRow)=>s.platform==='wordpress'?'WordPress':s.platform==='preview'?'Preview':s.platform==='parked'?'Parked':s.observed.stack||s.platform||'Unconfirmed';
@@ -26,6 +26,7 @@ const modes:Record<string,[string,(r:RecordRow)=>boolean]>={
   issues:['Errors or stale data',({status:x})=>attention(x)],
   editing:['Editor available',({status:x})=>!!x.adapter],
   needsWP:['Connect WordPress',({site:s,status:x})=>s.platform==='wordpress'&&!x.adapter],
+  edge:['Cloudflare report available',({status:x})=>!!x.edgeAt],
   reports:['Historical reports',({status:x})=>x.historical>0],
   google:['Missing Google data',({status:x})=>['gsc','ga4'].some(p=>health(x.providers[p as 'gsc'|'ga4'])!=='Connected')],
   clarity:['Missing Clarity data',({status:x})=>health(x.providers.clarity)!=='Connected'],
@@ -40,12 +41,12 @@ const modes:Record<string,[string,(r:RecordRow)=>boolean]>={
 function download(rows:RecordRow[]){
   const data=[
     ['Name','Business','Domain','Aliases','Platform','Repository','Branch','Deployment','Verified SHA','Deployment checked UTC','Candidate SHA','Sampled pages','Exact HTML matches','Sampled UTC','Comparison receipt SHA-256','Studio state','Renewal UTC',
-      'Domain renewal UTC','Domain verified','Editor','New pages','Publication','Latest release','Discovery','Audit','Pages in Studio',
+      'Domain renewal UTC','Registry domain','Registry expiration UTC','Registry checked UTC','Cloudflare captured UTC','Domain verified','Editor','New pages','Publication','Latest release','Discovery','Audit','Pages in Studio',
       ...labels.flatMap(label=>[label,label+' last sync UTC']),'Historical reports','Hostinger match','AI provider','Assistant enabled',
       'Schedules','Active agent keys','Last job','Forms','Calls','Website import','Awaiting review','Live connector'],
     ...rows.map(({site:s,status:x})=>[s.name,s.business,s.domain,s.aliases.join(' '),system(s),s.repository,s.repository?s.branch:'',s.deployment,
       s.verifiedSha,s.deploymentVerifiedAt,s.verifiedSha?'':s.observed.sourceHead,sourceComparison(s)?.attempted,sourceComparison(s)?.exact,
-      sourceComparison(s)?.checkedAt,sourceComparison(s)?.receipt,x.studioActive?'active':'paused',s.renewOn,s.dnsRenewOn,s.domainVerifiedAt,
+      sourceComparison(s)?.checkedAt,sourceComparison(s)?.receipt,x.studioActive?'active':'paused',s.renewOn,s.dnsRenewOn,s.registryDomain,s.registryExpires,s.registryChecked,x.edgeAt,s.domainVerifiedAt,
       editor(s,x),x.create,gates[x.gate][0],x.release,x.discovery,x.audit,x.pages,...channelIds.flatMap(k=>[health(x.providers[k]),x.providers[k]?.lastSync]),
       x.historical,x.hostinger,labelFor(x),x.agent,x.schedules,x.keys,x.lastJob,x.forms,x.calls,x.importing,x.pendingReview,x.runtime])
   ];
@@ -76,6 +77,8 @@ function Entry({row,open}:{row:RecordRow;open:Open}){
     ['Discovery',x.discovery?time(x.discovery):'No report','discovery'],
     ['Content',x.pages+' saved · '+(x.create?'New pages enabled':'New pages locked'),'pages'],
     ['Latest audit',x.audit?time(x.audit):'No audit','insights'],
+    ['Registry expiration',s.registryExpires||'Check registrar','settings'],
+    ['Cloudflare report',x.edgeAt?time(x.edgeAt):'No report','insights'],
     ['Historical reports',x.historical+' imported','insights'],
     ['Form / call sources',(x.forms?'Form linked':'No form')+' · '+(x.calls?'Calls linked':'No calls'),'inbox'],
     ['Website imports',x.importing?x.importing+' · '+x.pendingReview+' awaiting review':'Not configured','inbox'],

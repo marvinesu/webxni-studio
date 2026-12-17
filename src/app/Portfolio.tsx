@@ -7,6 +7,7 @@ import {GlobeIcon,ChevronIcon} from './icons';
 export const canOwn=(s:SessionInfo,b:string)=>s.memberships.some(m=>m.role==='webxni_admin'||(m.businessId===b&&m.role==='business_owner'));
 const adapterName=(s:SiteRow)=>s.platform==='wordpress'?'WordPress':s.platform==='parked'?'Parked':s.platform==='preview'?'Preview':s.observed.stack||s.adapter.replaceAll('-',' ');
 const due=(s:SiteRow)=>s.renewOn?Math.ceil((Date.parse(s.renewOn)-Date.now())/86400000):Infinity;
+const registryDue=(s:SiteRow)=>!!s.registryExpires&&Date.parse(s.registryExpires)-Date.now()<=30*86400000;
 const verified=(s:SiteRow)=>s.authorized&&s.observed.home===200;
 const readForm=(form:HTMLFormElement)=>Object.fromEntries(new FormData(form).entries()) as Record<string,string>;
 
@@ -69,7 +70,7 @@ export function Portfolio({sites,session,open,refresh,coverage}:{coverage:()=>vo
   const current=sites.filter(s=>s.state!=='deleted');
   const count=current.filter(s=>s.platform!=='parked'&&s.platform!=='preview');
   const visible=sites.filter(s=>(filter==='deleted'?s.state==='deleted':s.state!=='deleted')&&
-    (['all','deleted'].includes(filter)||filter===s.platform||filter===s.state||filter==='maintenance'&&!!(s.livePaused||s.livePauseOn)||filter==='attention'&&!verified(s)||filter==='renew'&&due(s)<=30)
+    (['all','deleted'].includes(filter)||filter===s.platform||filter===s.state||filter==='maintenance'&&!!(s.livePaused||s.livePauseOn)||filter==='attention'&&!verified(s)||filter==='renew'&&due(s)<=30||filter==='registry'&&registryDue(s))
     &&[s.name,s.business,s.domain,s.repository,...s.aliases].join(' ').toLowerCase().includes(search.toLowerCase()));
   const owner=session.memberships.some(m=>m.role==='business_owner'||m.role==='webxni_admin');
   return <div className="wx wx-stack">
@@ -81,12 +82,18 @@ export function Portfolio({sites,session,open,refresh,coverage}:{coverage:()=>vo
       <div><small>Release matches</small><strong>{current.filter(x=>x.repositoryVerifiedAt&&x.deploymentVerifiedAt).length}</strong><small>Commit linked to deployment</small></div>
       <div><small>Renewals in 30 days</small><strong>{count.filter(s=>due(s)<=30).length}</strong><small>{count.filter(s=>!s.renewOn).length} without a date</small></div>
     </div>
+    {count.some(registryDue)&&<div className="wx-note">
+      <strong>Check registry dates within 30 days</strong>
+      <div className="wx-actions">{count.filter(registryDue).sort((a,b)=>a.registryExpires!.localeCompare(b.registryExpires!)).map(s=>
+        <a className="wx-btn" key={s.id} href={'/?site='+s.id+'&tab=settings'}>{s.registryDomain} · {s.registryExpires}</a>)}</div>
+      <small>Confirm billing and auto-renewal with your registrar. Subscription dates are managed separately.</small>
+    </div>}
     <div className="wx-card wx-directory">
       <div className="wx-filters">
         <input type="search" aria-label="Find website" placeholder="Search websites, domains or repositories" value={search} onChange={e=>setSearch(e.target.value)}/>
         <select aria-label="Website filter" value={filter} onChange={e=>setFilter(e.target.value)}>
           <option value="all">All websites</option><option value="repository">Repository sites</option><option value="wordpress">WordPress</option>
-          <option value="renew">Due in 30 days</option><option value="attention">Needs verification</option><option value="paused">Paused in Studio</option><option value="maintenance">Public pause or schedule</option>
+          <option value="renew">Subscription due in 30 days</option><option value="registry">Registry date within 30 days</option><option value="attention">Needs verification</option><option value="paused">Paused in Studio</option><option value="maintenance">Public pause or schedule</option>
           <option value="preview">Previews</option><option value="parked">Parked</option>{owner&&<option value="deleted">Trash</option>}
         </select>
       </div>
@@ -112,6 +119,14 @@ export function SiteSettings({site,owner,admin,refresh}:{site:SiteRow;owner:bool
     if(!site.authorized&&owner)within<{dnsProof:string}>(site,'operations').then(x=>setProof(x.dnsProof)).catch(e=>setError(errorMessage(e)));
     if(admin&&site.state!=='deleted')within<Summary>(site,'connections').then(x=>setHostDate(x.platform?.hosts.find(h=>h.domain===site.domain)?.annualDate||'')).catch(()=>{});
   },[site.id,site.authorized]);
+  const [registry,setRegistry]=useState({registeredDomain:site.registryDomain,expiresOn:site.registryExpires,checkedAt:site.registryChecked});
+  async function checkRegistry(){
+    setBusy(true);setError('');setFeedback('');
+    try{
+      const row=await within<{registeredDomain:string;expiresOn:string;checkedAt:string}>(site,'registry',{action:'check'});
+      setRegistry(row);setFeedback('Registry checked. The saved dates are unchanged.');refresh();
+    }catch(e){setError(errorMessage(e));}finally{setBusy(false);}
+  }
   async function apply(body:object){
     setBusy(true);setError('');setFeedback('');
     try{await within(site,'operations',body);setFeedback('Website settings saved.');setDialog('');setReason('');setConfirm('');refresh();}
@@ -146,6 +161,16 @@ export function SiteSettings({site,owner,admin,refresh}:{site:SiteRow;owner:bool
         <h2>Annual subscription</h2>
         <p>Use the domain expiration date or set an independent yearly renewal. All dates use UTC. Studio does not charge a card or renew your domain.</p>
         {site.livePauseOn&&<div className="wx-note">Public pause approved for {site.livePauseOn} UTC. Changing dates here leaves this schedule in place. Review it in Live site.</div>}
+        {!!site.enabled&&!!site.authorized&&/\.(com|org)$/.test(site.domain)&&<div className="wx-inset wx-stack">
+          <div className="wx-line"><strong>Public registry {registry.expiresOn?'· '+registry.expiresOn:''}</strong>
+            <button className="wx-btn" disabled={busy} onClick={()=>void checkRegistry()}>Check registry</button></div>
+          {registry.registeredDomain&&registry.checkedAt&&<small>{registry.registeredDomain} · Checked {time(registry.checkedAt)}</small>}
+          <p>The registry expiration can differ from the registrar’s billing date. Check the date with the registrar before saving.</p>
+          {registry.expiresOn&&<div className="wx-actions">
+            <button className="wx-btn" disabled={busy} onClick={()=>{setDns(registry.expiresOn!);setFeedback('Domain date filled in. Choose Save dates to apply it.');}}>Use registry date</button>
+            {site.dnsRenewOn&&site.dnsRenewOn!==registry.expiresOn&&<span className="wx-tag">Different from saved date</span>}
+          </div>}
+        </div>}
         {hostDate&&<button className="wx-btn" onClick={()=>setDns(hostDate)}>Use Hostinger expiration · {hostDate}</button>}
         <div className="wx-cols"><label className="wx-field">Domain renewal date<input type="date" value={dns} onChange={e=>setDns(e.target.value)}/></label>
           <label className="wx-field">Subscription renewal date<input type="date" disabled={align} value={align?dns:renew} onChange={e=>setRenew(e.target.value)}/></label></div>

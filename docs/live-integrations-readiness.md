@@ -15,7 +15,7 @@ This runbook describes the protected deployments as of 17 December 2026. The [li
 | External inbox bindings | None | Explicit verified set required |
 | Public publication | Disabled | Subject to adapter, target, approval and owner gates |
 
-Both databases have the additive sequence `0001` through `0025`. Production was exported before promotion, restored to a separate SQLite database and checked for integrity and migration compatibility. Retain secure backups and Cloudflare recovery timestamps outside the repository. A Worker rollback does not roll back D1, R2 or third-party actions.
+Both databases have the additive sequence `0001` through `0026`. Production was exported before promotion, restored to a separate SQLite database and checked for integrity and migration compatibility. Retain secure backups and Cloudflare recovery timestamps outside the repository. A Worker rollback does not roll back D1, R2 or third-party actions.
 
 ### Identity and encryption
 
@@ -51,6 +51,16 @@ npm run deploy:production
 Keep original provider summaries in the private history. A report cannot create a connection, change a stream, authorize a model, set an impact baseline or imply recent traffic. Search Console uses exact HTTPS prefixes, Clarity requires a matching connected project and GA4 file imports require the connected property. Each report has its own digest. A different digest for the same period and property requires review before replacing the original.
 
 For the initial verified GA4 backfill an operator matched the numeric property in Google's report with an independent Google account notice pairing the same ID with the exact registered domain. These rows carry the `google-notice` label. A brand, page title, report schedule or similar hostname is insufficient. Keep uncertain reports outside the website until a verified stream resolves the match. Store the aggregates and page labels only. Exclude message bodies, sender headers, embedded tracking links and account details.
+
+### Cloudflare Analytics and domain dates
+
+Cloudflare GraphQL supplies site traffic. The optional browser measurements come from Web Analytics already in place. Studio never adds a beacon as a side effect of a measurement connection. Use a dedicated read-only token, scoped to the intended zone and account. Keep preview and production credentials separate. Read the [Cloudflare token instructions](https://developers.cloudflare.com/analytics/graphql-api/getting-started/authentication/api-token-auth/) and the [hostname-filtered query example](https://developers.cloudflare.com/analytics/graphql-api/tutorials/end-customer-analytics/).
+
+- Verify the active zone through the REST API. The reporting scope contains the canonical hostname and an already confirmed www counterpart, if present. For a subdomain in a shared zone the query is still restricted to its own hostname. A change of zone, account, domain or alias set requires a new check. Studio keeps the token and internal identifiers encrypted per website.
+- One refresh uses one or two zone lookups and three fixed GraphQL queries. The edge query includes requests directed to the site, status codes, bytes and Cloudflare visits. The browser query returns page loads and performance categories. The separate route query accepts at most 100 discovered public paths. It excludes account pages, query strings and undiscovered addresses. A denied browser dataset has its own status. No raw visitor events are stored.
+- The 7 and 28 day reports end yesterday in UTC. An edge query for 90 days was outside the current account retention limit. Adaptive sampling means that separate totals and breakdowns can differ, particularly for low-volume pages. Do not equate edge visits with people or infer that a URL is currently broken from a historical 404. Run **Check URL** for an independent, dated public response. Requests obey robots and remain on the selected public path.
+- A one-time operator capture has its own origin, date and digest. It grants no continuous access. Owners can authorize recurring refreshes in **Website → Assistant → Analytics refresh**. Enable a daily refresh of the desired length before starting a comparison. Impact tracking matches saved reports to the original hostname set and exact before or after dates, including the selected page when present. No matching sample means a blank. Deactivating a connection stops its sync schedules.
+- Verify registration under **Settings → Site & renewal**. Studio reads the matching expiration event from the authoritative .com or .org [RDAP registry](https://data.iana.org/rdap/dns.json). The lookup is restricted to an authorized root or a subdomain whose parent belongs to the same business. Store only the domain, date, source and retrieval time. A public expiration date can diverge from an invoice, renewal deadline or grace period. Confirm it with the registrar before copying it. Only **Save dates** changes the subscription settings. If the registry is unavailable, enter the date manually.
 
 ### Existing inboxes
 
