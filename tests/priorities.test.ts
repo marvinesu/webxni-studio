@@ -80,7 +80,7 @@ it('projects just active counts with the latest valid homepage audit, checked po
   function add(key:string,date:string,host:string,flag=false){
     audit.run(key,id,JSON.stringify({page:{url:'https://'+host+'/',noindex:flag},findings:flag?[{area:'accessibility',priority:'medium',description:'PRIVATE NOTE'},
       {area:'indexing',code:'robots-conflict'},{area:'security',code:'form-transport'},{area:'security',code:'response-policy'},
-      {area:'discoverability',code:'visible-text'},{code:'PRIVATE-CUSTOM'}]:[]}),date);
+      {area:'discoverability',code:'visible-text'},{area:'contact links',code:'phone-routing',evidence:'PRIVATE PHONE'},{code:'PRIVATE-CUSTOM'}]:[]}),date);
   }
   add('home','2025-06-20','www.'+domain,true);add('late-import','2025-06-10',domain);add('wrong','2025-06-21','other.example.org');
   const data=JSON.stringify({domain,checkedAt:at,rows:[
@@ -90,7 +90,7 @@ it('projects just active counts with the latest valid homepage audit, checked po
   expect(site).toMatchObject({id,inbox:{fresh:1,pending:1,deliveryIssues:1},agent:true,drafts:1,
     posts:{checked:2,flagged:1},broken:1,brokenAt:'2025-06-30',response:{status:404},
     audit:{id:'home',checkedAt:'2025-06-20',accessibility:true,noindex:true}});
-  expect(site.audit?.flags.sort()).toEqual(['form-transport','response-policy','robots-conflict','visible-text']);
+  expect(site.audit?.flags.sort()).toEqual(['form-transport','phone-routing','response-policy','robots-conflict','visible-text']);
   expect(JSON.stringify(site)).not.toMatch(/private|@|lead_id|email|sealed|demo-beta|details/i);
   sqlite.exec(`UPDATE site_connections SET public_config='{"shared":true,"generation":"unmanaged"}' WHERE provider='anthropic'`);
   expect((await read())[0].agent).toBe(false);

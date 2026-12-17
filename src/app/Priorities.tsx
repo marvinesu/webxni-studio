@@ -4,7 +4,7 @@ import {call,errorMessage,time,type SiteRow} from './live';
 import './priorities.css';
 
 const categories={
-  attention:'Needs review',availability:'Homepage errors',inbox:'Leads and alerts',
+  attention:'Needs review',availability:'Homepage errors',inbox:'Leads and alerts',contact:'Phone links',
   discovery:'Search and accessibility',speed:'Loading speed',security:'Security',content:'Articles',all:'All verified sites',
 };
 type Filter=keyof typeof categories;
@@ -49,6 +49,9 @@ function issues(s:SiteSignals): Item[] {
     next:'Confirm the owner wants the page in search before changing any directive.',...insights});
   if(audit){
     const has=(code:typeof audit.flags[number])=>audit.flags.includes(code);
+    if(has('phone-routing'))tasks.push({group:'contact',rank:113,label:'Verify phone destinations',
+      why:'The homepage HTML contains a possible placeholder or a link that disagrees with its label.',when:audit.checkedAt,
+      next:'Check the phone link details in the site report. Confirm the intended routing and any tracking with the business before making changes.',...insights});
     if(has('form-transport'))tasks.push({group:'security',rank:130,label:'Check form privacy before accepting submissions',
       why:'A form included an explicit HTTP destination in the homepage HTML.',when:audit.checkedAt,
       next:'Confirm the authorized HTTPS destination with the business. Check with synthetic details in preview only.',...insights});

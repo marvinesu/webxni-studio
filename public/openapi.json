@@ -3007,6 +3007,75 @@
           "metric"
         ]
       },
+      "PhoneLinks": {
+        "type": "object",
+        "properties": {
+          "links": {
+            "type": "integer"
+          },
+          "inspected": {
+            "type": "integer"
+          },
+          "compared": {
+            "type": "integer"
+          },
+          "placeholders": {
+            "type": "integer"
+          },
+          "mismatches": {
+            "type": "integer"
+          },
+          "issues": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "position": {
+                  "type": "integer"
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "placeholder",
+                    "mismatch"
+                  ]
+                },
+                "source": {
+                  "type": "string",
+                  "enum": [
+                    "text",
+                    "aria-label"
+                  ]
+                },
+                "labelEnding": {
+                  "type": "string"
+                },
+                "targetEnding": {
+                  "type": "string"
+                },
+                "template": {
+                  "type": "string"
+                },
+                "widget": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "position",
+                "kind"
+              ]
+            }
+          }
+        },
+        "required": [
+          "links",
+          "inspected",
+          "compared",
+          "placeholders",
+          "mismatches",
+          "issues"
+        ]
+      },
       "Snapshot": {
         "type": "object",
         "properties": {
@@ -3015,6 +3084,9 @@
           },
           "hiddenUnlabeled": {
             "type": "integer"
+          },
+          "phoneLinks": {
+            "$ref": "#/components/schemas/PhoneLinks"
           },
           "protections": {
             "type": "object",

@@ -43,6 +43,14 @@ const mf=new Miniflare(convertV4MiniflareOptions({
     if(url.href==='https://api.anthropic.com/v1/models/claude-fixture'&&request.method==='GET'&&
         request.headers.get('x-api-key')==='example-private-model-test-value')
       return Response.json({id:'claude-fixture'});
+    if(url.origin==='https://priorities.example.org'){
+      if(url.pathname==='/robots.txt')return new Response('User-agent: *\nAllow: /');
+      if(url.pathname==='/')return new Response(
+        '<!doctype html><html lang="en"><title>Priority example</title><main><h1>Priority example</h1>'+
+        '<div data-elementor-id="21"><div data-element_type="widget" data-id="abc7890"><a href="tel:+12065550159">(206) 555-0140</a></div></div>'+
+        '<a href="tel:123456789">Call</a></main></html>',{headers:{'content-type':'text/html'}});
+      return new Response('No document',{status:404});
+    }
     if(url.origin==='https://caliviewlandscape.com'){
       if(url.pathname==='/robots.txt')return new Response('User-agent: *\nAllow: /');
       if(url.pathname==='/')return serve(extra,'/layout.html');

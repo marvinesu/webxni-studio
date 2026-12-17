@@ -5,6 +5,7 @@ import {boundedText,inScope,publicGet,robotsFor,robotsPolicy,sitemapCandidates,s
 import {network,type Site} from './sites';
 import type {Env} from './router';
 import {digest,fail,rate} from './policy';
+import {inspectPhoneLinks} from './phone-links';
 import {snapshots} from './measurements';
 
 type Element=DefaultTreeAdapterMap['element'];
@@ -41,8 +42,9 @@ function analyze(html:string,url:URL,domain:string){
   const unlabeled=controls.filter(e=>!attr(e,'aria-label').trim()&&!attr(e,'aria-labelledby').trim()&&!labels.has(attr(e,'id'))&&!insideLabel(e));
   const links=new Set<string>();
   let contactLink=false,serviceLink=false,locationLink=false;
-  for(const a of by('a')){
-    const href=attr(a,'href');
+  const anchors=by('a'),phoneLinks=inspectPhoneLinks(anchors,content);
+  for(const a of anchors){
+    const href=attr(a,'href').trim();
     if(/^(tel:|mailto:)/i.test(href))contactLink=true;
     try {
       const target=new URL(href,url);
@@ -72,7 +74,7 @@ function analyze(html:string,url:URL,domain:string){
     words:text.split(/\s+/).filter(Boolean).length,headings:by('h1').length,main:!!main,language:attr(first('html'),'lang').slice(0,20),structuredTypes:[...types].slice(0,35),
     invalidStructured:bad,internalLinks:links.size,images:images.length,missingAlt:images.filter(e=>!has(e,'alt')).length,unlabeledControls:unlabeled.length,
     untabbableUnlabeled:unlabeled.filter(e=>/^-[1-9]\d*$/.test(attr(e,'tabindex').trim())).length,
-    contactLink,serviceLink,locationLink},links:[...links],sampleText:text.slice(0,4500)};
+    phoneLinks,contactLink,serviceLink,locationLink},links:[...links],sampleText:text.slice(0,4500)};
 }
 
 export async function publicEvidence(env:Env,site:Site,path:string,policy?:Awaited<ReturnType<typeof robotsFor>>,pinPath=false) {
@@ -174,6 +176,13 @@ export function recommendations(p:Snapshot):Finding[]{
   if(!p.headline||p.words<40)add('visible-text','high','discoverability','Make the main answer readable in HTML',
     p.words+' visible words in the extracted HTML, '+p.headings+' primary headings','Check rendered and initial HTML. Include the primary service, location and next step as text where relevant.',
     'Rendered page and indexed text','appearance/ai-features');
+  const phones=p.phoneLinks;
+  if(phones && (phones.placeholders||phones.mismatches)){
+    add('phone-routing','high','contact links','Confirm where the call buttons lead',
+      'Phone links inspected in HTML · '+phones.inspected+' of '+phones.links+'. Possible placeholders · '+phones.placeholders+'. Numbers differing from their labels · '+phones.mismatches+'.',
+      'Inspect the flagged links on desktop and mobile. Confirm the intended number and any dynamic tracking with the business before editing the link or label.',
+      'Flagged destinations after the next audit. Compare verified call receipts separately.');
+  }
   if(p.protections?.insecureForms)add('form-transport','high','security','Use HTTPS for form submissions',
     p.protections.insecureForms+' form actions explicitly use HTTP. No forms were submitted.',
     'Confirm the approved secure destination with the owner and check the form in staging before publishing.','Forms with explicit HTTP actions');
