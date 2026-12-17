@@ -159,3 +159,21 @@ it('binds untrusted lab evidence to the exact authorized website, device, tool a
   await post({action:'key',id:reader.id,state:'revoked'});
   expect((await reader.call(lab)).status).toBe(403);
 });
+
+it('respects the separate lead-count grant on analytics and checks the tool for every composite action',async()=>{
+  const {issue,post}=await fixture();
+  const analytics=await issue(['site:read','analytics:read','model:run','research:run','draft:write']);
+  const leads=await issue(['leads:summary','analytics:read','model:run','research:run']);
+  expect(await (await analytics.call(route+'/analytics')).json()).not.toHaveProperty('leads');
+  expect((await analytics.call(route+'/drafts')).status).toBe(405);
+  expect(await (await leads.call(route+'/analytics')).json()).toHaveProperty('leads');
+  await post({action:'profile',profile:{...profile,provider:'openai',tools:['assist','suggest']}});
+  expect(await (await leads.call(route+'/analytics')).json()).not.toHaveProperty('leads');
+  expect((await leads.call(route+'/jobs',{kind:'assist',purpose:'leads',prompt:'Review the counts'})).status).toBe(403);
+  expect((await analytics.call(route+'/jobs',{kind:'assist',purpose:'article',prompt:'Draft an article'})).status).toBe(403);
+  const request={auditId:crypto.randomUUID(),code:'title-test',doc:crypto.randomUUID(),parent:null};
+  expect((await analytics.call(route+'/recommendations',request)).status).toBe(403);
+  await post({action:'profile',profile});
+  const noPage=await issue(['analytics:read','draft:write']);
+  expect((await noPage.call(route+'/recommendations',request)).status).toBe(403);
+});

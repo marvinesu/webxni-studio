@@ -1,3 +1,4 @@
+import {taskSchema} from '../shared/agent-requests';
 import {z} from 'zod';
 import {pageSchema,publicPath} from '../shared/astro';
 import {scopes,type Scope,type Profile,type JobKind} from '../shared/tasks';
@@ -7,21 +8,7 @@ import {active,findSite,network,type Site} from './sites';
 
 export const scope=z.enum(scopes);
 export const kinds=z.enum(['audit','research','suggest','draft','assist','sync','media-summary','lead-summary']);
-const path=publicPath.default('/');
-const text=z.string().trim().min(4).max(300);
-const uuid=z.uuid();
-export const task=z.discriminatedUnion('kind',[
-  z.object({kind:z.literal('audit'),path}).strict(),
-  z.object({kind:z.literal('research'),path}).strict(),
-  z.object({kind:z.literal('suggest'),auditId:uuid,code:z.string().regex(/^[a-z0-9-]{1,50}$/),doc:uuid.optional(),parent:uuid.nullable().optional()}).strict(),
-  z.object({kind:z.literal('draft'),doc:uuid,parent:uuid.nullable(),summary:text,page:pageSchema,
-    auditId:uuid,code:z.string().regex(/^[a-z0-9-]{1,50}$/)}).strict(),
-  z.object({kind:z.literal('assist'),path,purpose:z.enum(['analysis','article','page','event','leads','media']),
-    prompt:z.string().trim().min(5).max(1600),doc:uuid.optional(),parent:uuid.nullable().optional()}).strict(),
-  z.object({kind:z.literal('sync'),provider:z.enum(['gsc','ga4','clarity']),days:z.number().int()}).strict(),
-  z.object({kind:z.literal('media-summary')}).strict(),
-  z.object({kind:z.literal('lead-summary')}).strict(),
-]);
+export const task=taskSchema(pageSchema,publicPath);
 export type Task=z.infer<typeof task>;
 export const profileSchema=z.object({
   enabled:z.boolean(),provider:z.enum(['none','openai','anthropic']),
@@ -40,13 +27,15 @@ export function permissionsFor(op:Task):Scope[]{
     case 'research':return ['research:run'];
     case 'media-summary':return ['media:read'];
     case 'lead-summary':return ['leads:summary'];
-    case 'draft':case 'suggest':return ['draft:write','analytics:read'];
+    case 'draft':return ['draft:write','analytics:read','site:read'];
+    case 'suggest':return op.doc?['draft:write','analytics:read','site:read']:['draft:write','analytics:read'];
     case 'sync':return [];
     case 'assist':{
       const list:Scope[]=['model:run','analytics:read','research:run'];
       if(op.purpose==='media')list.push('media:read');
       if(op.purpose==='leads')list.push('leads:summary');
       if(['page','event','article'].includes(op.purpose))list.push('draft:write');
+      if(['page','event'].includes(op.purpose))list.push('site:read');
       return list;
     }
   }
@@ -77,7 +66,14 @@ export async function checkTool(db:D1Database,site:Site,op:Task,agent?:Agent|nul
   if(agent||op.kind==='assist'||scheduled&&op.kind!=='sync'){
     const config=await profile(db,site.id);
     requireAccess(config.enabled&&config.tools.includes(op.kind),'This task is disabled in site settings');
-    if(op.kind==='assist'&&config.provider==='none')fail(409,'Choose and connect an AI provider first.');
+    if(op.kind==='suggest'&&op.doc)requireAccess(config.tools.includes('draft'),'Page drafts are disabled in site settings');
+    if(op.kind==='assist'){
+      if(config.provider==='none')fail(409,'Choose and connect an AI provider first.');
+      if(op.purpose==='leads')requireAccess(config.tools.includes('lead-summary'),'Lead summaries are disabled in site settings');
+      if(op.purpose==='media')requireAccess(config.tools.includes('media-summary'),'Media inventory is disabled in site settings');
+      if(['page','event','article'].includes(op.purpose))requireAccess(config.tools.includes('draft'),'Drafts are disabled in site settings');
+      if(!['page','event'].includes(op.purpose)&&(op.doc!==undefined||op.parent!==undefined))fail(400,'This request does not take a document');
+    }
   }
   if('path'in op)await knownPage(db,site.id,op.path);
 }

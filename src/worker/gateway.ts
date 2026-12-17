@@ -173,13 +173,18 @@ export async function gateway(request:Request,env:Env) {
     await note();
     return respond(await dispatch(c,op,row));
   }
+  if(resource==='drafts')fail(405,'Send a draft with POST');
   if(resource==='jobs'){
     if(!record)fail(404,'Use a job ID');
     const result=await jobDetails(db,record,id,row.id);await note();return respond(result);
   }
   if(resource==='analytics'||resource==='audits'||resource==='recommendations'){
     requireScopes(row,['analytics:read']);await note();
-    if(resource==='analytics')return respond({...await snapshots(db,id,Number(url.searchParams.get('days')??28)),imports:await digests(db,id)});
+    if(resource==='analytics'){
+      const {leads,...metrics}=await snapshots(db,id,Number(url.searchParams.get('days')??28));
+      const includeLeads=cfg.tools.includes('lead-summary')&&JSON.parse(row.scopes_json).includes('leads:summary');
+      return respond({...metrics,...(includeLeads?{leads}:{}),imports:await digests(db,id)});
+    }
     const report=await latestAudit(db,id,record);
     if(record&&!report)fail(404,'Unknown audit');
     return respond(resource==='audits'?{audit:report}:{auditId:report?.id??null,recommendations:report?.findings??[]});

@@ -79,6 +79,8 @@ function TaskForm({directory,owner,config,send}:{directory:Directory;owner:boole
   const doc=directory.documents.find(x=>x.path===path);
   const interval=schedulable?cycle:0;
   const paid=kind==='assist';
+  const feature=purpose==='leads'?'lead-summary':purpose==='media'?'media-summary':pageModel||purpose==='article'?'draft':null;
+  const disabledTool=!!feature&&!config.tools.includes(feature);
   const [days,setDays]=useState(28);
   function run(e:FormEvent){
     e.preventDefault();
@@ -110,8 +112,9 @@ function TaskForm({directory,owner,config,send}:{directory:Directory;owner:boole
       placeholder="Describe the goal and any facts the result must preserve. Avoid personal data."/></label>
       <p>{config.provider==='none'||!config.enabled||!config.tools.includes('assist')?'Enable AI requests and choose a connected provider in Assistant settings.':
         'Uses '+config.provider+' and counts toward its daily budget. Review facts before publishing.'}</p>
+      {feature&&disabledTool&&<p className="wx-error">Enable {tools[feature]} in Assistant settings for this request.</p>}
       {pageModel&&!doc&&<p className="wx-error">Choose an imported page.</p>}</>}
-    <button className="wx-btn primary" disabled={pageModel&&!doc||paid&&(config.provider==='none'||!config.enabled||!config.tools.includes('assist'))}>
+    <button className="wx-btn primary" disabled={pageModel&&!doc||paid&&(disabledTool||config.provider==='none'||!config.enabled||!config.tools.includes('assist'))}>
       <SparkIcon/>{interval?'Save schedule':paid?'Run with '+config.provider:'Run now'}</button>
   </form>;
 }
@@ -177,6 +180,8 @@ export function Assistant({site,directory,owner,edit,view,go}:WorkProps){
         <div className="wx-stack">
           <p>Bind a Studio key to one Cloudflare Access service token and this website. Use the minimum permissions needed. No API key can publish.</p>
           <code className="wx-code">{location.origin}/api/v1/sites/{site.id}</code>
+          <div className="wx-actions"><a className="wx-btn" href="/openapi.json" download="webxni-studio-api.json">Download OpenAPI 3.1</a>
+            <a className="wx-btn" href="/agent-guide.md" download="webxni-agent-guide.md">Download agent guide</a></div>
           {state.keys.map(x=><div key={x.id} className="wx-row"><div className="wx-grow"><strong>{x.label}</strong>
             <small>{x.scopes.join(' · ')}</small><small>{x.lastSeen?'Used '+time(x.lastSeen):'Unused'} · Expires {timestamp(x.expiresAt)}</small></div>
             <span className="wx-tag">{x.expiresAt*1000<=Date.now()?'expired':x.state}</span>

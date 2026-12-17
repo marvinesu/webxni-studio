@@ -29,7 +29,9 @@
     "pretest:wordpress": "npm run connectors",
     "test:wordpress": "node tests/wordpress/run.mjs",
     "audit:browser": "node scripts/browser-audit.mjs",
-    "test:runtime": "node tests/runtime.e2e.mjs"
+    "test:runtime": "node tests/runtime.e2e.mjs",
+    "api:generate": "node scripts/agent-openapi.mjs",
+    "api:check": "node scripts/agent-openapi.mjs --check"
   },
   "dependencies": {
     "@cloudflare/vite-plugin": "^2.0.3",
