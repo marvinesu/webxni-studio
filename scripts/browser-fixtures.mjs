@@ -149,4 +149,5 @@ export async function seedPriorities(mf){
   };
   await post('connections',{action:'model',provider:'anthropic',key:'example-private-model-test-value',model:'claude-fixture',dailyRuns:1});
   await post('agent',{action:'profile',profile:{provider:'anthropic',enabled:true,facts:'',voice:'',restrictions:'',tools:['research','assist','audit']}});
+  await post('agent',{action:'run',task:{kind:'audit'}});
 }

@@ -29,6 +29,28 @@ function show(key:string,n:number|string){
 function Totals({data}:{data:Count}){
   return <div className="wx-actions">{Object.entries(data).map(([key,n])=><span className="wx-tag" key={key}>{pretty(key)} · {show(key,n)}</span>)}</div>;
 }
+function PhoneReview({data:p}:{data:NonNullable<SiteAudit['page']['phoneLinks']>}){
+  const flagged=p.placeholders+p.mismatches;
+  return <details className="wx-inset wx-expand" open={flagged>0}>
+    <summary>Phone links · {flagged?flagged+' to review':p.links?p.inspected+' inspected':'None detected in HTML'}</summary>
+    <div className="wx-stack">
+      <p>Studio looked at {p.inspected} of {p.links} telephone links in the original HTML.
+        {' '}{p.compared} had a North American number in both the destination and a comparable label.
+        Hidden controls may appear here. Scripts can change call tracking after the page loads.</p>
+      <div className="wx-actions"><span className="wx-tag">Possible placeholders · {p.placeholders}</span>
+        <span className="wx-tag">Different numbers · {p.mismatches}</span></div>
+      {p.issues.map(i=><div className="wx-stack" key={i.position}>
+        <strong>Phone link {i.position}{i.template&&' · Elementor document '+i.template}{i.widget&&' · Widget '+i.widget}</strong>
+        {i.kind==='placeholder'?<p>The destination is empty or looks like an example number.</p>:
+          <p>{i.source==='aria-label'?'Accessible label':'Link text'} ends in {i.labelEnding}. The link targets a different number
+            {i.labelEnding===i.targetEnding?' with the same last four digits.':' ending in '+i.targetEnding+'.'}</p>}
+      </div>)}
+      {flagged>p.issues.length&&<p>Showing the first {p.issues.length} issues in source order.</p>}
+      <p>Check desktop and mobile layouts. Confirm the intended number and any forwarding with the business before editing.
+        Studio has not placed a call or verified who receives it.</p>
+    </div>
+  </details>;
+}
 function Observations({report}:{report:SiteAudit}){
   const p=report.page;
   return <section className="wx-card wx-stack"><div className="wx-line"><div><h3>{p.title||p.headline||p.url}</h3>
@@ -39,6 +61,7 @@ function Observations({report}:{report:SiteAudit}){
       <div><small>Text in HTML</small><strong>{p.words}</strong><small>{p.headings} main headings</small></div>
       <div><small>Images without alt</small><strong>{p.missingAlt} / {p.images}</strong><small>HTML sample</small></div>
     </div>
+    {p.phoneLinks&&<PhoneReview key={report.id} data={p.phoneLinks}/>}
     <details className="wx-inset wx-expand"><summary>Inspect public HTML and crawl signals</summary>
       <div className="wx-stack">
         <p>These observations come from server responses. Search indexing, AI citations, rendered layout and real visitor performance need separate evidence.</p>

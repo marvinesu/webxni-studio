@@ -233,7 +233,7 @@ it.each(['openai','anthropic'])('keeps long %s article requests editable and tra
   sqlite.exec(`INSERT INTO site_route_checks VALUES('daniels-main','danielslockkey.com','/',200,'2025-06-08','operator')`);
   const original=env.SITE_FETCH!;
   env.SITE_FETCH=async (url,init)=>new URL(String(url)).pathname==='/locations/'?
-    new Response(html.replace('Example one','Serving the local area. support@example.test'),{headers:{'content-type':'text/html'}}):original(url,init);
+    new Response(html.replace('Example one','Serving the local area. support@example.test <a href="tel:+12065550197">(206) 555-0161</a>'),{headers:{'content-type':'text/html'}}):original(url,init);
   const prompts:string[]=[];
   env.PROVIDER_FETCH=async(input,opts)=>{
     const url=new URL(String(input));
@@ -254,6 +254,10 @@ it.each(['openai','anthropic'])('keeps long %s article requests editable and tra
   const first=await (await identity.call(route+'/jobs',task)).json<Job>();
   expect(first.state,first.error??'').toBe('completed');
   expect(prompts[0]).toContain('Serving the local area');
+  const message=JSON.parse(prompts[0]);
+  const summary=JSON.parse(provider==='openai'?message.input:message.messages[0].content).data.pages[1];
+  expect(summary.phoneLinks).toEqual({links:1,inspected:1,compared:1,placeholders:0,mismatches:1});
+  expect(prompts[0]).not.toMatch(/0161|0197|labelEnding|targetEnding/);
   expect(prompts[0]).not.toMatch(/2026-01-28|http522|2025-06-07|2025-06-08/);
   const second=await (await post({action:'run',task:{...task,useHistory:true}})).json<Job>();
   expect(second.state,second.error??'').toBe('completed');

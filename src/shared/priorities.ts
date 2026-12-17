@@ -2,7 +2,7 @@ export type HomeSample={
   starts:string; ends:string; sampled:boolean; requests:number; serverErrors:number;
   codes:Record<string,number>|null; peak:{date:string; count:number}|null;
 };
-export const publicChecks=['indexing','robots-conflict','visible-text','response-policy','form-transport','delivery'] as const;
+export const publicChecks=['indexing','robots-conflict','visible-text','response-policy','form-transport','delivery','phone-routing'] as const;
 export type SiteSignals={
   id:string; domain:string; home:HomeSample|null;
   response:{checkedAt:string; status:number}|null;
@@ -17,6 +17,7 @@ export type SiteSignals={
 export type PriorityView={asOf:string; sites:SiteSignals[]};
 
 export const requests={
+  contact:'Review the homepage phone-link observations. Distinguish possible placeholders from conflicting numbers. Describe how to inspect the rendered buttons and confirm tracking with the owner. Do not assume which number is correct, place a call or infer any missed inquiries.',
   availability:'Review homepage reliability. Separate homepage 5xx responses from host totals and the most recent HTTP check. Identify the first two hosting or application checks and the seven-day indicator to monitor. Do not infer downtime, visitor counts or lost inquiries.',
   speed:'Prioritize one mobile speed improvement. Distinguish dated browser observations from lab evidence. Explain how to verify it on mobile, preserve the site design and compare the next 28 days.',
   security:'Review the public homepage form destinations and browser protection headers. Distinguish observations from verified risks. Recommend one change for preview and describe how to test it with synthetic data. Keep security checks passive.',

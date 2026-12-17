@@ -1,3 +1,4 @@
+import {phoneCounts} from './phone-links';
 import {postReview} from './public-posts';
 import {postCounts} from '../shared/public-posts';
 import {routeChecks} from './route-check';
@@ -33,6 +34,7 @@ Check the supplied supporting pages before drafting. Cite source numbers for fac
 Only treat an HTTP policy as observed if it was supplied. Do not diagnose vulnerabilities or attempt changes. Distinguish controlled browser timing from field experience.
 Historical summaries are dated samples. Never treat them as current data or combine them with channel totals.
 Lead stages, recorded calls, form receipts and delivery states can overlap. Never add them together. A phone link click is not a call. An unconnected source is unknown, not zero demand.
+Phone checks cover initial HTML, including hidden elements. A mismatch can reflect tracking. Do not guess a number, claim lost leads or recommend replacing a destination without confirmation.
 A public WordPress REST post can still have a missing permalink. Sampled posts and HTTP observations never prove traffic or search rank.
 Tie recommendations to observed evidence, an affected page, a next step and a way to measure the result.
 Shape: {"summary":"up to 350 characters","reason":"up to 1200 characters","recommendations":["1 to 6 strings up to 520 characters"]}.
@@ -138,7 +140,7 @@ export async function assist(c:SiteContext,job:JobRow,op:Extract<Task,{kind:'ass
   const request=JSON.stringify({task:op.purpose,request:redact(op.prompt),business:site.name,
     verifiedFacts:redact(cfg.facts),voice:redact(cfg.voice),restrictions:redact(cfg.restrictions),
     data:{pages:records.map((s,i)=>({source:i+1,url:s.url.origin+s.url.pathname,title:redact(s.stats.title),
-        protections:s.protections,text:redact(s.sampleText.slice(0,i?1800:4500))})),historical,
+        protections:s.protections,phoneLinks:phoneCounts(s.stats.phoneLinks),text:redact(s.sampleText.slice(0,i?1800:4500))})),historical,
       lab:browser.map(({report:r})=>({source:'Controlled Chromium lab, first-party only',date:r.capturedAt,device:r.device,
         timing:r.timing,rendering:r.rendering,axe:r.accessibility.violations.map(v=>v.id)})),
       channels:measurements.channels.map(m=>({source:m.provider,from:m.starts,to:m.ends,totals:m.totals})),summary:extra?.counts,coverage:extra?.notes}});
@@ -168,7 +170,8 @@ export async function assist(c:SiteContext,job:JobRow,op:Extract<Task,{kind:'ass
   await assertJob(db,job);
   await confirm();
   const pages=records.map((s,i)=>({url:s.url.origin+s.url.pathname,source:'Public HTML · '+(i+1),
-    observation:s.stats.headline+' · '+s.stats.words+' words · '+JSON.stringify(s.protections)}));
+    observation:s.stats.headline+' · '+s.stats.words+' words · '+JSON.stringify(s.protections)+
+      ' · Phone links checked '+s.stats.phoneLinks.inspected+', possible placeholders '+s.stats.phoneLinks.placeholders+', label conflicts '+s.stats.phoneLinks.mismatches}));
   const evidence=[...pages,
     ...(extra?[{url:pages[0].url,source:extra.summary,observation:[extra.notes,JSON.stringify(extra.counts)].filter(Boolean).join(' · ')}]:[]),
     ...historical.map(record=>({url:pages[0].url,source:record.source+' · historical report',
