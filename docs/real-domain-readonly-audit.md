@@ -12,6 +12,7 @@ As of December 17, 2026, the full site list, aliases, repositories and provider 
 | 15 imported homepages | Source and snapshot hashes checked after reopening the documents in production. The pilot has a structured adapter. The 14 additional layouts have static HTML checks | Static layouts support reviewed proposals. They have no approved live deployment adapter |
 | Nine repository commits | Eight have both a commit and a confirmed deployment in the inventory | Mapping, current authorization, adapter capability and publication approval remain independent |
 | Six other source candidates | An isolated rebuild compared six pages per candidate with public responses. Five sites matched on all six. One differed across all six in a stylesheet reference and an extra CSS rule | Source candidates never set a verified commit or enable a release |
+| Ten historical reports | Four monthly Search Console summaries and six 28-day GA4 summaries for two uniquely matched properties | A report with no confirmed property stays out of each site's data. Continuous API updates require Google OAuth |
 | Three existing inbox links | Explicit source bindings in production, with separate website and domain checks | Mixed production and preview submissions need a decision before entering the active inbox. Imports never send notifications |
 
 ## Deployed discovery

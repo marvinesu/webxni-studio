@@ -49,3 +49,32 @@ it('requires a connected, site-matched Clarity project before importing a weekly
   expect((await run({...ms,end:'2026-03-08'})).status).toBe(400);
   expect((await run(ms)).status).toBe(201);
 });
+it('binds 28-day GA4 digests to verified streams and keeps them apart from API numbers',async()=>{
+  const {api,db,sqlite}=mockSite();
+  const run=(...reports:unknown[])=>api(path,admin,batch(...reports));
+  const report={schema:1,kind:'ga4-period',property:'properties/12345',start:'2026-03-04',end:'2026-03-31',received:'2026-04-01',
+    activeUsers:100,newUsers:83,engagementSeconds:27,events:815,
+    changePercent:{activeUsers:0,newUsers:22.3,engagementSeconds:null,events:-4.5},
+    topPages:[{title:'Example title',views:50,activeUsers:42,bounceRate:35.5}]};
+  expect((await run(report)).status).toBe(409);
+  await connect(db,site,'ga4','pending',{property:report.property}).run();
+  expect((await run(report)).status).toBe(409);
+  await connect(db,site,'ga4','connected',{property:report.property}).run();
+  expect((await run({...report,property:'properties/9999'})).status).toBe(409);
+  expect((await run({...report,start:'2026-03-05'})).status).toBe(400);
+  expect((await run({...report,received:'2026-03-30'})).status).toBe(400);
+  expect((await run({...report,topPages:[{...report.topPages[0],title:'customer@example.test'}]})).status).toBe(400);
+  expect((await run({...report,mapping:'google-notice'})).status).toBe(400);
+  expect((await run(entry,report)).status).toBe(201);
+  expect((await run({...report,events:100})).status).toBe(409);
+  expect(await (await run(report)).json()).toEqual({imported:0,duplicates:1});
+  const result=await (await api(base.replace('editor','measurements'))).json<{imports:{id:string}[]}>();
+  expect(result.imports).toMatchObject([{payload:report,mapping:'verified-stream'},{payload:entry}]);
+  expect((await snapshots(db,site,28)).channels).toEqual([]);
+  const other='businesses/caliview/websites/caliview-main/studio/';
+  expect(await (await api(other+'measurements')).json()).toMatchObject({imports:[]});
+  const removal={action:'remove',id:result.imports[0].id,confirmDomain:domain};
+  expect((await api(other+'digests',admin,{...removal,confirmDomain:'caliviewbuilders.com'})).status).toBe(404);
+  expect((await api(path,admin,removal)).status).toBe(200);
+  expect(sqlite.prepare("SELECT count(*) n FROM website_report_history").get()?.n).toBe(1);
+});

@@ -14,9 +14,19 @@ const clarity=z.object({schema:z.literal(1),kind:z.literal('clarity-week'),proje
   received:date,start:date,end:date,sessions:compact,deadClicks:percent,rageClicks:percent,errors:percent,
   quickBacks:percent,pagesPerSession:z.number().min(0).max(1000),scrollDepth:percent}).strict()
   .refine(x=>Date.parse(x.end)-Date.parse(x.start)===6*86400000&&x.end<=x.received,'Choose a completed seven-day window.');
-export const digestSchema=z.discriminatedUnion('kind',[search,clarity]);
+const delta=z.number().min(-100).max(1e9).nullable();
+const ga4=z.object({schema:z.literal(1),kind:z.literal('ga4-period'),property:z.string().regex(/^properties\/[1-9]\d{0,23}$/),
+  received:date,start:date,end:date,activeUsers:count,newUsers:count,engagementSeconds:count,events:count,
+  changePercent:z.object({activeUsers:delta,newUsers:delta,engagementSeconds:delta,events:delta}).strict(),
+  topPages:z.array(z.object({
+    title:z.string().trim().min(1).max(300).regex(/^[^@\u0000-\u001f<>]+$/).refine(s=>!s.includes('://')),
+    views:count,activeUsers:count,bounceRate:percent
+  }).strict()).max(10)
+}).strict().refine(x=>Date.parse(x.end)-Date.parse(x.start)===27*86400000&&x.end<=x.received,
+  'Use the 28 days shown in the GA4 report.');
+export const digestSchema=z.discriminatedUnion('kind',[search,clarity,ga4]);
 export type ProviderDigest=z.infer<typeof digestSchema>;
-export type DigestRow={id:string;payload:ProviderDigest;importedAt:string};
+export type DigestRow={id:string;payload:ProviderDigest;importedAt:string;mapping?:'google-notice'|'verified-stream'|null};
 export const periodOf=(v:ProviderDigest)=>v.kind==='search-console-month'?v.month:v.start;
-export const propertyOf=(v:ProviderDigest)=>v.kind==='search-console-month'?v.property:v.project;
+export const propertyOf=(v:ProviderDigest)=>v.kind==='clarity-week'?v.project:v.property;
 export const digestSet=z.array(digestSchema).min(1).max(24);

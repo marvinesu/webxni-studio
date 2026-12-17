@@ -15,7 +15,7 @@ This runbook describes the protected deployments as of 17 December 2026. The [li
 | External inbox bindings | None | Explicit verified set required |
 | Public publication | Disabled | Subject to adapter, target, approval and owner gates |
 
-Both databases have the additive sequence `0001` through `0024`. Production was exported before promotion, restored to a separate SQLite database and checked for integrity and migration compatibility. Retain secure backups and Cloudflare recovery timestamps outside the repository. A Worker rollback does not roll back D1, R2 or third-party actions.
+Both databases have the additive sequence `0001` through `0025`. Production was exported before promotion, restored to a separate SQLite database and checked for integrity and migration compatibility. Retain secure backups and Cloudflare recovery timestamps outside the repository. A Worker rollback does not roll back D1, R2 or third-party actions.
 
 ### Identity and encryption
 
@@ -45,6 +45,12 @@ npm run deploy:production
 
 5. Check anonymous redirect, authorized owner session, limited identity denials, current versions, cron triggers, distinct D1 and R2 resources, vault availability and all source bindings. Confirm the latest successful import timestamp per source and check counts without opening lead payloads. Check a known page preview after reload.
 6. If the new Worker fails, halt further promotions. Restore the last compatible Worker version with its original bindings and secrets. Verify Access, read-only views and intake before retrying jobs. Restore data separately only after evaluating intervening writes and obtaining explicit approval. Never erase client data to undo code.
+
+### Historical reports
+
+Keep original provider summaries in the private history. A report cannot create a connection, change a stream, authorize a model, set an impact baseline or imply recent traffic. Search Console uses exact HTTPS prefixes, Clarity requires a matching connected project and GA4 file imports require the connected property. Each report has its own digest. A different digest for the same period and property requires review before replacing the original.
+
+For the initial verified GA4 backfill an operator matched the numeric property in Google's report with an independent Google account notice pairing the same ID with the exact registered domain. These rows carry the `google-notice` label. A brand, page title, report schedule or similar hostname is insufficient. Keep uncertain reports outside the website until a verified stream resolves the match. Store the aggregates and page labels only. Exclude message bodies, sender headers, embedded tracking links and account details.
 
 ### Existing inboxes
 

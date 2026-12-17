@@ -338,6 +338,8 @@
 .wx-spark>div{display:grid;grid-template-columns:78px 1fr auto;align-items:center;gap:14px;font-size:13px;font-variant-numeric:tabular-nums}
 .wx-spark-bar,.wx-spark-bar>span{height:10px;display:block;background:var(--soft);border-radius:4px}
 .wx-spark-bar>span{background:var(--marine)}
+.wx-ga-history>div{grid-template-columns:88px minmax(18px,1fr) auto;gap:9px}
+.wx-digests .wx-inset{overflow-wrap:anywhere}
 
 /* The portfolio overview links directly to the relevant screen in each workspace. */
 .wx .wc-stats>div{padding:0;overflow:hidden}

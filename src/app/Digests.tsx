@@ -3,9 +3,27 @@ import {digestSet,propertyOf,periodOf,type DigestRow,type ProviderDigest} from '
 import {time,errorMessage,within,type SiteRow} from './live';
 
 const date=(value:string)=>new Date(value+'-01T00:00:00Z').toLocaleString('en-US',{month:'short',year:'numeric',timeZone:'UTC'});
-const metric=(v:ProviderDigest)=>v.kind==='search-console-month'?v.clicks+' web clicks':v.sessions+' sessions';
+const metric=(v:ProviderDigest)=>v.kind==='search-console-month'?v.clicks+' web clicks':v.kind==='ga4-period'?v.activeUsers+' active users':v.sessions+' sessions';
 const period=(v:ProviderDigest)=>v.kind==='search-console-month'?date(v.month):v.start+' – '+v.end;
-function Detail({v}:{v:ProviderDigest}){
+function Detail({v,mapping}:{v:ProviderDigest;mapping?:DigestRow['mapping']}){
+  if(v.kind==='ga4-period')return <div className="wx-stack">
+    <div className="wx-facts">{([
+      ['activeUsers','Active users'],['newUsers','New users'],['engagementSeconds','Avg. engagement time'],['events','Events']
+    ] as const).map(([k,label])=>{
+      const delta=v.changePercent[k];
+      return <div key={k}><small>{label}</small><strong>{v[k].toLocaleString()}{k==='engagementSeconds'?'s':''}</strong>
+        <small>{delta===null?'No comparison':(delta>0?'+':'')+delta+'%'}</small></div>;
+    })}</div>
+    <p>Changes use the comparison in Google’s 28-day report. Events include actions such as page views.</p>
+    {!!v.topPages.length&&<div className="wx-stack">
+      <strong>Top pages and screens</strong>
+      {v.topPages.map((p,i)=><div className="wx-inset wx-stack" key={i}>
+        <strong>{p.title}</strong>
+        <span>{p.views.toLocaleString()} views · {p.activeUsers.toLocaleString()} active users · {p.bounceRate}% bounce rate</span>
+      </div>)}
+    </div>}
+    <small>Received {v.received} · {v.property} · {mapping==='google-notice'?'Domain matched by Google account notice':'Stream checked on import'}</small>
+  </div>;
   const values=v.kind==='search-console-month'?{
     'Web clicks':v.clicks,'Web impressions':v.impressions,'Est. new pages with impressions':v.firstPages,
     'Desktop clicks':v.desktop,'Mobile clicks':v.mobile,'Tablet clicks':v.tablet
@@ -39,6 +57,18 @@ function SearchTrend({rows}:{rows:DigestRow[]}){
         <small>No report</small>}</div>)}
   </div>;
 }
+function AnalyticsTrend({rows}:{rows:DigestRow[]}){
+  const reports=rows.map(r=>r.payload).filter(x=>x.kind==='ga4-period');
+  if(reports.length<2||new Set(reports.map(x=>x.property)).size!==1)return null;
+  const samples=reports.slice(0,12).reverse(),max=Math.max(1,...samples.map(x=>x.activeUsers));
+  return <div className="wx-spark wx-ga-history">
+    <strong>GA4 · active users by report</strong>
+    <small>Each date ends a 28-day period. Only imported reports are shown.</small>
+    {samples.map(v=><div key={v.start}><time dateTime={v.end}>{v.end}</time>
+      <div className="wx-spark-bar" aria-hidden="true"><span style={{width:v.activeUsers/max*100+'%'}}/></div>
+      <b>{v.activeUsers.toLocaleString()}</b></div>)}
+  </div>;
+}
 export function Digests({rows,owner,site,refresh}:{rows:DigestRow[];owner:boolean;site:SiteRow;refresh:()=>void}){
   const [entries,setEntries]=useState<ProviderDigest[]>([]);
   const [error,setError]=useState(''),[message,setMessage]=useState(''),[busy,setBusy]=useState(false);
@@ -66,10 +96,10 @@ export function Digests({rows,owner,site,refresh}:{rows:DigestRow[];owner:boolea
     {!!rows.length&&<>
       <div className="wx-line"><h3>Historical reports</h3><span className="wx-tag">Imported · {rows.length}</span></div>
       <p>These provider summaries cover individual periods. They preserve rounded counts and are excluded from live reporting and impact baselines.</p>
-      <SearchTrend rows={rows}/>
+      <SearchTrend rows={rows}/><AnalyticsTrend rows={rows}/>
       {rows.map(r=><details className="wx-inset wx-expand" key={r.id}>
-        <summary>{r.payload.kind==='search-console-month'?'Search Console':'Microsoft Clarity'} · {period(r.payload)} · {metric(r.payload)}</summary>
-        <Detail v={r.payload}/>
+        <summary>{r.payload.kind==='search-console-month'?'Search Console':r.payload.kind==='ga4-period'?'GA4':'Microsoft Clarity'} · {period(r.payload)} · {metric(r.payload)}</summary>
+        <Detail v={r.payload} mapping={r.mapping}/>
         <div className="wx-line"><small>Imported {time(r.importedAt)}</small>
           {owner&&<button className="wx-btn" disabled={busy} onClick={()=>void update(r)}>Remove report</button>}</div>
       </details>)}
@@ -77,7 +107,7 @@ export function Digests({rows,owner,site,refresh}:{rows:DigestRow[];owner:boolea
     {!!owner&&!!site.authorized&&<details className="wx-expand">
       <summary>Import historical reports</summary>
       <div className="wx-stack">
-        <p>Use a Studio JSON file containing monthly Search Console summaries or weekly Clarity digests. Confirm the property and dates before saving. Clarity imports require an already verified project.</p>
+        <p>Use a Studio JSON file containing monthly Search Console summaries, 28-day GA4 reports or weekly Clarity digests. Confirm the property and dates before saving. GA4 and Clarity file imports require an exact verified connection.</p>
         <label className="wx-field">Report file<input type="file" accept=".json,application/json" onChange={e=>{
           const file=e.target.files?.[0];e.target.value='';if(file)void read(file);
         }}/></label>

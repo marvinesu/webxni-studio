@@ -23,7 +23,7 @@ const rows=`SELECT w.id,w.business_id,w.adapter,w.canonical_domain,w.repository_
   (SELECT json_extract(c.public_config,'$.canPublishPages') OR json_extract(c.public_config,'$.canPublishPosts')
     FROM site_connections c WHERE c.website_id=w.id AND c.provider='wordpress' AND c.state='connected') wpAccess,
   (SELECT json_extract(c.public_config,'$.pages') FROM site_connections c WHERE c.website_id=w.id AND c.provider='wordpress') wpPages,
-  (SELECT count(*) FROM provider_digests d WHERE d.website_id=w.id) historical,
+  (SELECT count(*) FROM website_report_history d WHERE d.website_id=w.id) historical,
   (SELECT max(created_at) FROM discovery_reports d WHERE d.website_id=w.id) discovery,
   (SELECT max(checked_at) FROM seo_audits a WHERE a.website_id=w.id AND a.status='completed' AND json_valid(a.summary_json)
     AND json_type(a.summary_json,'$.findings')='array') audit,
