@@ -1,3 +1,4 @@
+import {ExistingInbox} from './ExistingInbox';
 import {useState,useEffect,type FormEvent} from 'react';
 import {within,time,errorMessage,type SiteRow} from './live';
 type Source={kind:'form'|'call';label:string;latest:string|null;updated:string};
@@ -44,6 +45,7 @@ export function InboxSettings({site}:{site:SiteRow}){
       <code className="wx-code">{secret}</code><div className="wx-actions"><button className="wx-btn" onClick={()=>{
         void navigator.clipboard.writeText(secret).then(()=>setInfo('Copied.')).catch(()=>setError('Select the key and copy it manually.'));
       }}>Copy key</button><button className="wx-btn primary" onClick={()=>{setSecret('');setInfo('');}}>Done</button></div></section>}
+    <ExistingInbox site={site}/>
     {data&&<fieldset className="wx-stack" disabled={busy||!!secret}>
       <div className="wx-card wx-stack">
         <h3>Website sources</h3>

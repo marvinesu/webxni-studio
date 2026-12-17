@@ -3,6 +3,7 @@ import {api,type Workspace,type SessionInfo} from './api';
 import {call,within,errorMessage,type SiteRow} from './live';
 import {CoverageView} from './Coverage';
 import {Runtime} from './Runtime';
+import {ExistingInbox} from './ExistingInbox';
 import {InboxSettings} from './InboxSettings';
 import {BlogSection,LeadsSection} from './App';
 import {Portfolio,SiteSettings,Team,canOwn} from './Portfolio';
@@ -101,7 +102,7 @@ function SiteWorkspace({site,session,where,go,back,refresh}:{site:SiteRow;sessio
     if(!workspace||!directory||loading)return !error&&<p className="wx wx-note" role="status">Opening {site.domain}…</p>;
     if(tab==='media')return <MediaLibrary site={site} edit={edit}/>;
     if(tab==='blog')return <BlogSection workspace={workspace} readOnly={!edit} prepare={edit&&directory.adapter&&(directory.adapter!=='static'||directory.layout?.canCreate)?prepare:undefined}/>;
-    if(tab==='leads')return edit?<LeadsSection workspace={workspace} site={site.id}/>:noAccess;
+    if(tab==='leads')return edit?<>{owner&&<ExistingInbox site={site} compact/>}<LeadsSection workspace={workspace} site={site.id}/></>:noAccess;
     if(tab==='agent')return <Assistant {...{site,directory,owner,edit,view,go}}/>;
     if(tab==='insights')return <Insights {...{site,directory,owner,edit,view,go}} auditId={where.audit}/>;
     if(tab==='releases')return <Releases {...{site,directory,owner,view,go}} selected={where.doc}/>;

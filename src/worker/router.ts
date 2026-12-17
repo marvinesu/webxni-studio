@@ -14,6 +14,7 @@ import { getSeoInsights, runSeoAudits } from './seo-auditor';
 import { discoverExistingWebsite, type SiteFetcher } from './site-onboarding';
 
 export interface Env {
+  [key:`INBOX_${string}`]:D1Database|undefined;
   ASSETS?: Fetcher;
   APP_ENV?: string;
   ACCESS_AUD?: string;

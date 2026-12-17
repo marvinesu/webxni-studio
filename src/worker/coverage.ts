@@ -35,6 +35,10 @@ const rows=`SELECT w.id,w.business_id,w.adapter,w.canonical_domain,w.repository_
   (SELECT state FROM agent_runs a WHERE a.website_id=w.id ORDER BY a.rowid DESC LIMIT 1) lastJob,
   EXISTS(SELECT 1 FROM lead_sources s WHERE s.website_id=w.id AND s.kind='form' AND s.domain=w.canonical_domain) forms,
   EXISTS(SELECT 1 FROM lead_sources s WHERE s.website_id=w.id AND s.kind='call' AND s.domain=w.canonical_domain) calls,
+  (SELECT CASE WHEN m.last_issue IS NOT NULL THEN 'error' WHEN m.enabled=1 THEN 'active' ELSE 'paused' END
+    FROM existing_inboxes m WHERE m.website_id=w.id AND m.business_id=w.business_id AND m.domain=w.canonical_domain
+       AND m.project=w.cloudflare_project) importing,
+  (SELECT count(*) FROM existing_submissions es WHERE es.website_id=w.id AND es.state='review') pendingReview,
   EXISTS(SELECT 1 FROM hostinger_sites h WHERE h.domain=w.canonical_domain) hosted,
   (SELECT CASE WHEN l.error IS NOT NULL THEN 'error' ELSE 'paired' END FROM runtime_links l WHERE l.website_id=w.id) runtime
   FROM websites w JOIN businesses b ON b.id=w.business_id
@@ -43,7 +47,7 @@ const rows=`SELECT w.id,w.business_id,w.adapter,w.canonical_domain,w.repository_
    AND v.branch=w.production_branch AND v.project IS w.cloudflare_project AND v.renderer=?
   WHERE b.organization_id='webxni' AND b.status!='archived' AND w.status!='archived'
    AND (? OR w.business_id IN (SELECT value FROM json_each(?))) ORDER BY b.name,w.name`;
-type Status=Site&Pick<Coverage,'id'|'release'|'historical'|'audit'|'discovery'|'pages'|'lastJob'|'schedules'|'keys'>&{
+type Status=Site&Pick<Coverage,'id'|'release'|'historical'|'audit'|'discovery'|'pages'|'lastJob'|'schedules'|'keys'|'importing'|'pendingReview'>&{
   providers:string; wpAccess:number;wpPages:number;canCreate:number;mapped:number;layout:number;agent:number;
   hosted:number;forms:number;calls:number;runtime:Coverage['runtime']|null;
 };
@@ -80,7 +84,7 @@ export async function coverage(env:Env,session:Session) {
     const {id,historical,discovery,audit,pages,keys,schedules,lastJob,release}=r;
     return {id,studioActive:!!r.enabled,providers,adapter,create:adapter==='astro'||adapter==='static'&&!!r.canCreate||adapter==='wordpress'&&!!r.wpPages,
       gate:gate(r,adapter,installed('github'),production),release,historical,discovery,audit,pages,agent:!!r.agent,
-      hostinger:setup?.hostinger?!!r.hosted:null,forms:!!r.forms,calls:!!r.calls,runtime:r.runtime??'missing',keys,schedules,lastJob};
+      hostinger:setup?.hostinger?!!r.hosted:null,forms:!!r.forms,calls:!!r.calls,importing:r.importing,pendingReview:r.pendingReview,runtime:r.runtime??'missing',keys,schedules,lastJob};
   });
   return respond({sites:result,production,setup,googleConsent:!!consent} satisfies ConnectionsView);
 }

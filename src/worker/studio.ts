@@ -1,3 +1,4 @@
+import {existingInbox} from './existing-inboxes';
 import {coverage} from './coverage';
 import {importDigests} from './digests';
 import {lab} from './lab';
@@ -49,6 +50,7 @@ export async function studio(request:Request,env:Env,session:Session,match:RegEx
   }
   if(action==='digests'&&request.method==='POST')return importDigests(c);
   if(action==='lab')return lab(c);
+  if(action==='existing-inbox')return existingInbox(c);
   if(action==='inbox')return intakeSettings(c);
   if(action==='release')return releases(c);
   if(action.startsWith('build/')&&request.method==='GET')return buildFile(c,action);

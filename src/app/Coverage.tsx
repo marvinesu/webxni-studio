@@ -14,7 +14,7 @@ const health=(h?:LinkHealth)=>!h?'Not linked':h.state==='error'?'Sync error':h.s
 const channelIds=['gsc','ga4','clarity'] as const;
 const labels=['Search Console','GA4','Clarity'];
 const attention=(x:Coverage)=>Object.values(x.providers).some(h=>h.state!=='connected'||h.empty||health(h)==='Over 7d')
-  ||x.runtime==='error'||x.lastJob==='failed'||['failed','invalidated'].includes(x.release||'');
+  ||x.runtime==='error'||x.importing==='error'||x.lastJob==='failed'||['failed','invalidated'].includes(x.release||'');
 const system=(s:SiteRow)=>s.platform==='wordpress'?'WordPress':s.platform==='preview'?'Preview':s.platform==='parked'?'Parked':s.observed.stack||s.platform||'Unconfirmed';
 const editor=(s:SiteRow,x:Coverage)=>!x.studioActive?'Paused':x.adapter==='astro'?'Astro':x.adapter==='static'?'HTML layout':
   x.adapter==='wordpress'?'WordPress':s.platform==='wordpress'?'Link account':'Pending';
@@ -30,6 +30,8 @@ const modes:Record<string,[string,(r:RecordRow)=>boolean]>={
   clarity:['Missing Clarity data',({status:x})=>health(x.providers.clarity)!=='Connected'],
   model:['No AI provider',({status:x})=>labelFor(x)==='No model'],
   agent:['Active schedules',({status:x})=>x.schedules>0],
+  intake:['Form imports running',({status:x})=>x.importing==='active'],
+  review:['Submissions to review',({status:x})=>x.pendingReview>0],
   host:['Matched to Hostinger',({status:x})=>x.hostinger===true],
   drafts:['Drafts only',({status:x})=>x.gate==='drafts-only']
 };
@@ -38,11 +40,11 @@ function download(rows:RecordRow[]){
     ['Name','Business','Domain','Aliases','Platform','Repository','Branch','Deployment','Verified SHA','Release verification','Studio state','Renewal UTC',
       'Domain renewal UTC','Domain verified','Editor','New pages','Publication','Latest release','Discovery','Audit','Pages in Studio',
       ...labels.flatMap(label=>[label,label+' last sync UTC']),'Historical reports','Hostinger match','AI provider','Assistant enabled',
-      'Schedules','Active agent keys','Last job','Forms','Calls','Live connector'],
+      'Schedules','Active agent keys','Last job','Forms','Calls','Website import','Awaiting review','Live connector'],
     ...rows.map(({site:s,status:x})=>[s.name,s.business,s.domain,s.aliases.join(' '),system(s),s.repository,s.repository?s.branch:'',s.deployment,
       s.verifiedSha,s.deploymentVerifiedAt,x.studioActive?'active':'paused',s.renewOn,s.dnsRenewOn,s.domainVerifiedAt,
       editor(s,x),x.create,gates[x.gate][0],x.release,x.discovery,x.audit,x.pages,...channelIds.flatMap(k=>[health(x.providers[k]),x.providers[k]?.lastSync]),
-      x.historical,x.hostinger,labelFor(x),x.agent,x.schedules,x.keys,x.lastJob,x.forms,x.calls,x.runtime])
+      x.historical,x.hostinger,labelFor(x),x.agent,x.schedules,x.keys,x.lastJob,x.forms,x.calls,x.importing,x.pendingReview,x.runtime])
   ];
   const csv=data.map(row=>row.map(v=>{
     const value=String(v??'').replace(/[\r\n\t]/g,' ').replace(/"/g,'""');
@@ -71,6 +73,7 @@ function Entry({row,open}:{row:RecordRow;open:Open}){
     ['Latest audit',x.audit?time(x.audit):'No audit','insights'],
     ['Historical reports',x.historical+' imported','insights'],
     ['Form / call sources',(x.forms?'Form linked':'No form')+' · '+(x.calls?'Calls linked':'No calls'),'inbox'],
+    ['Website imports',x.importing?x.importing+' · '+x.pendingReview+' awaiting review':'Not configured','inbox'],
     ['Assistant',labelFor(x)+' · '+(x.agent?'Enabled':'Disabled'),'agent'],
     ['Agent access',x.keys+' active keys · '+x.schedules+' schedules','agent'],
     ['Last run',x.lastJob||'No activity','agent'],
@@ -80,7 +83,7 @@ function Entry({row,open}:{row:RecordRow;open:Open}){
   return <div className="wx-coverage-item">
     <div className="wx-coverage-grid">
       <button className="wc-title" onClick={()=>toggle(!expand)} aria-expanded={expand} aria-controls={'details-'+s.id}>
-        <ChevronIcon/><span><strong>{s.name}</strong><small>{s.domain}</small></span></button>
+        <ChevronIcon/><span><strong>{s.name}</strong><small>{s.domain}</small>{x.pendingReview>0&&<small className="wx-error">{x.pendingReview} submissions to review</small>}</span></button>
       <button aria-label={s.domain+' · Editor · '+editor(s,x)} onClick={()=>go(x.adapter?'pages':s.platform==='wordpress'?'connections':'discovery')}><small>Editor</small>{editor(s,x)}</button>
       {channelIds.map((k,i)=>{
         const status=health(providers[k]);

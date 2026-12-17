@@ -7,7 +7,7 @@ export type Coverage = {
   providers:Partial<Record<LinkProvider,LinkHealth>>; historical:number; hostinger:boolean|null;
   discovery:string|null; audit:string|null; pages:number;
   agent:boolean; schedules:number; keys:number; lastJob:string|null;
-  forms:boolean; calls:boolean; runtime:'paired'|'error'|'missing';
+  forms:boolean; calls:boolean; importing:'active'|'paused'|'error'|null; pendingReview:number; runtime:'paired'|'error'|'missing';
 };
 export type ConnectionsView = {
   sites:Coverage[]; production:boolean; googleConsent:boolean;

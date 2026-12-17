@@ -399,3 +399,8 @@
 .wx-deltas>div>:not(:first-child){text-align:right}
 .wx-deltas>div:first-child{font-size:12px;color:#536771;font-weight:600}
 @media(max-width:600px){.wx-deltas>div,.wx-deltas>div:first-child{font-size:11px;grid-template-columns:minmax(0,1.4fr) repeat(3,minmax(0,1fr))}}
+
+.wx .wx-existing-inbox{border:1px solid var(--border);padding:20px;border-radius:14px}
+.wx-source-status{margin-bottom:20px}
+.wx-source-status p{font-size:13px}
+.wx .wx-existing-inbox .wx-facts strong{white-space:pre-wrap}
