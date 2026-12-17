@@ -1,4 +1,5 @@
-import {useEffect, useState, type FormEvent, type ReactNode} from 'react';
+import {useEffect, useRef, useState, type FormEvent, type ReactNode} from 'react';
+import {readGoogleClient} from './google-client';
 import {api,type SessionInfo} from './api';
 import {AddSite} from './Portfolio';
 import {call,within,errorMessage,time,type SiteRow,type Summary} from './live';
@@ -10,7 +11,16 @@ function Field({label,name,hint,type='text',value,optional=false}:{label:string;
     spellCheck={false} required={!optional} /></label>;
 }
 function Service({title,detail,connected,children,letter,color}:{title:string;detail:string;connected?:boolean;children:ReactNode;letter:string;color:string}){
-  return <details className="wx-service">
+  const panel=useRef<HTMLDetailsElement>(null);
+  useEffect(()=>{
+    const query=new URLSearchParams(location.search);
+    const key=({GH:'github',H:'hostinger',G:'google',W:'wordpress',C:'clarity',O:'openai',A:'anthropic'} as Record<string,string>)[letter];
+    if(panel.current&&(query.get('setup')===key||key==='google'&&query.has('google'))){
+      panel.current.open=true;
+      panel.current.scrollIntoView({block:'start'});
+    }
+  },[letter]);
+  return <details className="wx-service" ref={panel}>
     <summary><span className="wx-monogram" style={{color,background:color+'12'}}>{letter}</span>
       <span className="wx-grow"><strong>{title}</strong><small>{detail}</small></span>
       <span className={connected?'wx-tag good':'wx-tag'}>{connected?'Connected':'Set up'}</span><ChevronIcon/></summary>
@@ -46,6 +56,18 @@ export function Connections({site,onUpdate}:{site:SiteRow;onUpdate?:()=>void}){
     finally{setPending(false);}
   }
   const send=(body:unknown)=>within<Summary>(site,'connections',body);
+  function uploadClient(e:FormEvent<HTMLFormElement>){
+    e.preventDefault();
+    const form=e.currentTarget;
+    const file=new FormData(form).get('oauth-file');
+    form.reset();
+    if(!summary||!(file instanceof File))return;
+    const redirect=summary.callback;
+    void run(async()=>{
+      const credentials=await readGoogleClient(file,redirect);
+      await send(credentials);
+    },'OAuth client saved. Continue with Google.');
+  }
   const save=(body:unknown,success?:string)=>run(()=>send(body),success);
   const submit=(map:(values:Record<string,string>)=>unknown,success?:string)=>(e:FormEvent<HTMLFormElement>)=>{
     e.preventDefault();
@@ -128,12 +150,20 @@ export function Connections({site,onUpdate}:{site:SiteRow;onUpdate?:()=>void}){
           <li>Configure the consent screen for read-only Analytics and Search Console. Add your account as a test user if needed.</li>
           <li>Create a <Out href="https://console.cloud.google.com/auth/clients">Web application client</Out> and use this exact redirect URI.</li></ol>
         <code className="wx-code">{summary.callback}</code>
+        <form onSubmit={uploadClient}>
+          <label className="wx-field">Google web client JSON<input type="file" name="oauth-file" required accept=".json,application/json"/></label>
+          <small>Studio checks the redirect URI in this browser and saves only the client ID and secret. Use one client per environment.</small>
+          <div><button className="wx-btn primary">Check and save client</button></div>
+        </form>
+        <details><summary>Enter the client details manually</summary>
         <form onSubmit={submit(v=>({action:'google-client',...v}),'OAuth client saved. Continue with Google.')}>
           <Field name="clientId" label="Client ID" hint="…apps.googleusercontent.com"/>
           <Field name="clientSecret" label="Client secret" type="password"/>
           <button className="wx-btn primary">Save OAuth client</button>
-        </form>
+        </form></details>
       </details>}
+      {!summary.googleConsent&&new URLSearchParams(location.search).get('google')==='cancelled'&&
+        <p className="wx-note">Google authorization was cancelled. You can restart it here.</p>}
       {!summary.googleConfigured&&!platform&&<p>The Studio administrator needs to configure the OAuth client first.</p>}
       {summary.googleConfigured&&!summary.googleConsent&&<button className="wx-btn primary" onClick={()=>void run(async()=>{
         const {url}=await within<{url:string}>(site,'connections',{action:'oauth'});
@@ -142,7 +172,8 @@ export function Connections({site,onUpdate}:{site:SiteRow;onUpdate?:()=>void}){
       },'Opening Google…')}>Continue with Google</button>}
       {summary.googleConsent&&<>
         <p>Only read access is requested. Metrics are filtered to this domain. Properties are checked before the first sync.</p>
-        <a className="wx-btn" href="/?tab=coverage">Match Google properties across websites</a>
+        <p>Read-only consent is active. Review the exact website matches before importing data.</p>
+        <a className="wx-btn primary" href="/?tab=coverage">Match Google properties across websites</a>
         <button className="wx-btn" onClick={()=>void run(async()=>setProperties(await within<GoogleList>(site,'connections',{action:'properties'})),'Available properties loaded')}>Choose properties</button>
         {(['gsc','ga4'] as const).map(p=><div key={p} className="wx-stack">
           <strong>{p==='gsc'?'Search Console':'Google Analytics 4'}</strong>

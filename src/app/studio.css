@@ -437,3 +437,6 @@
   .wx-picker-grid{grid-template-columns:repeat(2,minmax(0,1fr));max-height:44dvh}
   .wx-picker-tile strong{font-size:12px}
 }
+.wx-service-body input[type="file"]{width:100%;min-width:0;max-width:100%}
+.wx-service-body .wx-field:has(input[type="file"]){grid-template-columns:minmax(0,1fr)}
+.wx-service{scroll-margin-top:70px}

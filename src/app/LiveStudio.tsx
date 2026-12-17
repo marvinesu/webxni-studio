@@ -1,4 +1,4 @@
-import {useEffect,useState} from 'react';
+import {Component,lazy,Suspense,useEffect,useState,type ReactNode} from 'react';
 import {api,type Workspace,type SessionInfo} from './api';
 import {call,within,errorMessage,type SiteRow} from './live';
 import {CoverageView} from './Coverage';
@@ -10,12 +10,28 @@ import {Portfolio,SiteSettings,Team,canOwn} from './Portfolio';
 import {Connections} from './Connections';
 import {MediaLibrary} from './Media';
 import {Pages} from './Pages';
-import {Editor} from './Editor';
+
 import {Assistant} from './Assistant';
 import {Insights} from './Insights';
-import {Releases} from './Releases';
+
 import {GlobeIcon,ImageIcon,BlogIcon,LeadsIcon,SettingsIcon,ChevronIcon,ExternalIcon,SparkIcon} from './icons';
 import type {Directory,EditorState} from '../shared/documents';
+
+const Editor=lazy(()=>import('./Editor').then(({Editor})=>({default:Editor})));
+const Releases=lazy(()=>import('./Releases').then(({Releases})=>({default:Releases})));
+// An older open tab can reference an expired asset after a deployment.
+// Keep navigation available without an automatic refresh.
+class Panel extends Component<{children:ReactNode}>{
+  state={error:false};
+  static getDerivedStateFromError(){return {error:true};}
+  render(){
+    if(this.state.error)return <div className="wx wx-note" role="alert">
+      <p>The panel could not load. Refresh this tab to try again.</p>
+      <button className="wx-btn" onClick={()=>location.reload()}>Refresh Studio</button>
+    </div>;
+    return <Suspense fallback={<p className="wx wx-note" role="status">Opening workspace…</p>}>{this.props.children}</Suspense>;
+  }
+}
 
 const navigation=[['Website','pages',GlobeIcon],['Media','media',ImageIcon],['Blog','blog',BlogIcon],
   ['Leads','leads',LeadsIcon],['Settings','settings',SettingsIcon]] as const;
@@ -105,12 +121,12 @@ function SiteWorkspace({site,session,where,go,back,refresh}:{site:SiteRow;sessio
     if(tab==='leads')return edit?<>{owner&&<ExistingInbox site={site} compact/>}<LeadsSection workspace={workspace} site={site.id}/></>:noAccess;
     if(tab==='agent')return <Assistant {...{site,directory,owner,edit,view,go}}/>;
     if(tab==='insights')return <Insights {...{site,directory,owner,edit,view,go}} auditId={where.audit}/>;
-    if(tab==='releases')return <Releases {...{site,directory,owner,view,go}} selected={where.doc}/>;
+    if(tab==='releases')return <Panel><Releases {...{site,directory,owner,view,go}} selected={where.doc}/></Panel>;
     return <Pages key={tab} site={site} edit={edit} directory={directory} open={open} scan={tab==='discovery'} go={go}/>;
   }
   if(editor&&directory&&!inactive&&tab==='pages'&&where.doc===editor.doc.id){
-    return <Editor key={editor.doc.id} site={site} directory={directory} initial={editor} edit={edit} review={review} owner={owner}
-      onClose={()=>{setEditor(undefined);go('pages');bump(n=>n+1);}} onRelease={d=>{go('releases',{doc:d.doc.id});setEditor(undefined);bump(n=>n+1);}}/>;
+    return <Panel><Editor key={editor.doc.id} site={site} directory={directory} initial={editor} edit={edit} review={review} owner={owner}
+      onClose={()=>{setEditor(undefined);go('pages');bump(n=>n+1);}} onRelease={d=>{go('releases',{doc:d.doc.id});setEditor(undefined);bump(n=>n+1);}}/></Panel>;
   }
   return <div className="wx-shell">
     <aside className="wx-side">
