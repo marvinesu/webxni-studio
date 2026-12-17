@@ -34,6 +34,13 @@ function fixture(){
     expect(headers.get('authorization')).toBe('Bearer '+key);
     expect(u.origin).toBe('https://api.cloudflare.com');
     if(u.pathname==='/client/v4/zones'){
+      if(u.searchParams.has('page')){
+        expect(u.searchParams.get('status')).toBe('active');
+        const page=Number(u.searchParams.get('page'));
+        const row={name:host,status:'active',id:zone,account:{id:account}};
+        return json({success:true,result:page===1?[{...row,name:'unrelated.example.org'}]:mode==='duplicate'?[row,row]:[row],
+          result_info:{page,total_pages:2}});
+      }
       expect(u.searchParams.get('name')).toBe(host);
       if(mode==='redirect')return new Response(null,{status:302,headers:{location:'https://other.example.org/'}});
       return json({success:true,result:[{name:mode==='zone'?'another.example.org':host,id:zone,account:{id:mode==='transfer'?'e'.repeat(32):account},status:'active'}]});
@@ -180,4 +187,83 @@ it('matches traffic to exact baseline dates and the selected route without mutat
   expect(sqlite.prepare('SELECT before_json FROM measurement_baselines').all()).toEqual(before);
   sqlite.exec("UPDATE measurement_baselines SET before_json=json_set(before_json,'$.window.ends','2000-01-01')");
   expect((await pairs()).every(x=>!x.before.cloudflare)).toBe(true);
+});
+
+const multi='portfolio?view=cloudflare';
+const scan={action:'match',key};
+type Choices=import('../src/shared/cloudflare').ZoneMatches;
+async function selected(app:ReturnType<typeof fixture>){
+  const r=await app.api(multi,undefined,scan);
+  expect(r.status).toBe(200);
+  expect(r.headers.get('cache-control')).toContain('no-store');
+  const result:Choices=await r.json();
+  expect(result.matches).toHaveLength(1);
+  const m=result.matches[0];
+  expect(m).toMatchObject({site,zoneName:host,hosts:[host,'www.'+host]});
+  for(const secret of [key,zone,account,'unrelated.example.org','other.example.org'])expect(JSON.stringify(result)).not.toContain(secret);
+  return {action:'link',site,hosts:m.hosts,proof:m.proof,daily:false};
+}
+it('lets administrators review matches and authorize daily reports only for their selections',async()=>{
+  const app=fixture(),{sqlite,api,count,call}=app;
+  sqlite.exec(`INSERT INTO users(id,email,display_name) VALUES('owner','owner@example.invalid','Test Owner');
+    INSERT INTO memberships(id,business_id,organization_id,user_id,role) VALUES('own','daniels','webxni','owner','business_owner');`);
+  for(const u of ['mine','read','owner'])expect((await api(multi,u,scan)).status).toBe(403);
+  expect(count()).toBe(0);
+  const selection=await selected(app);
+  expect(count()).toBe(2);
+  expect(sqlite.prepare('SELECT 1 FROM site_credentials').get()).toBeUndefined();
+  expect(sqlite.prepare('SELECT 1 FROM site_schedules').get()).toBeUndefined();
+  expect((await api(multi,'owner',selection)).status).toBe(403);
+  for(const wrong of [{site:'caliview-main'},{hosts:[host]},{proof:selection.proof.slice(0,70)+'a'.repeat(60)}]){
+    expect((await api(multi,undefined,{...selection,...wrong})).status).toBe(409);
+  }
+  expect(count()).toBe(2);
+  const linked=await api(multi,undefined,{...selection,daily:true});
+  expect(linked.status).toBe(200);
+  expect(await linked.json()).toEqual({daily:true,empty:false,browser:'reported'});
+  expect(sqlite.prepare('SELECT website_id,interval_hours,enabled FROM site_schedules').all()).toEqual([{website_id:site,interval_hours:24,enabled:1}]);
+  expect(sqlite.prepare("SELECT scope FROM site_credentials WHERE provider='cloudflare'").all()).toEqual([{scope:site}]);
+  const history=JSON.stringify(sqlite.prepare('SELECT details_json FROM audit_events').all());
+  for(const value of [key,selection.proof,account,zone])expect(history).not.toContain(value);
+  expect((await (await api(multi,undefined,scan)).json<Choices>()).matches).toHaveLength(0);
+  expect((await api(multi,undefined,selection)).status).toBe(409);
+  expect((await call('connections',{action:'disconnect',provider:'cloudflare',confirm:true})).ok).toBe(true);
+  expect((await api(multi,undefined,selection)).status).toBe(409);
+  expect((await api(multi,undefined,await selected(app))).status).toBe(200);
+  expect(sqlite.prepare('SELECT enabled FROM site_schedules').get()?.enabled).toBe(0);
+});
+it('refuses ambiguous, stale, transferred and cross-user zone choices',async()=>{
+  const app=fixture(),{sqlite,api,switchMode}=app;
+  sqlite.exec(`INSERT INTO users(id,email,display_name) VALUES('other','other@example.invalid','Other');
+    INSERT INTO memberships(id,business_id,organization_id,user_id,role) VALUES('second',NULL,'webxni','other','webxni_admin');`);
+  switchMode('duplicate');
+  expect((await (await api(multi,undefined,scan)).json<Choices>()).matches).toHaveLength(0);
+  switchMode('');
+  const selection=await selected(app);
+  expect((await api(multi,'other',selection)).status).toBe(409);
+  switchMode('transfer');
+  expect((await api(multi,undefined,selection)).status).toBe(409);
+  switchMode('');
+  sqlite.exec("UPDATE site_inventory SET aliases='[]' WHERE website_id='daniels-main'");
+  expect((await api(multi,undefined,selection)).status).toBe(409);
+  sqlite.exec("DELETE FROM site_permissions WHERE website_id='daniels-main'");
+  expect((await api(multi,undefined,selection)).status).toBe(403);
+  expect((await (await api(multi,undefined,scan)).json<Choices>()).matches).toHaveLength(0);
+  expect(sqlite.prepare('SELECT 1 FROM site_credentials').get()).toBeUndefined();
+});
+it('rolls back a multi-site or individual grant if the operator loses access while Cloudflare responds',async()=>{
+  for(const bulk of [true,false]){
+    const app=fixture(),{sqlite,api,env,call}=app;
+    const selection=await selected(app);
+    const fetcher=env.PROVIDER_FETCH!;
+    env.PROVIDER_FETCH=async(url,init)=>{
+      if(String(url).endsWith('/graphql'))sqlite.exec("UPDATE users SET status='disabled' WHERE id='user-webxni-admin'");
+      return fetcher(url,init);
+    };
+    const res=bulk?await api(multi,undefined,{...selection,daily:true}):await call('connections',token);
+    expect(res.status).toBe(409);
+    for(const table of ['cloudflare_reports','site_credentials','site_connections','site_schedules']){
+      expect(sqlite.prepare('SELECT 1 FROM '+table).get()).toBeUndefined();
+    }
+  }
 });

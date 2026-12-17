@@ -60,7 +60,7 @@ export function GoogleMatcher({sites,reload}:{sites:SiteRow[];reload:()=>void}){
     }
     if(!controller.signal.aborted)setBusy('');
   }
-  return <section className="wx-card wx-stack wc-match">
+  return <section className="wx-card wx-stack wc-match wc-google">
     <div className="wx-line">
       <div><strong>Google property matching</strong>
         <p>Find Search Console properties and Analytics web streams for verified sites. Existing connections stay in place.</p></div>

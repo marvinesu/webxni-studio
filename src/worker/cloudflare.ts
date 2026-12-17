@@ -3,16 +3,24 @@ import type {CloudReport,EdgeData} from '../shared/cloudflare';
 import {edgeTotals} from '../shared/cloudflare';
 import {cloudflareData,edgeDates,readZone,routeCounts,scopeHosts} from './cloudflare-data';
 import {audit,digest,fail,rate,requireAccess} from './policy';
-import {connect,connection,connectionError} from './providers';
+import {connection,providerMessage} from './providers';
 import {credential,saveCredential} from './vault';
 import {network,type Site,type SiteContext} from './sites';
 import type {Env} from './router';
 
-type Target={domain:string;aliases:string};
+type Target={domain:string;aliases:string;epoch:string};
 type Link={property:string;hosts:string;generation:string};
-type Grant={key:string;zone:string;account:string;generation:string};
+type Zone={zone:string;account:string};
+type Grant=Zone&{key:string;generation:string};
+export type ZoneChoice=Zone&{hosts:string[];epoch:string;expires:number;daily:boolean};
 const provider='cloudflare';
-const targetQuery=`SELECT w.canonical_domain domain,coalesce(i.aliases,'[]') aliases
+// The last connection or access decision invalidates pending confirmations,
+// including a disconnect and reconnect in the same second.
+export const zoneEpoch=`coalesce((SELECT a.id FROM audit_events a WHERE a.target_type='website' AND a.target_id=w.id AND
+  (a.action IN ('cloudflare.connect','site.delete','site.pause','site.expired','domain.verify') OR
+   (a.action='connection.remove' AND json_extract(a.details_json,'$.provider')='cloudflare'))
+  ORDER BY a.rowid DESC LIMIT 1),'')`;
+const targetQuery=`SELECT w.canonical_domain domain,coalesce(i.aliases,'[]') aliases,${zoneEpoch} epoch
   FROM operational_sites w JOIN site_permissions p ON p.website_id=w.id AND p.authorized_host=w.canonical_domain
   LEFT JOIN site_inventory i ON i.website_id=w.id WHERE w.id=?`;
 const hostsFor=(r:Target)=>scopeHosts(r.domain,JSON.parse(r.aliases));
@@ -20,12 +28,14 @@ async function current(db:D1Database,site:Site){
   network(site);
   const row=await db.prepare(targetQuery).bind(site.id).first<Target>();
   if(!row||row.domain!==site.canonical_domain)fail(409,'The domain changed. Check the website record.');
-  return {domain:row.domain,hosts:hostsFor(row)};
+  return {...row,hosts:hostsFor(row)};
 }
-async function collect(env:Env,site:Site,key:string,days:number,original?:Grant){
+async function collect(env:Env,site:Site,key:string,days:number,original?:Zone,choice?:ZoneChoice){
   const db=env.WEBXNI_DB!,now=Date.now();
   edgeDates(days,now);
-  const {domain,hosts}=await current(db,site);
+  const {domain,hosts,aliases,epoch}=await current(db,site);
+  if(choice&&(choice.epoch!==epoch||choice.expires<=now||JSON.stringify(choice.hosts)!==JSON.stringify(hosts)))
+    fail(409,'This match expired or changed. Check the Cloudflare zones again.');
   await rate(db,'cloudflare:'+site.id,10,600);
   const access=await readZone(env,key,domain,hosts);
   if(original&&(original.zone!==access.zone||original.account!==access.account))
@@ -38,33 +48,64 @@ async function collect(env:Env,site:Site,key:string,days:number,original?:Grant)
   data.routes=await routeCounts(env,access,days,paths.results.map(r=>r.path),now);
   if(JSON.stringify((await current(db,site)).hosts)!==JSON.stringify(data.hosts))
     fail(409,'Reporting scope changed. Review the site record.');
-  return {access,data};
+  return {access,data,aliases,epoch};
 }
-async function reportStatement(db:D1Database,site:Site,data:EdgeData,generation:string){
+async function reportStatement(db:D1Database,site:Site,data:EdgeData,generation:string,aliases:string){
   const report=JSON.stringify(data),checksum=await digest(report);
   return db.prepare(`INSERT INTO cloudflare_reports(id,website_id,domain,hosts,origin,starts,ends,period_days,report,checksum,captured_at)
     SELECT ?,w.id,w.canonical_domain,?,'connection',?,?,?,?,?,? FROM operational_sites w
     JOIN site_permissions p ON p.website_id=w.id AND p.authorized_host=w.canonical_domain
     JOIN site_connections c ON c.website_id=w.id AND c.provider='cloudflare' AND c.state!='disconnected'
-    WHERE w.id=? AND w.business_id=? AND w.canonical_domain=? AND json_extract(c.public_config,'$.generation')=?
+    LEFT JOIN site_inventory i ON i.website_id=w.id
+    WHERE w.id=? AND w.business_id=? AND w.canonical_domain=? AND json_extract(c.public_config,'$.generation')=? AND coalesce(i.aliases,'[]')=?
     ON CONFLICT(website_id,domain,hosts,origin,starts,ends,period_days) DO UPDATE SET
       report=excluded.report,checksum=excluded.checksum,captured_at=excluded.captured_at`)
     .bind(crypto.randomUUID(),JSON.stringify(data.hosts),data.starts,data.ends,data.days,report,checksum,new Date().toISOString(),
-      site.id,site.business_id,site.canonical_domain,generation);
+      site.id,site.business_id,site.canonical_domain,generation,aliases);
 }
-export async function linkCloudflare(c:SiteContext,key:string){
-  requireAccess(c.owner);
+export async function linkCloudflare(c:SiteContext,key:string,choice?:ZoneChoice){
+  requireAccess(c.owner&&(!choice||c.admin));
   const {env,db,site,id,user,b}=c;
-  const {access,data}=await collect(env,site,key,28);
+  if(choice&&await connection(db,id,provider))fail(409,'Already connected. Use the website settings to change this token.');
+  const {access,data,aliases,epoch}=await collect(env,site,key,28,choice,choice);
   const generation=crypto.randomUUID();
   const config:Link={property:site.canonical_domain,hosts:data.hosts.join(', '),generation};
   const grant:Grant={key,zone:access.zone,account:access.account,generation};
-  const results=await db.batch([
-    await saveCredential(env,id,provider,user,grant),connect(db,id,provider,'connected',config,true),
-    await reportStatement(db,site,data,generation),
-    audit(db,b,user,'cloudflare.connect','website',id,{hosts:data.hosts,period:data.days,browser:data.browser})
-  ]);
-  if(!results[2].meta.changes)fail(409,'Site access changed. Verify the website.');
+  // Guard the entire transaction with a NOT NULL site id. In particular,
+  // a concurrent disconnect must roll back the new credential as well.
+  const writes=[
+    db.prepare(`INSERT INTO site_connections(website_id,provider,state,public_config,last_sync)
+      VALUES((SELECT w.id FROM operational_sites w JOIN site_permissions p ON p.website_id=w.id AND p.authorized_host=w.canonical_domain
+        JOIN businesses b ON b.id=w.business_id AND b.organization_id='webxni' AND b.status!='archived'
+        LEFT JOIN site_inventory i ON i.website_id=w.id
+        WHERE w.id=? AND w.business_id=? AND w.canonical_domain=? AND coalesce(i.aliases,'[]')=? AND ${zoneEpoch}=?
+        AND EXISTS(SELECT 1 FROM studio_memberships m JOIN users u ON m.user_id=u.id AND u.status='active'
+          WHERE m.user_id=? AND m.website_id IS NULL AND ((m.role='webxni_admin' AND m.business_id IS NULL)
+          OR (? AND m.role='business_owner' AND m.business_id=w.business_id)))
+        AND (? OR (? > unixepoch() AND NOT EXISTS(SELECT 1 FROM site_connections c
+          WHERE c.website_id=w.id AND c.provider='cloudflare' AND c.state!='disconnected')))),
+        'cloudflare','connected',?,CURRENT_TIMESTAMP)
+      ON CONFLICT(website_id,provider) DO UPDATE SET public_config=excluded.public_config,state='connected',
+        last_error=NULL,last_sync=excluded.last_sync,updated_at=CURRENT_TIMESTAMP`)
+      .bind(id,b,site.canonical_domain,aliases,epoch,user,+!choice,+!choice,Math.floor((choice?.expires??0)/1000),JSON.stringify(config)),
+    await saveCredential(env,id,provider,user,grant),
+    await reportStatement(db,site,data,generation,aliases),
+    audit(db,b,user,'cloudflare.connect','website',id,{hosts:data.hosts,period:data.days,browser:data.browser,portfolio:!!choice,daily:choice?.daily})
+  ];
+  if(choice?.daily){
+    const kind='sync-cloudflare';
+    writes.push(db.prepare(`INSERT INTO site_schedules(id,website_id,actor_id,kind,options_json,interval_hours,next_run)
+      VALUES(?,?,?,?,?,24,unixepoch()+86400)
+      ON CONFLICT(website_id,kind) DO UPDATE SET actor_id=excluded.actor_id,agent_id=NULL,options_json=excluded.options_json,
+        interval_hours=24,enabled=1,next_run=excluded.next_run`)
+      .bind(crypto.randomUUID(),id,user,kind,JSON.stringify({kind:'sync',provider,days:28})),
+      audit(db,b,user,'schedule.create','website',id,{kind,interval:24}));
+  }else if(choice){
+    writes.push(db.prepare("UPDATE site_schedules SET enabled=0 WHERE website_id=? AND kind='sync-cloudflare'").bind(id));
+  }
+  try{await db.batch(writes);}
+  catch{fail(409,'The site, permissions or connection changed during setup. Refresh the list and verify the website.');}
+  return {daily:!!choice?.daily,empty:!data.edge,browser:data.browser};
 }
 export async function refreshCloudflare(env:Env,site:Site,days:number,actor:string){
   const db=env.WEBXNI_DB!,id=site.id;
@@ -75,18 +116,20 @@ export async function refreshCloudflare(env:Env,site:Site,days:number,actor:stri
   if(!grant||row.config.property!==site.canonical_domain||row.config.hosts!==hosts.join(', ')||row.config.generation!==grant.generation)
     fail(409,'Reconnect the current Cloudflare zone and confirm the hostnames.');
   try{
-    const {data}=await collect(env,site,grant.key,days,grant);
+    const {data,aliases}=await collect(env,site,grant.key,days,grant);
     const same=await connection<Link>(db,id,provider);
     if(same?.public_config!==row.public_config)fail(409,'Connection changed while synchronizing.');
     const result=await db.batch([
-      await reportStatement(db,site,data,grant.generation),
+      await reportStatement(db,site,data,grant.generation,aliases),
       db.prepare(`UPDATE site_connections SET state='connected',last_sync=CURRENT_TIMESTAMP,last_error=NULL,updated_at=CURRENT_TIMESTAMP
         WHERE website_id=? AND provider='cloudflare' AND public_config=? AND state!='disconnected' AND changes()=1`).bind(id,row.public_config),
       audit(db,site.business_id,actor,'metrics.sync','website',id,{provider,days,starts:data.starts,ends:data.ends,browser:data.browser},actor==='scheduler'?'system':'user')]);
     if(!result[0].meta.changes)fail(409,'Website or connection changed. No report saved.');
     return edgeTotals(data);
   }catch(e){
-    if((await connection<Link>(db,id,provider))?.public_config===row.public_config)await connectionError(db,id,provider,e);
+    await db.prepare(`UPDATE site_connections SET state='error',last_error=?,updated_at=CURRENT_TIMESTAMP
+      WHERE website_id=? AND provider='cloudflare' AND public_config=? AND state!='disconnected'`)
+      .bind(providerMessage(e).slice(0,220),id,row.public_config).run();
     throw e;
   }
 }

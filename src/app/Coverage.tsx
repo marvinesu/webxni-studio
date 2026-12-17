@@ -1,6 +1,7 @@
 import {useEffect,useState} from 'react';
 import type {ConnectionsView,Coverage,LinkHealth,ReleaseGate} from '../shared/coverage';
 import {call,errorMessage,time,sourceComparison,type SiteRow} from './live';
+import {CloudflareMatcher} from './CloudflareMatches';
 import {GoogleMatcher} from './GoogleMatches';
 import {ChevronIcon} from './icons';
 
@@ -94,10 +95,11 @@ function Entry({row,open}:{row:RecordRow;open:Open}){
         <ChevronIcon/><span><strong>{s.name}</strong><small>{s.domain}</small>{x.pendingReview>0&&<small className="wx-error">{x.pendingReview} submissions to review</small>}</span></button>
       <button aria-label={s.domain+' · Editor · '+editor(s,x)} onClick={()=>go(x.adapter?'pages':s.platform==='wordpress'?'connections':'discovery')}><small>Editor</small>{editor(s,x)}</button>
       {channelIds.map((k,i)=>{
-        const status=health(providers[k]);
-        return <button key={k} className="wc-service" aria-label={s.domain+' · '+labels[i]+' · '+status} title={labels[i]+' · '+time(providers[k]?.lastSync??null)}
-          onClick={()=>go(providers[k]?.state==='connected'?'insights':'connections')}>
-          <small>{labels[i]}</small><span className={'wc-indicator '+(status==='Connected'?'good':status!=='Not linked'?'warn':'')}/>{status}
+        const snapshot=k==='cloudflare'&&!providers[k]&&x.edgeAt;
+        const status=snapshot?'Snapshot':health(providers[k]);
+        return <button key={k} className="wc-service" aria-label={s.domain+' · '+labels[i]+' · '+status} title={labels[i]+' · '+time(snapshot||providers[k]?.lastSync||null)}
+          onClick={()=>go(snapshot||providers[k]?.state==='connected'?'insights':'connections')}>
+          <small>{labels[i]}</small><span className={'wc-indicator '+(snapshot?'snapshot':status==='Connected'?'good':status!=='Not linked'?'warn':'')}/>{status}
         </button>;
       })}
       <button aria-label={s.domain+' · Assistant · '+labelFor(x)} onClick={()=>go('agent')}><small>Assistant</small>{x.agent?'Enabled':labelFor(x)==='No model'?'Off':'Configured'}</button>
@@ -146,6 +148,7 @@ export function CoverageView({sites,back,open}:{sites:SiteRow[];back:()=>void;op
         <span>Google consent · {data.googleConsent?'Granted':'Pending'}</span>
       </div>
       {data.googleConsent&&<GoogleMatcher sites={rows.map(r=>r.site)} reload={()=>reload(n=>n+1)}/>}
+      {data.setup&&<CloudflareMatcher sites={rows.map(r=>r.site)} reload={()=>reload(n=>n+1)}/>}
       <div className="wx-card wx-directory">
         <div className="wx-filters">
           <input value={search} type="search" aria-label="Search connections" placeholder="Find a business, domain or repository" onChange={e=>setSearch(e.target.value)}/>

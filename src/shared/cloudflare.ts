@@ -20,3 +20,7 @@ export function edgeTotals(report:EdgeData){
 }
 
 export type RouteCheck={path:string;status:number;checkedAt:string;source:'operator'|'worker'};
+
+export type ZoneMatch={site:string;hosts:string[];zoneName:string;proof:string};
+export type ZoneMatches={matches:ZoneMatch[];eligible:number;expires:number;truncated:boolean};
+export type ZoneLinked={daily:boolean;empty:boolean;browser:EdgeData['browser']};

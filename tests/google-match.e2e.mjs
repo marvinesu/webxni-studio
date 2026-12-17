@@ -35,7 +35,7 @@ try{
     await page.locator('#match-daniels-main-gsc').selectOption('gsc-www');
     await page.getByLabel(/Refresh the selected reports/).check();
     await overflow();
-    await page.locator('.wc-match').screenshot({path:'artifacts/google-match-'+width+'.png'});
+    await page.locator('.wc-google').screenshot({path:'artifacts/google-match-'+width+'.png'});
     await button('Connect selected (2)').click();
     await button('Show 2 updated connections').waitFor();
     await overflow();

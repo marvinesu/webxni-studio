@@ -191,6 +191,7 @@ export function Connections({site,onUpdate}:{site:SiteRow;onUpdate?:()=>void}){
     </Service>
     <Service title="Cloudflare Analytics" letter="CF" color="#b55227" connected={ok('cloudflare')} detail="Check traffic and browser performance on approved hostnames.">
       {info('cloudflare')}
+      {platform&&<p>For several websites, <a href="/?tab=coverage">open Connections by website</a> and choose Match Cloudflare zones.</p>}
       <p>Use a dedicated <Out href="https://dash.cloudflare.com/profile/api-tokens">read-only API token</Out> for this zone. Grant Zone Read and Analytics Read. For browser measurements, grant Account Analytics Read on the owning account. No DNS or deployment access is needed.</p>
       <p>Studio checks {site.domain} and any confirmed www equivalent. Only aggregate counts and previously discovered public paths are requested. This connection never installs a tracking script.</p>
       <form onSubmit={submit(v=>({action:'cloudflare',...v,confirmDomain:site.domain}),'Zone checked. Open SEO & insights to review the 28-day report.')}>

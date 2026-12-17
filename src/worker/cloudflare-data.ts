@@ -26,9 +26,23 @@ const zoneReport=z.object({data:z.object({viewer:z.object({zones:z.array(z.objec
 const accountReport=z.object({data:z.object({viewer:z.object({accounts:z.array(z.object({
   rumPageloadEventsAdaptiveGroups:z.array(browser).max(99),rumWebVitalsEventsAdaptiveGroups:z.array(vitals).max(99)
 })).length(1)})})});
-const access=z.object({success:z.literal(true),result:z.array(z.object({
-  id,name:z.string(),status:z.literal('active'),account:z.object({id})
-})).length(1)});
+const zone=z.object({id,name:z.string().max(253),status:z.literal('active'),account:z.object({id})});
+const access=z.object({success:z.literal(true),result:z.array(zone).length(1)});
+const pageSchema=z.object({success:z.literal(true),result:z.array(zone).max(50),
+  result_info:z.object({page:z.number().int(),total_pages:z.number().int().min(0)})});
+// The portfolio uses only these four fields. The raw Cloudflare response
+// (including account details for unrelated zones) never leaves this helper.
+export async function activeZones(env:Env,key:string){
+  const zones:z.infer<typeof zone>[]=[];
+  for(let page=1;page<=10;page++){
+    const url=base+'/zones?status=active&per_page=50&page='+page;
+    const result=pageSchema.safeParse(await remote(env,'Cloudflare zones',url,{headers:bearer(key)},500000));
+    if(!result.success||result.data.result_info.page!==page)fail(502,'Unexpected Cloudflare zone list. Check this token or use individual website settings.');
+    zones.push(...result.data.result);
+    if(result.data.result_info.total_pages<=page)return {zones,truncated:false};
+  }
+  return {zones,truncated:true};
+}
 type Prepared={key:string;account:string;zone:string;domain:string;hosts:string[]};
 export function scopeHosts(domain:string,aliases:string[]){
   if(!publicDomain(domain)||domain!==domain.toLowerCase())fail(409,'Verify the exact domain first.');
@@ -37,14 +51,17 @@ export function scopeHosts(domain:string,aliases:string[]){
   const www=domain.startsWith('www.')?domain.slice(4):'www.'+domain;
   return aliases.includes(www)?[domain,www]:[domain];
 }
-export async function readZone(env:Env,key:string,domain:string,aliases:string[]){
-  const hosts=scopeHosts(domain,aliases);
+export function zoneNames(domain:string){
   const names=domain.split('.');
   // The root zone is also required for a registered subdomain. No parent
   // traffic is selected, and only known com/org suffixes are expanded.
   const candidates=[domain];
   if(names.length>2&&['com','org'].includes(names.at(-1)!))candidates.push(names.slice(-2).join('.'));
-  for(const name of candidates){
+  return candidates;
+}
+export async function readZone(env:Env,key:string,domain:string,aliases:string[]){
+  const hosts=scopeHosts(domain,aliases);
+  for(const name of zoneNames(domain)){
     const data=await remote(env,'Cloudflare zone',base+'/zones?name='+encodeURIComponent(name),{headers:bearer(key)},180000);
     const response=access.safeParse(data);
     if(!response.success||response.data.result[0].name!==name)continue;

@@ -1,6 +1,7 @@
 import {reviewPackage} from './review-package';
 import {keywords} from './keywords';
 import {editMediaDetails} from './media';
+import {cloudflarePortfolio} from './cloudflare-match';
 import {googlePortfolio} from './google-match';
 import {existingInbox} from './existing-inboxes';
 import {coverage} from './coverage';
@@ -28,6 +29,7 @@ export const studioRoute=/^\/api\/businesses\/([a-z0-9-]+)\/websites\/([a-z0-9-]
 export async function studio(request:Request,env:Env,session:Session,match:RegExpMatchArray|null) {
   if(!match) {
     if(request.method==='POST'){
+      if(new URL(request.url).searchParams.get('view')==='cloudflare')return cloudflarePortfolio(request,env,session);
       if(new URL(request.url).searchParams.get('view')==='google')return googlePortfolio(request,env,session);
       requireAccess(isAdmin(session));
       const db=env.WEBXNI_DB;

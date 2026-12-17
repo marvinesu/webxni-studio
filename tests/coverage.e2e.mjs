@@ -17,6 +17,11 @@ try{
     assert.match(page.url(),/tab=coverage/);
     await page.evaluate(()=>document.fonts.ready);
     await page.screenshot({path:'artifacts/coverage-'+width+'.png'});
+    if(width===1440){
+      const cells=await page.locator('.wx-coverage-item').first().locator('.wx-coverage-grid>button').evaluateAll(nodes=>nodes.map(n=>n.getBoundingClientRect().top));
+      assert.equal(cells.length,8);
+      assert.equal(new Set(cells).size,1,'One row for all services and publication');
+    }
     const overflow=async()=>assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth),0);
     await overflow();
     await page.getByLabel('Search connections').fill('danielslockkey.com');
