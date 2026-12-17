@@ -27,7 +27,7 @@ const definitions={
   Channel:obj({provider:choice('gsc','ga4','clarity'),property:str,starts:str,ends:str,syncTime:str,days:int,totals:counts,
     segments:list({type:'object',additionalProperties:{anyOf:[str,num]}})}),
   Analytics:obj({days:int,channels:list(ref('Channel')),leads:obj({total:int,won:int}),
-    imports:list(obj({id:uuid,importedAt:str,payload:ref('HistoricalReport')}))},['days','channels','imports']),
+    imports:list(obj({id:uuid,importedAt:str,mapping:optional(choice('verified-stream','google-notice')),payload:ref('HistoricalReport')}))},['days','channels','imports']),
   BrowserChecks:obj({checks:list(obj({id:uuid,source:choice('agent','import'),created:str,report:ref('BrowserReport')}))}),
   BrowserReceipt:obj({id:uuid,duplicate:bool}),
   MediaReceipt:obj({asset:obj({id:uuid,mediaType:choice('image','video')}),duplicate:bool}),

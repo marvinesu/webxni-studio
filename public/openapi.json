@@ -1950,6 +1950,170 @@
               "scrollDepth"
             ],
             "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "schema": {
+                "type": "number",
+                "const": 1
+              },
+              "kind": {
+                "type": "string",
+                "const": "ga4-period"
+              },
+              "property": {
+                "type": "string",
+                "pattern": "^properties\\/[1-9]\\d{0,23}$"
+              },
+              "received": {
+                "type": "string",
+                "format": "date",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+              },
+              "start": {
+                "type": "string",
+                "format": "date",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+              },
+              "end": {
+                "type": "string",
+                "format": "date",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+              },
+              "activeUsers": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000000000
+              },
+              "newUsers": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000000000
+              },
+              "engagementSeconds": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000000000
+              },
+              "events": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000000000
+              },
+              "changePercent": {
+                "type": "object",
+                "properties": {
+                  "activeUsers": {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": -100,
+                        "maximum": 1000000000
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "newUsers": {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": -100,
+                        "maximum": 1000000000
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "engagementSeconds": {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": -100,
+                        "maximum": 1000000000
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "events": {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": -100,
+                        "maximum": 1000000000
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "activeUsers",
+                  "newUsers",
+                  "engagementSeconds",
+                  "events"
+                ],
+                "additionalProperties": false
+              },
+              "topPages": {
+                "maxItems": 10,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "title": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 300,
+                      "pattern": "^[^@\\u0000-\\u001f<>]+$"
+                    },
+                    "views": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 1000000000
+                    },
+                    "activeUsers": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 1000000000
+                    },
+                    "bounceRate": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 100
+                    }
+                  },
+                  "required": [
+                    "title",
+                    "views",
+                    "activeUsers",
+                    "bounceRate"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "schema",
+              "kind",
+              "property",
+              "received",
+              "start",
+              "end",
+              "activeUsers",
+              "newUsers",
+              "engagementSeconds",
+              "events",
+              "changePercent",
+              "topPages"
+            ],
+            "additionalProperties": false
           }
         ]
       },
@@ -2213,6 +2377,20 @@
                 "importedAt": {
                   "type": "string"
                 },
+                "mapping": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "verified-stream",
+                        "google-notice"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "payload": {
                   "$ref": "#/components/schemas/HistoricalReport"
                 }
@@ -2220,6 +2398,7 @@
               "required": [
                 "id",
                 "importedAt",
+                "mapping",
                 "payload"
               ]
             }

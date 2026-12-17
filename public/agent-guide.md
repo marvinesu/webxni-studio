@@ -41,7 +41,7 @@ All requests require an active key and assistant. The owner must also enable the
 | --- | --- | --- |
 | GET base, optional `?path=/` | `site:read` | Domain, adapter, verified status, capabilities, expiry. A supplied path must be known. |
 | GET `/pages` or `/pages/{doc}` | `site:read` | Up to 500 imported pages or a complete page and parent revision. Includes pending edits. |
-| GET `/analytics?days=28` | `analytics:read` | Current saved reports for 7, 28 or 90 days. Clarity keeps its own 1–3 day window. `imports` contains distinct historical reports. Lead totals additionally require `leads:summary` and `lead-summary`. |
+| GET `/analytics?days=28` | `analytics:read` | Current saved reports for 7, 28 or 90 days. Clarity keeps its own 1–3 day window. `imports` contains separate monthly Search Console, 28-day GA4 and weekly Clarity summaries. GA4 `mapping` identifies an exact Google account notice or a property stream verified at import. A report does not establish a current connection. Lead totals additionally require `leads:summary` and `lead-summary`. |
 | GET `/audits` or `/audits/{auditId}` | `analytics:read` | Latest completed audit or an exact report. An absent latest report returns `audit: null`. |
 | GET `/recommendations` | `analytics:read` | Latest findings with source, URL, evidence, priority, change and measurement. |
 | POST `/audits` | `audit:run` and `analytics:read` | `audit`. Send `{"path":"/"}` and read the returned job. |
