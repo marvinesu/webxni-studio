@@ -39,7 +39,10 @@ try{
   await page.waitForFunction(()=>[...document.querySelectorAll('.wx-photo img')].some(x=>x.naturalWidth>0));
   await page.screenshot({path:'artifacts/library-saved.png'});
   await button('Website').click();
-  await button('Open editor').first().click();
+  // A newer article may sort first. Choose the imported homepage explicitly.
+  await page.locator('.wx-row').filter({has:page.locator('small').filter({hasText:/^\/ · /})})
+    .getByRole('button',{name:'Open editor',exact:true}).click();
+  await page.waitForURL(url=>url.searchParams.get('doc')===doc.id);
   const title='Fictitious project · '+runId;
   await page.getByLabel('Main heading').fill(title);
   await page.getByText('Hero image',{exact:true}).click();
