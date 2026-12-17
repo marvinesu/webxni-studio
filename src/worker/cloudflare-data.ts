@@ -180,6 +180,7 @@ export async function routeCounts(env:Env,scope:Prepared,days:number,known:strin
   const result=pageReport.safeParse(response);
   if(!result.success)fail(502,'Cloudflare returned an incomplete page report.');
   const records=new Map<string,RouteActivity>();
+  const homeErrors:Record<string,number>={};
   let sampled=false;
   for(const row of result.data.data.viewer.zones[0].httpRequestsAdaptiveGroups){
     const {clientRequestHTTPHost:host,clientRequestPath:path,edgeResponseStatus:status}=row.dimensions;
@@ -188,9 +189,12 @@ export async function routeCounts(env:Env,scope:Prepared,days:number,known:strin
     r.requests+=row.count;r.visits+=row.sum.visits;
     if(status>=200&&status<300)r.ok+=row.count;
     if(status===404)r.notFound+=row.count;
-    if(status>=500&&status<600)r.serverErrors+=row.count;
+    if(status>=500&&status<600){
+      r.serverErrors+=row.count;
+      if(path==='/')homeErrors[status]=(homeErrors[status]??0)+row.count;
+    }
     if(row.avg.sampleInterval>1)sampled=true;
     records.set(path,r);
   }
-  return {sampled,checked:paths.length,pages:[...records.values()].sort((a,b)=>b.visits-a.visits||b.requests-a.requests||a.path.localeCompare(b.path))};
+  return {sampled,checked:paths.length,...(Object.keys(homeErrors).length?{homeErrors}:{}),pages:[...records.values()].sort((a,b)=>b.visits-a.visits||b.requests-a.requests||a.path.localeCompare(b.path))};
 }

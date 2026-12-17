@@ -1,3 +1,4 @@
+import {requests,reviewFocus} from '../shared/priorities';
 import {useEffect,useState,type FormEvent} from 'react';
 import type {Directory} from '../shared/documents';
 import {scopes,type AgentState,type Job,type Profile,type JobKind} from '../shared/tasks';
@@ -86,8 +87,10 @@ const starterRequests=[
 ] satisfies {title:string;purpose:string;tool?:JobKind;doc?:boolean;wordPress?:boolean;prompt:string}[];
 function TaskForm({directory,owner,config,send,paths,billing,wordpress}:{directory:Directory;owner:boolean;config:Profile;send:Action;paths:string[];
   billing:AgentState['billing'];wordpress:boolean}){
-  const [kind,setKind]=useState<JobKind>('audit');
-  const [purpose,setPurpose]=useState('analysis'),[prompt,setPrompt]=useState(''),[provider,setProvider]=useState('gsc');
+  const focus=owner && config.enabled && config.provider!=='none' && config.tools.includes('assist') && config.tools.includes('research') &&
+    billing?.canRun ? reviewFocus(new URLSearchParams(location.search).get('focus')) : undefined;
+  const [kind,setKind]=useState<JobKind>(focus?'assist':'audit');
+  const [purpose,setPurpose]=useState('analysis'),[prompt,setPrompt]=useState(focus?requests[focus]:''),[provider,setProvider]=useState('gsc');
   const [path,setPath]=useState('/'),[cycle,setCycle]=useState(0);
   const [support,setSupport]=useState<string[]>([]),[history,setHistory]=useState(false);
   const options=paths.filter(v=>v!==path);
@@ -120,6 +123,7 @@ function TaskForm({directory,owner,config,send,paths,billing,wordpress}:{directo
     send(interval?{action:'schedule',task,intervalHours:interval}:{action:'run',task},interval?'Schedule saved.':'Run recorded.');
   }
   return <form className="wx-stack" onSubmit={run}>
+    {paid&&focus&&prompt===requests[focus]&&<p className="wx-note">Review these instructions. Select historical totals below to include the dated site counts. Nothing runs or incurs provider charges until you submit.</p>}
     {owner&&config.enabled&&config.tools.includes('assist')&&!missingResearch&&config.provider!=='none'&&<div className="wx-inset wx-stack">
       {billing?.model&&<div className="wx-actions"><strong>{billing.model}</strong><span className="wx-tag">{billing.shared?'Agency model':'Site model'}</span>
         <span className="wx-tag">{billing.dailyRuns===null?'Provider limits only':billing.dailyRuns+' calls per UTC day'+(billing.shared?' across sites':'')}</span></div>}

@@ -116,3 +116,37 @@ export async function seedPortfolio(mf,pending){
       key:'example-private-model-test-value',model:'claude-fixture',dailyRuns:1})});
   if(!response.ok)throw Error('Verify model fixture '+response.status+' '+(await response.text()).slice(0,140));
 }
+
+// Added immediately before the isolated priorities suite so it does not
+// alter the scope of any earlier agency authorization exercise.
+export async function seedPriorities(mf){
+  const db=await mf.getD1Database('WEBXNI_DB');
+  const run=(sql,...args)=>db.prepare(sql).bind(...args).run();
+  const id='priority-example',domain='priorities.example.org';
+  await run(`INSERT INTO websites(id,business_id,name,canonical_domain,repository_full_name,adapter,status)
+    VALUES(?,'daniels','Priority example',?,'example/repository','static-html','active')`,id,domain);
+  await run(`INSERT INTO site_inventory(website_id,platform,domain_verified_at) VALUES(?,'repository',CURRENT_TIMESTAMP)`,id);
+  await run(`INSERT INTO site_permissions(website_id,authorized_host,authorized_by) VALUES(?,?,'user-webxni-admin')`,id,domain);
+  const now=Date.now(),day=days=>new Date(now-days*86400_000).toISOString().slice(0,10);
+  const captured=new Date(now).toISOString();
+  for(const days of [7,28]){
+    const report={starts:day(days),ends:day(1),days,hosts:[domain],daily:[],edgeSampled:true,browserSampled:true,
+      browser:'reported',vitals:{lcpGood:120,lcpPoor:40,lcpNeedsImprovement:40,clsGood:200,clsPoor:0,clsNeedsImprovement:0,inpGood:0,inpNeedsImprovement:0,inpPoor:0},
+      routes:{sampled:true,checked:1,pages:[{path:'/',requests:days===7?600:2800,serverErrors:6,visits:100,ok:500,notFound:0}]}};
+    const json=JSON.stringify(report),key='test-report-'+days,hash=await digest(json);
+    await run(`INSERT INTO cloudflare_reports VALUES(?,?,?,?,'operator',?,?,?,?,?,?)`,
+      key,id,domain,JSON.stringify(report.hosts),report.starts,report.ends,days,json,hash,captured);
+    if(days===7){
+      const counts=JSON.stringify({starts:day(7),ends:day(1),hosts:[domain],codes:{500:5,522:1},requests:600,serverErrors:6,days:{[day(5)]:5,[day(4)]:1}});
+      await run('INSERT INTO homepage_error_evidence VALUES(?,?,?,?,?,?)',key,id,hash,counts,await digest(counts),captured);
+    }
+  }
+  await run(`INSERT INTO site_route_checks VALUES(?,?,'/',200,?,'operator')`,id,domain,captured);
+  const post=async (path,body)=>{
+    const res=await mf.dispatchFetch('http://127.0.0.1:3100/api/businesses/daniels/websites/'+id+'/studio/'+path,
+      {method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});
+    if(!res.ok)throw Error('Local model fixture '+path+' '+res.status+' '+(await res.text()).slice(0,140));
+  };
+  await post('connections',{action:'model',provider:'anthropic',key:'example-private-model-test-value',model:'claude-fixture',dailyRuns:1});
+  await post('agent',{action:'profile',profile:{provider:'anthropic',enabled:true,facts:'',voice:'',restrictions:'',tools:['research','assist','audit']}});
+}

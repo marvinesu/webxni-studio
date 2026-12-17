@@ -2,6 +2,7 @@ import {it,expect} from 'vitest';
 import {mockSite,base,html} from './sample-site';
 import {runScheduled} from '../src/worker/jobs';
 import {nonce} from '../src/worker/vault';
+import {digest} from '../src/worker/policy';
 import type {Job} from '../src/shared/tasks';
 import type {SiteAudit} from '../src/shared/audits';
 import type {EditorState} from '../src/shared/documents';
@@ -225,6 +226,11 @@ it.each(['openai','anthropic'])('keeps long %s article requests editable and tra
     topPages:[{title:'No external labels',views:521,activeUsers:325,bounceRate:32}]};
   sqlite.prepare(`INSERT INTO ga4_digests(id,website_id,kind,property,period,received,payload,digest,imported_by,mapping)
     VALUES ('metrics','daniels-main','ga4-period','properties/198765','2026-01-01','2026-01-28',?,'abc','example','google-notice')`).run(JSON.stringify(payload));
+  const home=JSON.stringify({hosts:['danielslockkey.com'],days:7,starts:'2025-06-01',ends:'2025-06-07',routes:{sampled:true,
+    pages:[{path:'/',requests:120,serverErrors:5},{path:'/private-label/',requests:500,serverErrors:11}],homeErrors:{522:5}}});
+  sqlite.prepare(`INSERT INTO cloudflare_reports VALUES('home','daniels-main','danielslockkey.com','["danielslockkey.com"]',
+    'operator','2025-06-01','2025-06-07',7,?,?,'2025-06-08')`).run(home,await digest(home));
+  sqlite.exec(`INSERT INTO site_route_checks VALUES('daniels-main','danielslockkey.com','/',200,'2025-06-08','operator')`);
   const original=env.SITE_FETCH!;
   env.SITE_FETCH=async (url,init)=>new URL(String(url)).pathname==='/locations/'?
     new Response(html.replace('Example one','Serving the local area. support@example.test'),{headers:{'content-type':'text/html'}}):original(url,init);
@@ -248,12 +254,16 @@ it.each(['openai','anthropic'])('keeps long %s article requests editable and tra
   const first=await (await identity.call(route+'/jobs',task)).json<Job>();
   expect(first.state,first.error??'').toBe('completed');
   expect(prompts[0]).toContain('Serving the local area');
-  expect(prompts[0]).not.toContain('2026-01-28');
+  expect(prompts[0]).not.toMatch(/2026-01-28|http522|2025-06-07|2025-06-08/);
   const second=await (await post({action:'run',task:{...task,useHistory:true}})).json<Job>();
   expect(second.state,second.error??'').toBe('completed');
   expect(prompts[1]).toContain('2026-01-28');
   expect(prompts[1]).not.toMatch(/198765|No external labels|support@example|example-fake-secret/);
-  expect(second.result?.evidence?.at(-1)).toMatchObject({source:'GA4 · historical report'});
+  expect(prompts[1]).toContain('http522');
+  expect(prompts[1]).toContain('2025-06-08');
+  expect(prompts[1]).not.toContain('private-label');
+  expect(second.result?.evidence).toContainEqual(expect.objectContaining({source:'GA4 · historical report'}));
+  expect(second.result?.evidence?.at(-1)?.source).toContain('single independent HTTP check');
   const blog='businesses/daniels/blog/posts/'+second.result?.articleId;
   const {post:article}=await (await api(blog)).json<{post:import('../src/shared/types').BlogDraft}>();
   expect(article.stage).toBe('draft');

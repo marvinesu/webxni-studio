@@ -2,6 +2,20 @@
 
 Studio separates website access, permission to use a provider, and approval to publish. Check the current grants in **Websites → Connections by website**. The authenticated directory and export hold the per-site record. Keep that export and account names private.
 
+## Compare site priorities
+
+Open [Site priorities](https://studio.webxni.com/?tab=priorities) from Websites. Pick a topic and search by domain or business. A site can have several items. The topic stays selected when you return from a site. Reload reads saved reports without spending provider credits. It does not initiate a new crawl.
+
+- Start with lead delivery problems and unread inquiries. A mixed inbox holds unconfirmed submissions for private review. Contact details and messages stay in the site inbox.
+- [Homepage errors](https://studio.webxni.com/?tab=priorities&topic=availability) compares the latest completed seven- or 28-day Cloudflare reports, preferring seven days when their end dates agree. Use the dates, host scope, response codes and peak error day when available. Check the corresponding origin logs. A single successful response cannot rule out intermittent failures. Sampled HTTP request counts can include bots and retries. They cannot estimate lost customers.
+- [Search and accessibility](https://studio.webxni.com/?tab=priorities&topic=discovery) shows failed path checks, homepage indexing directives and medium or high accessibility findings. Confirm indexing intent and repeat checks before changing links or content.
+- [Security](https://studio.webxni.com/?tab=priorities&topic=security) identifies explicit HTTP form destinations and missing browser protections from a public homepage response. This is a passive observation. Check business requirements and test changes with synthetic data in preview.
+- [Loading speed](https://studio.webxni.com/?tab=priorities&topic=speed) includes single audit observations over 900 ms to headers or 250,000 bytes of decoded HTML. It separately flags 28-day samples with at least 100 observations and under 75% good LCP. This triage rule cannot establish Google ranking, a 75th percentile field measurement or a Core Web Vitals pass. Compare the same hosts and period length after a reviewed change.
+- [Articles](https://studio.webxni.com/?tab=priorities&topic=content) shows pending drafts and possible overlaps in public WordPress posts. Confirm the original post ID, search demand, backlinks and intent before an update.
+- **Prepare AI request** loads editable instructions. Only the authorized model owner can use the account. To share the dated aggregates with the model, select **Include the latest historical totals**. The normal run, usage and review controls still apply. The dashboard has no provider calls or publication actions.
+
+The read-only endpoint `GET /api/portfolio?view=priorities` requires an authenticated administrator or business owner. The server limits results to active sites with current domain permission for that owner. A legacy operator report remains independent of a later provider grant. A disconnected grant hides its own reports. Migration 0034 accepts supplemental, immutable homepage evidence only for an existing operator measurement with exactly matching site, digest, hosts, dates, requests and server errors. Fresh synchronizations extract homepage status codes from the existing path query. A per-day breakdown needs a separate matching dated measurement.
+
 ## Share a paid model
 
 1. Verify a dedicated Anthropic or OpenAI key under **Settings → Connections** on a verified website. Only a human agency administrator who connected the key can promote it to an agency account. A private connection initially has a site cap of 1–25 calls per UTC day.
@@ -43,4 +57,4 @@ The owner must confirm the domain to restore. Studio verifies the archive and de
 
 ## Upgrade checks
 
-Apply migrations in order through 0033, with a recovery point for each environment. Keep the private production inbox bindings intact. Verify device and role boundaries in preview and compare deployment hashes before promoting. Run `npm run test:browser -- agency recovery public-posts article-review` and the [full test plan](testing.md). Run `node --test integrations/clarity/review.test.mjs` for the local report filter. An optional `node review.mjs --check` in the installed helper verifies the server handshake without interactive login. Neither a handshake nor a fixture proves a live integration.
+Apply migrations in order through 0034, with a recovery point for each environment. Keep the private production inbox bindings intact. Verify device and role boundaries in preview and compare deployment hashes before promoting. Run `npm run test:browser -- agency recovery public-posts article-review` and the [full test plan](testing.md). Run `node --test integrations/clarity/review.test.mjs` for the local report filter. An optional `node review.mjs --check` in the installed helper verifies the server handshake without interactive login. Neither a handshake nor a fixture proves a live integration.
